@@ -259,10 +259,30 @@ class SearchTests(ApiBase):
         self.assertEqual(self.get("/api/v/ablage/search?q=Ziegel&b=Haus")[0]["snippet"],
                          "Ein <mark>Ziegel</mark> wiegt &lt; 3 kg &amp; mehr als der Ofen.")
 
+    def test_other_forms_say_what_is_marked(self):
+        """Die Seite soll gleich die Stelle zeigen. Dafür braucht die Oberfläche das Wort, das wirklich dort steht."""
+        self.write("Haus/wiki/dach.md", "# Das Dach\n\nDie Dachziegelfarbe & der Kostenvoranschlag.\n")
+        einlesen.reindex(self.home, "ablage")
+        hit = self.get("/api/v/ablage/search?q=Welche%20Kostenvoranschlaege&b=Haus")[0]
+        self.assertEqual((hit["id"], hit["wort"]), ("Haus/wiki/dach", "Kostenvoranschlag"))
+        self.assertIn("<mark>Kostenvoranschlag</mark>", hit["snippet"])
+        self.assertNotIn("wort", self.get("/api/v/ablage/search?q=Dachziegel&b=Haus")[0])
+        self.assertNotIn("stage", hit)
+
+    def test_near_hits_only_if_nothing_fits(self):
+        self.write("Haus/wiki/dach.md", "# Das Dach\n\nGaube und Kamin.\n")
+        einlesen.reindex(self.home, "ablage")
+        self.assertEqual([(h["id"], h["nah"]) for h in self.get("/api/v/ablage/search?q=Gaube%20Fallrohr&b=Haus")], [("Haus/wiki/dach", True)])
+        self.assertNotIn("nah", self.get("/api/v/ablage/search?q=Gaube&b=Haus")[0])
+        self.write("Haus/raw/Gaube Fallrohr.docx", "x")
+        einlesen.reindex(self.home, "ablage")
+        self.assertEqual(self.found("Gaube%20Fallrohr", "Haus"), [("file", "Haus/raw/Gaube Fallrohr.docx")])
+
     def test_originals_by_their_file_name(self):
         self.assertEqual(self.found("beleg", "Haus"), [("file", "Haus/raw/Ein Beleg.docx")])
         self.assertEqual(self.found("BELEG%20ein", "Haus"), [("file", "Haus/raw/Ein Beleg.docx")])
         self.assertEqual(self.found("beleg", "*"), [("file", "Haus/raw/Ein Beleg.docx")])
+        self.assertEqual(self.found("Belege", "Haus"), [("file", "Haus/raw/Ein Beleg.docx")])
         self.assertEqual(self.found("beleg%20zwei", "Haus"), [])
 
     def test_text_in_pdfs_and_scans(self):
@@ -273,6 +293,7 @@ class SearchTests(ApiBase):
         hit = self.get("/api/v/ablage/search?q=Kostenvoranschlag&b=Haus")[0]
         self.assertEqual((hit["kind"], hit["path"], hit["page"], hit["title"]), ("pdf", "Haus/raw/rechnung.pdf", 1, "rechnung.pdf"))
         self.assertEqual(hit["snippet"], "Ein <mark>Kostenvoranschlag</mark> für Ziegel")
+        self.assertEqual(self.found("Voranschlag", "Haus"), [("pdf", "Haus/raw/rechnung.pdf")])
         einlesen.PDF_RUNNER = pdf_helper("Rechnung für Ziegel")
         self.write("Haus/raw/rechnung.pdf", "%PDF-1.5 neu")
         einlesen.reindex(self.home, "ablage")

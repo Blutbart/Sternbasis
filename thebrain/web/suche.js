@@ -30,7 +30,7 @@ export async function openSearch(room, { query, alive }) {
     const where = area ? [dot(areaColor(area.color)), area.name] : `${KINDS[found.kind] ?? ''}${found.page ? `, Seite ${found.page}` : ''}`;
     const snippet = h('p');
     snippet.innerHTML = found.snippet; // vom Kern maskiert, nur die Treffer sind markiert
-    const words = found.snippet.includes('<mark>') ? field.value.trim() : ''; // steht im Text: Die Seite zeigt gleich die Stelle
+    const words = found.wort ?? (found.snippet.includes('<mark>') ? field.value.trim() : ''); // die Seite zeigt gleich die Stelle
     return h('li', h('a.treffer', { href: found.path ? originalHref(found.path) : foundHref(found.id, words), 'data-note': found.id || null }, h('b', found.title), h('span', where), found.snippet && snippet));
   }
 
@@ -45,7 +45,8 @@ export async function openSearch(room, { query, alive }) {
       return alive() && notify(error.message);
     }
     if (!alive() || turn !== newest) return null;
-    count.textContent = found.length ? plural(found.length, 'Treffer', 'Treffer') : 'Nichts gefunden.';
+    count.textContent = !found.length ? 'Nichts gefunden.'
+      : found[0].nah ? 'Keine Seite enthält alle Wörter. Das kommt am nächsten:' : plural(found.length, 'Treffer', 'Treffer');
     show(list, h('ul.liste', found.map(hit)),
       h('ul.liste.befehle', h('li', h('a', { href: `#/fragen?q=${encodeURIComponent(words)}` }, 'Claude fragen: ', h('q', words)))));
     app.stage.look('points', { points: found.map((f) => app.scene.byId.get(f.id)).filter(Boolean) });

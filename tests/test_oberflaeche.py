@@ -530,6 +530,19 @@ class SmallThingsTests(WindowBase):
           return there;""")
         self.assertEqual(out, 300, "erst wenn die Treffer da sind, lässt sich dorthin blättern")
 
+    def test_a_hit_in_another_form_opens_at_its_place(self):
+        out = self.window("""const all = [];
+          for (const q of ['Ziegeln', 'Ziegel', 'Ziegel Fallrohr', 'Fallrohr']) {
+            await goTo(`#/suche?q=${encodeURIComponent(q)}`);
+            all.push([$('#tafel [role=status]').textContent, $('#tafel a.treffer')?.getAttribute('href') ?? '']);
+          }
+          return all;""")
+        self.assertEqual([href for _, href in out], [
+            "#/seite/Haus/wiki/dach?f=Ziegel", "#/seite/Haus/wiki/dach?f=Ziegel", "#/seite/Haus/wiki/dach?f=Ziegel", ""])
+        self.assertRegex(out[1][0], r"^\d+ Treffer$")
+        self.assertEqual(out[2][0], "Keine Seite enthält alle Wörter. Das kommt am nächsten:")
+        self.assertEqual(out[3][0], "Nichts gefunden.")
+
     def test_the_time_travel_is_not_read_out_day_by_day(self):
         out = self.window("""$('#zeitknopf').click();
           const during = $('#zeit .tag').getAttribute('aria-live');

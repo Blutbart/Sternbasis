@@ -1,10 +1,10 @@
 """Suchdatenbank (SQLite FTS5). Wird bei jedem Lauf komplett neu gebaut."""
 import json
 import os
-import re
 import sqlite3
 from pathlib import Path
 
+from . import woerter
 from .graph import LinkIndex
 
 SCHEMA = 5  # Version der Tabellen; ist die Datei älter, wird neu eingelesen
@@ -187,28 +187,24 @@ def asset_exists(db_path: Path, rel_path: str) -> bool:
         con.close()
 
 
-def _fts_query(query: str) -> str:
-    words = re.findall(r"\w+", query)
-    return " ".join(f'"{w}"*' for w in words)
-
-
 def search(db_path: Path, query: str, limit: int = 20, folder: str = "") -> list:
-    """Beste Treffer zuerst. folder: nur Seiten in diesem Ordner."""
-    q, prefix = _fts_query(query), f"{folder}/" if folder else ""
-    if not q or not Path(db_path).exists():
+    """Beste Treffer zuerst. folder: nur Seiten in diesem Ordner. stage: wie genau es passt, marks: Wortanfänge zum
+    Markieren (beides woerter.py)."""
+    prefix = f"{folder}/" if folder else ""
+    if not Path(db_path).exists():
         return []
     con = sqlite3.connect(db_path)
     try:
-        rows = con.execute(
+        rows = woerter.rows(
+            con, db_path, "notes_fts", query,
             "SELECT id, title, body FROM notes_fts "
             "WHERE notes_fts MATCH ? AND substr(id, 1, ?) = ? ORDER BY bm25(notes_fts, 0, 5.0, 3.0, 1.0), id LIMIT ?",
-            (q, len(prefix), prefix, limit),
-        ).fetchall()
-    except sqlite3.Error:
+            (len(prefix), prefix), limit)
+    except (OSError, sqlite3.Error):
         return []
     finally:
         con.close()
-    return [{"id": r[0], "title": r[1], "body": r[2]} for r in rows]
+    return [{"id": r[0], "title": r[1], "body": r[2], "stage": stage, "marks": marks} for stage, marks, r in rows]
 
 
 def connect(db_path: Path):

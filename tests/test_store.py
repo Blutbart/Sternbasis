@@ -37,12 +37,12 @@ class StoreTests(unittest.TestCase):
                     N("b.md", "---\ntitel: Garten\n---\nirgendwas")])
         res = search(self.db, "Garten")
         self.assertEqual([r["id"] for r in res], ["b", "a"])
-        self.assertEqual(res[1], {"id": "a", "title": "Anderes", "body": "Garten Garten Garten Text"})
+        self.assertEqual(res[1], {"id": "a", "title": "Anderes", "body": "Garten Garten Garten Text", "stage": 0, "marks": ["garten"]})
 
     def test_search_umlaut_and_prefix(self):
         self.build([N("a.md", "# Große Idee\ntext"), N("b.md", "# Über Fahrräder\nx")])
         self.assertEqual([r["id"] for r in search(self.db, "Große")], ["a"])
-        self.assertEqual([r["id"] for r in search(self.db, "grosse")], [])
+        self.assertEqual([r["id"] for r in search(self.db, "grosse")], ["a"])
         self.assertEqual([r["id"] for r in search(self.db, "über")], ["b"])
         self.assertEqual([r["id"] for r in search(self.db, "uber")], ["b"])
         self.assertEqual([r["id"] for r in search(self.db, "gro")], ["a"])

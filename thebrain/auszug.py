@@ -43,17 +43,17 @@ def plain_start(body: str, limit: int = START_CHARS) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     """Kleine Buchstaben ohne Akzente, so sucht auch die Datenbank. Gleich lang wie der Text."""
     low = text.lower()
     return (low if len(low) == len(text) else "".join(c.lower()[0] for c in text)).translate(_FOLD)
 
 
-def extract(text: str, query: str, marks: tuple = ("<mark>", "</mark>"), quote=escape) -> str:
+def extract(text: str, query, marks: tuple = ("<mark>", "</mark>"), quote=escape) -> str:
     """Ausschnitt um den ersten Treffer, möglichst ab dem Anfang des Satzes. Ohne Treffer der Anfang des Textes.
-    Als HTML: Hervorgehoben sind nur die gesuchten Wörter, alles andere ist maskiert."""
-    words = re.findall(r"[^\W_]+", _fold(query))
-    hits = [m.span() for m in re.finditer(rf"(?<!\w)(?:{'|'.join(words)})\w*", _fold(text))] if words else []
+    query: Eingabe oder Liste von Wortanfängen. Als HTML: Hervorgehoben sind nur die gesuchten Wörter, alles andere ist maskiert."""
+    words = re.findall(r"[^\W_]+", fold(query if isinstance(query, str) else " ".join(query)))
+    hits = [m.span() for m in re.finditer(rf"(?<!\w)(?:{'|'.join(words)})\w*", fold(text))] if words else []
     first, last = hits[0] if hits else (0, 0)
     sentence = max(text.rfind(end, 0, first) for end in (". ", "! ", "? ", ": ")) + 2 if first else 0
     start = 0 if first <= BEFORE else sentence if 1 < sentence and first - sentence <= BEFORE else text.find(" ", first - BEFORE) + 1

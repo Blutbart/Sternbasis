@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
+from . import woerter
 from .laufwerk import DriveGone, Reading
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -254,35 +255,29 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
     return out
 
 
-def _fts_query(query: str) -> str:
-    words = re.findall(r"\w+", query or "")
-    return " ".join(f'"{w}"*' for w in words)
-
-
 def search(home, vault_id: str, query: str, limit: int = 8) -> list:
-    """PDF-Seiten zur Suche: [{path, page, text}], beste zuerst. Ohne Zwischenspeicher leer."""
-    q = _fts_query(query)
+    """PDF-Seiten zur Suche: [{path, page, text}], beste zuerst, stage und marks wie in store.search. Ohne Zwischenspeicher leer."""
     p = db_path(home, vault_id)
-    if not q or not p.is_file():
+    if not p.is_file():
         return []
     try:
         con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
     except sqlite3.Error:
         return []
     try:
-        rows = con.execute(
-            "SELECT path, page, body FROM pdf_fts WHERE pdf_fts MATCH ? ORDER BY bm25(pdf_fts), path, page LIMIT ?",
-            (q, limit)).fetchall()
+        rows = woerter.rows(
+            con, p, "pdf_fts", query,
+            "SELECT path, page, body FROM pdf_fts WHERE pdf_fts MATCH ? ORDER BY bm25(pdf_fts), path, page LIMIT ?", (), limit)
         try:
             marked = {(r[0], r[1]) for r in con.execute("SELECT path, page FROM ocr_pages")}
         except sqlite3.Error:
             marked = set()  # Zwischenspeicher aus Stufe 5
-    except sqlite3.Error:
+    except (OSError, sqlite3.Error):
         return []
     finally:
         con.close()
     return [{"path": r[0], "page": int(r[1]), "text": r[2], "kind": "image" if int(r[1]) == 0 else "pdf",
-             "ocr": int(r[1]) == 0 or (r[0], int(r[1])) in marked} for r in rows]
+             "ocr": int(r[1]) == 0 or (r[0], int(r[1])) in marked, "stage": stage, "marks": marks} for stage, marks, r in rows]
 
 
 def status(home, vault_id: str) -> dict:

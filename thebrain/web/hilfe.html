@@ -98,6 +98,18 @@
   <h2>Lesen und suchen</h2>
   <h3>Suchen</h3>
   <p><kbd>⌘K</kbd> öffnet die Suche, <kbd>⌥⌘K</kbd> auch aus jedem anderen Programm. Sie findet Seiten, das Archiv, Originale und ihre Dateinamen, dazu Text in PDFs, Fotos und Scans. Passende Seiten leuchten im Gehirn auf. Öffnest du einen Treffer, sind deine Wörter auf der Seite markiert. Die letzte Zeile gibt deine Wörter als Frage an Claude weiter.</p>
+  <p>Du musst das Wort nicht genau so eintippen, wie es auf der Seite steht. Was genau passt, steht oben. Danach kommt, was so ähnlich dasteht:</p>
+  <table>
+    <thead><tr><th>Du suchst</th><th>Gefunden wird auch</th></tr></thead>
+    <tbody>
+      <tr><td>Impfungen, gekündigt</td><td>andere Formen: Impfung, kündigen</td></tr>
+      <tr><td>Wärmepumpe</td><td>ein Teil eines Wortes: Luftwärmepumpe</td></tr>
+      <tr><td>Muellabfuhr, Strasse</td><td>ae, oe, ue und ss: Müllabfuhr, Straße</td></tr>
+      <tr><td>Rechnugn</td><td>ein Tippfehler, wenn es das Wort sonst nirgends gibt</td></tr>
+      <tr><td>Wann kommt die Müllabfuhr?</td><td>eine ganze Frage. Kleine Wörter wie „wann“ und „die“ zählen dann nicht mit.</td></tr>
+    </tbody>
+  </table>
+  <p>Enthält keine Seite alle Wörter, zeigt die Suche, was am nächsten kommt, und sagt das dazu. Wörter mit gleicher Bedeutung kennt sie nicht: „Auto“ findet kein „Fahrzeug“. Dafür ist eine Frage an Claude der bessere Weg.</p>
   <h3>Eine Seite</h3>
   <ul>
     <li><strong>Quellen und Verbindungen</strong> stehen unter dem Text. Bleibt die Maus auf einem Verweis stehen, siehst du den Anfang der Seite dahinter.</li>
@@ -247,6 +259,7 @@
   <h3>Was Claude zu sehen bekommt</h3>
   <p>Fragen, Läufe und Korrekturen übergibt die App an Claude Code. Es liest die Seiten und Originale, die es dafür braucht, und schickt sie über dein Claude-Konto an Anthropic. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac.</p>
   <p>Was Claude nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein. In den Läufen der App ist es dann auch für Claude gesperrt. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch im Gehirn und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
+  <p>Papierkorb und Schnappschüsse einer NAS, etwa <code>#recycle</code> und <code>#snapshot</code>, überspringt die App immer. Sonst tauchte Gelöschtes wieder auf.</p>
   <h3>Was die App selbst ins Netz schickt</h3>
   <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus. Sonst nichts: kein Konto, keine Zählung, keine Werbung.</p>
   <h3>Schlüssel und Passwörter</h3>

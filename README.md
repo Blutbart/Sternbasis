@@ -16,7 +16,7 @@ Dein Wissen als Gehirn. The Brain ist eine App für den Mac, die einen Ordner mi
 
 ## Was die App kann
 
-- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise im Gehirn oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans.
+- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise im Gehirn oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
 - **Frag dein Brain:** Claude liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
 - **Regeln:** Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet. Die App prüft, ob Claude sie findet und ob sie sich widersprechen.
 - **Wochenlauf:** Claude prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo es nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.

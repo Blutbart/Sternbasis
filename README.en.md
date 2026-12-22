@@ -18,7 +18,7 @@ Your knowledge as a brain. The Brain is a Mac app that shows a folder of notes a
 
 ## What it does
 
-- **View and read:** areas, pages and their links in the brain or as a list. Search also finds text in PDFs, photos and scans.
+- **View and read:** areas, pages and their links in the brain or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
 - **Ask your brain:** Claude reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
 - **Rules:** twelve sentences that guide Claude in every session. The app checks that Claude finds them and that they do not contradict each other.
 - **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.

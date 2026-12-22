@@ -90,7 +90,7 @@ def main(argv=None) -> int:
             if not hits:
                 print("Keine Treffer.")
             for h in hits:
-                print(h["id"], h["title"], extract(plain(h["body"], headings=True), " ".join(args.suchtext), ("[", "]"), str), sep="\t")
+                print(h["id"], h["title"], extract(plain(h["body"], headings=True), h["marks"], ("[", "]"), str), sep="\t")
             return 0
     except KeyError as e:
         print(f"Fehler: {e.args[0]}", file=sys.stderr)

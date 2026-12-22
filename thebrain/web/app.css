@@ -287,7 +287,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .lesen img { max-width: 100%; height: auto; border-radius: 8px; cursor: zoom-in; }
 .lesen .tag { color: var(--muted); font: .84em var(--ui); }
 .lesen .table-wrap { overflow-x: auto; margin: 0 0 1.2em; }
-.lesen table { border-collapse: collapse; font: 15px/1.45 var(--ui); min-width: 50%; }
+.lesen table { border-collapse: collapse; font: 15px/1.45 var(--ui); min-width: 50%; margin: 0 0 1.2em; }
+.lesen .table-wrap > table { margin: 0; }
 .lesen th, .lesen td { padding: 7px 16px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
 .lesen th { font-weight: 600; }
 .lesen table code { overflow-wrap: break-word; }

@@ -11,12 +11,13 @@ import sqlite3
 import subprocess
 import unicodedata
 from datetime import datetime
+from html import unescape
 from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
 from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, pdftext,
-               runs, settings, state, trash, vaultwrite, vorschlag)
+               runs, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .note import Note, parse_note
 from .render import RenderContext, render_markdown
@@ -473,18 +474,27 @@ def search_view(c: Call) -> list:
         if not mine(h["id"] + ".md"):
             continue
         kind = "other" if rel is None else brains.place(rel, h["id"] + ".md")[0]
-        {"original": originals, "archive": archive}.get(kind, pages).append(
-            {"kind": kind, "id": h["id"], "title": h["title"], "body": h["body"]})
+        {"original": originals, "archive": archive}.get(kind, pages).append({**h, "kind": kind})
     for h in pdftext.search(c.home, v.id, q, limit=100) if v.pdf_search or v.ocr else ():
         image = h["kind"] == "image"
         if (v.ocr if image else v.pdf_search) and mine(h["path"]) and asset_exists(db, h["path"]) and len(texts) < PDF_HITS:
             texts.append({"kind": h["kind"], "path": h["path"], "page": h["page"], "title": posixpath.basename(h["path"]),
-                          "snippet": extract(" ".join(h["text"].split()), q), "id": _page_with(db, h["path"]) if image else ""})
-    words, shown = q.casefold().split(), {t["path"] for t in texts}
+                          "snippet": extract(" ".join(h["text"].split()), h["marks"]), "id": _page_with(db, h["path"]) if image else "",
+                          "stage": h["stage"]})
+    shown = {t["path"] for t in texts}
     files = [p for p in known["views"].get(brain, {}).get("originals", []) if p not in shown and not p.lower().endswith(".md")]
     named = [{"kind": "file", "id": "", "path": p, "title": posixpath.basename(p), "snippet": ""} for p in files
-             if words and all(w in posixpath.basename(p).casefold() for w in words)]
+             if woerter.fits(q, posixpath.basename(p))]
     shown = pages[:PAGE_HITS] + archive[:ARCHIVE_HITS] + originals[:ORIGINAL_HITS]
     for h in shown:
-        h["snippet"] = extract(plain(h.pop("body"), headings=True), q)
-    return shown + named[:ORIGINAL_HITS] + texts
+        h["snippet"] = extract(plain(h.pop("body"), headings=True), h.pop("marks"))
+    found = shown + named[:ORIGINAL_HITS] + texts
+    if any(h.get("stage", 0) != woerter.NEAR for h in found):       # etwas passt ganz, dann braucht es die halben Treffer nicht
+        found = [h for h in found if h.get("stage", 0) != woerter.NEAR]
+    for h in found:
+        stage = h.pop("stage", 0)
+        if stage:     # die Wörter stehen anders da als eingegeben
+            h["wort"] = " ".join(dict.fromkeys(unescape(w) for w in re.findall(r"<mark>(.*?)</mark>", h["snippet"])))
+        if stage == woerter.NEAR:
+            h["nah"] = True
+    return found
