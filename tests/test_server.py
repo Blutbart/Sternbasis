@@ -1,12 +1,15 @@
 """Webserver: Schutz, Ausliefern, Rumpf lesen, Zugang für iPhone und iPad, Hintergrundfaden, Start als Programm."""
+import errno
 import gzip
 import http.client
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -152,6 +155,19 @@ class AnswerTests(ServerBase):
         for rel in ("../geheim.txt", "%2e%2e/home/vaults.json", "geheim.txt"):
             self.assertEqual(f(rel)[0].status, 404, rel)
 
+    def test_drive_goes_away_in_the_middle_of_a_file(self):
+        """Der Browser erfährt es sofort, statt auf den Rest zu warten."""
+        real = open
+
+        def broken(path, *args, **kw):
+            f = real(path, *args, **kw)
+            if str(path).endswith("rechnung.pdf"):
+                f = mock.Mock(wraps=f, read=mock.Mock(side_effect=OSError(errno.EIO, "weg")))
+                f.__enter__, f.__exit__ = (lambda s: s), (lambda s, *a: False)
+            return f
+        with mock.patch.object(server, "open", broken, create=True), self.assertRaises(http.client.IncompleteRead):
+            self.c.ask("GET", "/api/v/ablage/file/Haus/raw/rechnung.pdf")
+
     def test_body(self):
         self.assertEqual(self.c.json("POST", "/api/vaults", raw=b"{kaputt")[0], 400)
         self.assertEqual(self.c.json("PUT", "/api/state", raw=b"[1]")[0], 400)
@@ -260,6 +276,26 @@ class DeviceServerTests(ServerBase):
         self.addCleanup(srv.server_close)
         self.assertTrue(srv.verify_request(None, ("192.168.1.7", 5000)))
         self.assertFalse(srv.verify_request(None, ("8.8.8.8", 5000)))
+
+    def test_silent_connections_do_not_pile_up(self):
+        """Jemand im Netz öffnet Verbindungen und sagt nichts. Die App am Mac darf davon nichts merken."""
+        with mock.patch.object(server, "DEVICE_CONNECTIONS", 3):
+            port = self.open(server.make_device_server(self.home, self.services, 0, "127.0.0.1"))
+        guest = Client(port, "", f"mein-mac.local:{port}")
+        silent = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(3)]
+        with self.assertRaises(OSError):
+            guest.ask("GET", "/")
+        silent.pop().close()
+        deadline = time.monotonic() + 10
+        while True:     # der Platz wird gleich wieder frei
+            try:
+                self.assertEqual(guest.status("GET", "/"), 200)
+                break
+            except OSError:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+        for s in silent:
+            s.close()
 
     def test_open_and_close(self):
         close = server.device_opener(self.home, self.services)(0)

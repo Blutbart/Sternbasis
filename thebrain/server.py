@@ -33,6 +33,7 @@ START_PLACES = {"eingang": "/#/eingang?klein"}   # wohin die App nach der Anmeld
 JSON_MAX = 1024 * 1024
 SKIP_MAX = 400 * 1024 * 1024   # Ein zu großer Rumpf wird bis hierhin verworfen, damit die Meldung noch ankommt
 DEVICE_THREAD = "thebrain-geraete"
+DEVICE_CONNECTIONS = 60     # so viele Verbindungen dürfen iPhone und iPad zusammen offen halten
 
 log = logging.getLogger("thebrain")
 
@@ -58,8 +59,23 @@ class _Server(ThreadingHTTPServer):
 class _DeviceServer(_Server):
     allow_reuse_address = True   # sonst ist der feste Anschluss nach einem Neustart kurz belegt
 
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.places = threading.BoundedSemaphore(DEVICE_CONNECTIONS)
+
     def verify_request(self, request, client_address):
         return geraete.is_near(client_address[0])
+
+    def process_request(self, request, client_address):
+        if not self.places.acquire(blocking=False):     # sonst gehen dem Mac die offenen Dateien aus
+            return self.shutdown_request(request)
+        return super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.places.release()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -122,8 +138,11 @@ class _Handler(BaseHTTPRequestHandler):
             left = os.fstat(source.fileno()).st_size
             self._head(200, f.ctype, left, extra, CSP if f.ctype == "application/pdf" else FILE_CSP)
             while left and self.command != "HEAD":
-                chunk = source.read(min(left, 256 * 1024))
-                if not chunk:   # inzwischen kürzer geworden
+                try:
+                    chunk = source.read(min(left, 256 * 1024))
+                except OSError:
+                    chunk = b""
+                if not chunk:   # kürzer geworden, oder das Laufwerk ist weg
                     self.close_connection = True
                     break
                 self.wfile.write(chunk)

@@ -1,4 +1,5 @@
 """Löschliste: vorgemerkte Seiten nach Bestätigung in den Papierkorb (mit Sicherung, Zurücknehmen)."""
+import errno
 import inspect
 import os
 import re
@@ -7,9 +8,10 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
-from tests.helpers import make_vault
-from thebrain import backup, comments, config, state, trash, vaultwrite
+from tests.helpers import Drive, make_vault
+from thebrain import backup, comments, config, laufwerk, state, trash, vaultwrite
 from thebrain.indexer import run_index
 
 FAKE = str(Path(__file__).resolve().parent / "fake_trash.py")
@@ -228,6 +230,15 @@ class ReviewFixTests(TrashBase):
         make_vault(self.root, {"Board.canvas": '{"nodes":[{"type":"file","file":"A/nur-hier.png"}]}'})
         self.assertEqual(self.preview("A/Weg")["attachments"], [])
 
+    def test_attachment_stays_while_something_cannot_be_read(self):
+        """In dem, was sich nicht lesen lässt, könnte der Anhang stehen."""
+        drive = Drive(self, self.root)
+        self.assertEqual([a["path"] for a in self.preview("A/Weg")["attachments"]], ["A/nur-hier.png"])
+        for call, path in (("scandir", "/B"), ("open", "/B/Ohne.md")):
+            with self.subTest(call):
+                drive.drop(error=errno.EACCES, only=lambda p, end=path: p.endswith(end), call=call)
+                self.assertEqual(self.preview("A/Weg")["attachments"], [])
+
     def test_attachment_used_by_unindexed_new_note_stays(self):
         make_vault(self.root, {"C/Neu.md": '# Neu\n\n<img src="A/nur-hier.png">\n'})  # noch nicht eingelesen
         self.assertEqual(self.preview("A/Weg")["attachments"], [])
@@ -276,6 +287,22 @@ class UndoTests(TrashBase):
         self.assertEqual(state.load(self.home)["trash_marks"][self.vid], ["A/Weg"])  # wieder vorgemerkt
         with self.assertRaises(trash.TrashError):  # nur einmal
             trash.undo(self.home, self.vid, r["undo"], clock)
+
+    def test_names_with_a_space_at_the_edge_come_back(self):
+        make_vault(self.root, {"A /Rand.md": "# Rand\n"})
+        run_index(self.home, self.vid)
+        self.mark("A /Rand")
+        res = self.remove(["A /Rand"])
+        self.assertEqual([r["status"] for r in res["results"]], ["deleted"])
+        back = trash.undo(self.home, self.vid, res["undo"], Clock())
+        self.assertEqual([r["status"] for r in back["results"]], ["restored"])
+
+    def test_errors_are_sentences(self):
+        self.mark("A/Weg")
+        prev = self.preview("A/Weg")
+        gone = mock.Mock(side_effect=OSError(errno.ETIMEDOUT, "timed out"))
+        res = self.remove(["A/Weg"], expected=self.expected(prev), runner=gone)
+        self.assertEqual([r["message"] for r in res["results"]], [laufwerk.AWAY])
 
     def test_undo_refuses_when_path_taken(self):
         self.mark("A/Weg")

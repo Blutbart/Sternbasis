@@ -22,7 +22,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
-from . import backup, comments, config, state, vaultwrite, vorlagen
+from . import backup, comments, config, laufwerk, state, vaultwrite, vorlagen
 from .note import parse_note
 from .store import backlinks, load_link_index, note_meta
 
@@ -115,10 +115,13 @@ _REF_READ_MAX = 5 * 1024 * 1024
 
 def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
     """Anhänge, deren Dateiname in einer anderen Datei (Seite, Canvas, HTML) auf der Platte vorkommt, auch in
-    ausgeschlossenen oder noch nicht eingelesenen. Grob und deshalb vorsichtig: im Zweifel bleibt der Anhang."""
+    ausgeschlossenen oder noch nicht eingelesenen. Grob und deshalb vorsichtig: im Zweifel bleibt der Anhang, auch wenn
+    sich irgendetwas nicht lesen lässt."""
     names = {a: {os.path.basename(a), quote(os.path.basename(a))} for a in assets}
-    used = set()
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    used, unread = set(), []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unread.append, followlinks=False):
+        if unread:
+            break
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
         for f in filenames:
             if not f.lower().endswith(_REF_EXT):
@@ -131,13 +134,13 @@ def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
                 with open(full, "rb") as fh:
                     text = unicodedata.normalize("NFC", fh.read(_REF_READ_MAX).decode("utf-8", errors="replace"))
             except OSError:
-                continue
+                return set(assets)
             for a in [a for a in names if a not in used]:
                 if any(n in text for n in names[a]):
                     used.add(a)
             if len(used) == len(names):
                 return used
-    return used
+    return set(assets) if unread else used
 
 
 def _exclusive_assets(root: Path, v, db: Path, chosen: set, rows: list) -> list:
@@ -263,7 +266,7 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
             results.append({**item, "status": "missing", "message": "Gibt es nicht mehr."})
             continue
         except (OSError, ValueError) as e:
-            results.append({**item, "status": "error", "message": str(e)[:300]})
+            results.append({**item, "status": "error", "message": laufwerk.sentence(e)[:300]})
             continue
         results.append({**item, "status": "deleted", "message": ""})
         done.append(t["path"])
@@ -274,13 +277,13 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
         try:  # die Dateien liegen schon im Papierkorb: ein Fehler hier darf Ergebnis und Zurücknehmen nicht verschlucken
             state.unmark_trash(home, vid, list(done_notes))
         except (OSError, ValueError) as e:
-            warning = f"Gelöscht, aber die Vormerkung ließ sich nicht aufheben: {e}"[:300]
+            warning = f"Gelöscht, aber die Vormerkung ließ sich nicht aufheben: {laufwerk.sentence(e)}"[:300]
     dismissed = {}
     for rel in done_notes.values():
         try:
             kids = comments.dismiss_open(root, v.comment_dir, rel, clock())
         except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError) as e:
-            warning = warning or f"Gelöscht, aber Korrekturen zu {rel} ließen sich nicht verwerfen: {e}"[:300]
+            warning = warning or f"Gelöscht, aber Korrekturen zu {rel} ließen sich nicht verwerfen: {laufwerk.sentence(e)}"[:300]
             continue
         if kids:
             dismissed[rel] = kids
@@ -314,12 +317,12 @@ def undo(home, vid: str, token: str, now) -> dict:
     results = []
     for rel in entry["files"]:
         try:
-            vaultwrite.create_file(root, rel, backup.read_file(home, vid, entry["backup"], rel))
+            vaultwrite.create_file(root, rel, backup.read_file(home, vid, entry["backup"], rel), known=True)
         except FileExistsError:
             results.append({"path": rel, "status": "taken", "message": "Der Platz ist schon belegt, nicht angelegt."})
             continue
         except (OSError, ValueError, KeyError) as e:
-            results.append({"path": rel, "status": "error", "message": str(e)[:300]})
+            results.append({"path": rel, "status": "error", "message": laufwerk.sentence(e)[:300]})
             continue
         results.append({"path": rel, "status": "restored", "message": ""})
     restored = {r["path"] for r in results if r["status"] == "restored"}
