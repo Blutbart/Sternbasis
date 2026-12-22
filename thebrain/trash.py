@@ -122,7 +122,7 @@ def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
     for dirpath, dirnames, filenames in os.walk(root, onerror=unread.append, followlinks=False):
         if unread:
             break
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        dirnames[:] = [d for d in dirnames if d + "/" not in config.NEVER and not os.path.islink(os.path.join(dirpath, d))]
         for f in filenames:
             if not f.lower().endswith(_REF_EXT):
                 continue

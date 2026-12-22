@@ -91,6 +91,10 @@ class CandidateTests(TrashBase):
         prev = self.preview("A/Weg", "B/Bleibt")
         self.assertEqual([a["path"] for a in prev["attachments"]], ["A/geteilt.png", "A/nur-hier.png"])
 
+    def test_a_deleted_page_in_the_waste_of_the_nas_does_not_keep_an_attachment(self):
+        make_vault(self.root, {"#recycle/A/Alt.md": "![[nur-hier.png]]\n"})
+        self.assertEqual([a["path"] for a in self.preview("A/Weg")["attachments"]], ["A/nur-hier.png"])
+
 
 class RemoveTests(TrashBase):
     def test_remove_backs_up_first(self):

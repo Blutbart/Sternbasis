@@ -26,7 +26,7 @@ ATTACHMENTS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "heif", "tif"
 WRITE = (*BESIDE_WIKI, "/wiki/**/.*", *(f"/wiki/**/*.{ext}" for ext in ATTACHMENTS))
 
 _CHOICE = re.compile(r"\[[^\]]*\]")
-_SPECIAL = re.compile(r"[()\[\]!#\\\x00-\x1f]")
+_SPECIAL = re.compile(r"[()\[\]!#$\\\x00-\x1f]")
 
 
 def hidden(rules, brain: str) -> list:

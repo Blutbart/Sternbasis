@@ -6,7 +6,7 @@ from datetime import date
 from tests.helpers import make_vault
 from tests.test_arbeit import WorkBase, answer
 from tests.test_claude_code import FakeEnv
-from thebrain import config, einarbeiten, runs, settings
+from thebrain import config, einarbeiten, runs, settings, sperren
 from thebrain.indexer import run_index
 
 
@@ -39,7 +39,8 @@ class IntegrateTests(WorkBase):
         config.update_vault(self.home, "ablage", {"exclude": ["/Haus/raw/", "Tagebuch/"]})
         self.finish(self.request(paths=["Haus/raw/rechnung.pdf"])["run"])
         argv = json.loads(self.log.read_text(encoding="utf-8").splitlines()[0])["argv"]
-        self.assertEqual([a for a in argv if a.startswith("Read(")], ["Read(/**/Tagebuch/**)"])
+        self.assertEqual([a for a in argv if a.startswith("Read(")],
+                         [f"Read({p})" for p in sperren.hidden(["Tagebuch/", *config.NEVER], "")])
 
     def test_without_names_everything_no_page_mentions(self):
         self.finish(self.request()["run"])

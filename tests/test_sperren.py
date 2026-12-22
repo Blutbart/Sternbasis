@@ -78,8 +78,8 @@ class ReadTests(unittest.TestCase):
 
     def test_special_characters(self):
         """Klammern beenden die Regel oder bedeuten eine Auswahl, deshalb steht dort „?“ für ein beliebiges Zeichen."""
-        self.assertEqual(sperren.hidden(["Notizen (alt)/", "/a[1]/b#c/", "[!a]*.md"], ""),
-                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/**/?*.md"])
+        self.assertEqual(sperren.hidden(["Notizen (alt)/", "/a[1]/b#c/", "[!a]*.md", "$x/"], ""),
+                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/**/?*.md", "/**/?x/**"])
         self.assertTrue(self.hidden("wiki/Notizen (alt)/x.md", ["Notizen (alt)/"]))
 
     def test_umlauts_in_both_spellings(self):

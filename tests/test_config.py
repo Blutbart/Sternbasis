@@ -115,7 +115,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_comment_folder_is_always_excluded(self):
         v = config.add_vault(self.home, self.vault)
-        self.assertEqual(config.effective_exclude(v), list(config.DEFAULT_EXCLUDE) + ["/Kommentare/"])
+        self.assertEqual(config.effective_exclude(v), list(config.DEFAULT_EXCLUDE) + ["/Kommentare/", *config.NEVER])
 
 
 class OldRegistryTests(unittest.TestCase):

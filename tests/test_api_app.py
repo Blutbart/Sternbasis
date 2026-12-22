@@ -34,6 +34,7 @@ class SettingsTests(ApiBase):
     def test_skills(self):
         FakeEnv(self, HOME=self.tmp.name)
         make_vault(self.root, {".claude/skills/rechnen/SKILL.md": "---\nname: rechnen\ndescription: Rechnet nach.\n---\n",
+                               "#recycle/Alt/.claude/skills/alt/SKILL.md": "---\nname: alt\n---\n",
                                ".mcp.json": '{"mcpServers": {"wetter": {"command": "geheim"}}}'})
         got = self.get("/api/skills?v=ablage")
         self.assertEqual([(s["kind"], s["name"]) for s in got], [("skill", "rechnen"), ("mcp", "wetter")])

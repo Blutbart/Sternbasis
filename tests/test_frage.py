@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import config, frage, runs, settings
+from thebrain import config, frage, runs, settings, sperren
 from thebrain.indexer import run_index
 
 
@@ -68,8 +68,9 @@ class AskTests(unittest.TestCase):
         self.ask("Was?")
         self.ask("Was?", brain="*")
         first, second = [c["argv"][c["argv"].index("--disallowedTools") + 1:] for c in self.calls()]
-        self.assertEqual(first, ["Read(/wiki/Privat/**)", "Read(/**/Tagebuch/**)"])
-        self.assertEqual(second, ["Read(/Haus/wiki/Privat/**)", "Read(/**/Tagebuch/**)", "Read(/Kommentare/**)"])
+        never = [f"Read({p})" for p in sperren.hidden(config.NEVER, "")]
+        self.assertEqual(first, ["Read(/wiki/Privat/**)", "Read(/**/Tagebuch/**)", *never])
+        self.assertEqual(second, ["Read(/Haus/wiki/Privat/**)", "Read(/**/Tagebuch/**)", "Read(/Kommentare/**)", *never])
 
     def test_failed_questions_are_not_kept(self):
         run = self.ask("Was?", {"fail": ["success", "Not logged in · Please run /login"]})

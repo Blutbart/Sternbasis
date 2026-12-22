@@ -117,7 +117,7 @@ class StartTests(WorkBase):
         argv = call["argv"]
         locks = argv[argv.index("--disallowedTools") + 1:]
         self.assertEqual(locks, [f"Edit({p})" for p in sperren.WRITE]
-                         + [f"Read({p})" for p in sperren.hidden(config.DEFAULT_EXCLUDE, "Haus")])
+                         + [f"Read({p})" for p in sperren.hidden([*config.DEFAULT_EXCLUDE, *config.NEVER], "Haus")])
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "acceptEdits")
         self.assertIn("--json-schema", argv)
         self.assertEqual((run["vault"], run["brain"], run["title"], run["kind"]), ("ablage", "Haus", "Wochenlauf", "pflege"))

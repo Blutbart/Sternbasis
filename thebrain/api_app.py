@@ -35,7 +35,7 @@ def skills_view(c: Call) -> list:
     v = config.get_vault(c.home, c.q("v"))
     if not einlesen.reachable(v.path):
         raise ApiError(503, NO_DRIVE)
-    return skills.discover(v.path, exclude=v.exclude)
+    return skills.discover(v.path, exclude=config.effective_exclude(v))
 
 
 def _fetch(c: Call):

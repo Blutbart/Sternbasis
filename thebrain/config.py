@@ -21,6 +21,10 @@ from .vaultwrite import check_folder
 CLUSTER_MODES = ("folder", "tag")
 _changing = threading.RLock()
 DEFAULT_EXCLUDE = (".git/", ".obsidian/", ".claude/", ".trash/", "node_modules/", ".thebrain/")
+# Papierkörbe, Schnappschüsse und Vorschaubilder, die eine NAS, Windows oder macOS auf einem Laufwerk anlegt. Darin liegen
+# gelöschte und alte Fassungen. Sie gelten immer und stehen nicht in vaults.json: Den Ordner gibt es oft länger als die NAS.
+NEVER = ("#recycle/", "@Recycle/", ".recycle/", ".Recycle.Bin/", "$RECYCLE.BIN/", ".Trashes/", "#snapshot/", "@Recently-Snapshot/",
+         ".snapshot/", ".zfs/", "@eaDir/", ".@__thumb/")
 
 
 def app_home() -> Path:
@@ -172,9 +176,8 @@ def get_vault(home: Path, vault_id: str) -> VaultConfig:
 
 
 def effective_exclude(v: VaultConfig) -> list:
-    """Ausschlüsse des eingebundenen Ordners plus der Ordner der Korrekturen (nie einlesen, nie sichern, nie beobachten)."""
-    rule = "/" + v.comment_dir.strip("/") + "/"
-    return list(v.exclude) + ([rule] if rule not in v.exclude else [])
+    """Ausschlüsse des eingebundenen Ordners, dazu der Ordner der Korrekturen und NEVER: nie einlesen, sichern, beobachten."""
+    return list(dict.fromkeys([*v.exclude, "/" + v.comment_dir.strip("/") + "/", *NEVER]))
 
 
 def vault_data_dir(home: Path, vault_id: str) -> Path:

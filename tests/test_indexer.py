@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import Drive, make_vault
-from thebrain import brains, growth, indexer
+from thebrain import brains, growth, indexer, store
 from thebrain.config import add_vault, vault_data_dir
 from thebrain.indexer import run_index
 from thebrain.scan import scan_vault
@@ -48,6 +48,16 @@ class IndexerTests(unittest.TestCase):
         self.home = base / "home"
         self.root = make_vault(base / "Testtresor", FILES)
         self.vault = add_vault(self.home, self.root, catalog=True)
+
+    def test_waste_of_a_network_drive_is_never_read(self):
+        """Der Papierkorb einer NAS liegt im Ordner selbst und füllt sich mit alten Fassungen ganzer Brains."""
+        make_vault(self.root, {f"{place}Mein Brain/{name}": "# Alt\n" for name in ("AGENTS.md", "wiki/start.md")
+                               for place in ("", "#recycle/", "@Recycle/", "Haus/@eaDir/", "$RECYCLE.BIN/")})
+        run_index(self.home, self.vault.id)
+        ids = [n["id"] for n in store.list_notes(vault_data_dir(self.home, self.vault.id) / "index.sqlite")]
+        self.assertEqual([i for i in ids if i.endswith("wiki/start")], ["Mein Brain/wiki/start"])
+        found = brains.load(self.home, self.vault.id)["list"]
+        self.assertEqual([b["id"] for b in found if b["kind"] == "brain"], ["Mein Brain"])
 
     def test_progress_callback_counts(self):
         calls = []
