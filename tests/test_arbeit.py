@@ -36,7 +36,7 @@ class WorkBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        base = Path(self.tmp.name)
+        base = Path(self.tmp.name).resolve()   # auf dem Mac liegt /var in Wahrheit unter /private/var
         self.home = base / "home"
         self.root = make_vault(base / "Ablage", PAGES)
         config.add_vault(self.home, self.root, "Ablage")

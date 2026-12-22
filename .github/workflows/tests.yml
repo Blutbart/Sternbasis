@@ -52,3 +52,13 @@ jobs:
           path: ${{ runner.temp }}/bilder
           if-no-files-found: ignore
           retention-days: 14
+      - name: Bilder klein ins Protokoll   # Eine Cloud-Sitzung kommt an die Anlagen nicht heran, ans Protokoll schon.
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/bilder" || exit 0
+          for f in *.png; do
+            sips -Z 1360 -s format jpeg -s formatOptions 60 "$f" --out klein.jpg > /dev/null
+            echo "BILD ${f%.png}"
+            base64 -b 4000 -i klein.jpg
+            echo "BILD ENDE"
+          done

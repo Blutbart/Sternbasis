@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 from tests.helpers import make_vault
@@ -100,6 +101,14 @@ class GuardTests(ServerBase):
                 self.assertIn(rule, csp, path)
             self.assertEqual((r.getheader("X-Content-Type-Options"), r.getheader("Referrer-Policy")), ("nosniff", "no-referrer"))
         self.assertEqual(self.c.ask("GET", "/api/app")[0].getheader("Cache-Control"), "no-store")
+
+
+class StartTests(ApiBase):
+    def test_does_not_look_up_the_name_of_the_computer(self):
+        """Auf manchen Macs dauert diese Frage 35 Sekunden, so lange bliebe das Fenster leer."""
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("fragt nach dem Rechnernamen")):
+            server.make_server(self.home, TOKEN, services=self.services).server_close()
+            server.make_device_server(self.home, self.services, 0, "127.0.0.1").server_close()
 
 
 class AnswerTests(ServerBase):

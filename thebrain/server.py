@@ -16,6 +16,7 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
 
 # api_app und api_arbeit melden ihre Adressen beim Laden an.
@@ -42,6 +43,11 @@ class _Server(ThreadingHTTPServer):
     def __init__(self, address, handler, home, services: api.Services, token: str = ""):
         super().__init__(address, handler)
         self.home, self.services, self.token = Path(home), services, token
+
+    def server_bind(self):
+        # HTTPServer fragt hier nach dem Namen des Rechners. Das hält manche Macs eine halbe Minute auf, und hier braucht ihn niemand.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         log.info("Verbindung abgebrochen\n%s", traceback.format_exc())
