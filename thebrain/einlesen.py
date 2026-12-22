@@ -8,11 +8,13 @@ import logging
 import os
 import secrets
 import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
 
 from . import config, pdftext
 from .indexer import run_index
+from .laufwerk import DriveGone, EmptyFolder
 from .store import asset_paths
 
 log = logging.getLogger("thebrain")
@@ -25,6 +27,8 @@ _running: set = set()   # (App-Daten, Ordner)
 _again: set = set()     # Während des Einlesens kam ein neuer Wunsch
 _progress: dict = {}
 _count: dict = {}
+_known: dict = {}       # Fingerabdruck des letzten Einlesens, solange es geklappt hat
+_hollow: set = set()    # Ordner, die plötzlich leer waren
 _pdfs: dict = {}        # (App-Daten, Ordner) → [Faden, noch einmal?]
 
 
@@ -37,9 +41,16 @@ def progress(home, vault_id: str) -> dict:
                 "gen": f"{_start}-{_count[key]}" if key in _count else ""}
 
 
+def known(home, vault_id: str) -> "str | None":
+    """Fingerabdruck der Dateien beim letzten Einlesen. None, wenn das schiefging oder seit dem Start noch nicht war."""
+    with _guard:
+        return _known.get((str(home), vault_id))
+
+
 def reindex(home, vault_id: str):
-    """Liest den Ordner ein und liefert den Bericht. Läuft das schon, kommt None und es läuft danach noch einmal."""
-    config.get_vault(home, vault_id)
+    """Liest den Ordner ein und liefert den Bericht. Läuft das schon, kommt None und es läuft danach noch einmal.
+    Fällt das Laufwerk dabei weg, kommt DriveGone, und alles bleibt, wie es beim letzten Mal war."""
+    path = str(config.get_vault(home, vault_id).path)
     key = (str(home), vault_id)
 
     def step(done: int, total: int) -> None:
@@ -55,12 +66,21 @@ def reindex(home, vault_id: str):
     try:
         while True:
             report = asdict(run_index(home, vault_id, progress=step))
+            signature = report.pop("signature")
             config.write_json(config.vault_data_dir(home, vault_id) / "report.json", report)
             with _guard:
                 _count[key] = _count.get(key, 0) + 1
+                _known[key] = signature
+                _hollow.discard(path)
                 if key not in _again:
                     break
                 _again.discard(key)
+    except BaseException as e:
+        with _guard:
+            _known.pop(key, None)
+            if isinstance(e, EmptyFolder):
+                _hollow.add(path)
+        raise
     finally:
         with _guard:
             _running.discard(key)
@@ -69,16 +89,37 @@ def reindex(home, vault_id: str):
     return report
 
 
+def _logged(home, vault_id: str, what: str, job) -> bool:
+    """Führt job() aus. Fehler landen im Protokoll, und der Ordner wird bei Gelegenheit neu eingelesen."""
+    try:
+        job()
+        return True
+    except DriveGone as e:
+        log.warning("%s von %s abgebrochen: %s", what, vault_id, e)
+    except Exception:  # noqa: BLE001
+        log.exception("%s von %s fehlgeschlagen", what, vault_id)
+    with _guard:
+        _known.pop((str(home), vault_id), None)
+    return False
+
+
 def later(home, vault_id: str) -> threading.Thread:
-    """Einlesen im Hintergrund, Fehler landen im Protokoll."""
-    def run():
-        try:
-            reindex(home, vault_id)
-        except Exception:  # noqa: BLE001
-            log.exception("Einlesen von %s fehlgeschlagen", vault_id)
-    t = threading.Thread(target=run, daemon=True, name=THREAD)
+    """Einlesen im Hintergrund."""
+    t = threading.Thread(target=_logged, args=(home, vault_id, "Einlesen", lambda: reindex(home, vault_id)), daemon=True,
+                         name=THREAD)
     t.start()
     return t
+
+
+def read_in(home, vault_id: str) -> bool:
+    """Liest einen Ordner ein, wenn er da ist und das nicht schon läuft."""
+    try:
+        path = config.get_vault(home, vault_id).path
+    except KeyError:
+        return False
+    if progress(home, vault_id)["running"] or not reachable(path):
+        return False
+    return _logged(home, vault_id, "Einlesen", lambda: reindex(home, vault_id))
 
 
 def report(home, vault_id: str):
@@ -96,6 +137,7 @@ def forget(home, vault_id: str) -> None:
     with _guard:
         _progress.pop(key, None)
         _count.pop(key, None)
+        _known.pop(key, None)
 
 
 # --- Text aus PDFs und Bildern --------------------------------------------------------------------------------
@@ -108,10 +150,7 @@ def _pdf_later(home, vault_id: str) -> None:
 
     def run():
         while True:
-            try:
-                _pdf_once(home, vault_id, runner)
-            except Exception:  # noqa: BLE001
-                log.exception("PDF-Text für %s fehlgeschlagen", vault_id)
+            _logged(home, vault_id, "PDF-Text", lambda: _pdf_once(home, vault_id, runner))
             with _guard:
                 if not _pdfs[key][1]:
                     del _pdfs[key]
@@ -146,27 +185,30 @@ def wait_for_pdfs(timeout: float) -> None:
 
 
 # --- Ist der Ordner da? ----------------------------------------------------------------------------------------
-class Reachable:
-    """Fragt nebenher nach und wartet nur kurz. Solange die letzte Nachfrage hängt, gilt der Ordner als weg."""
+def _is_there(path: str) -> bool:
+    """Ein Einhängepunkt ohne sein Laufwerk ist ein leerer Ordner. Der zählt erst wieder, wenn etwas darin liegt."""
+    return os.path.isdir(path) and (path not in _hollow or bool(os.listdir(path)))
 
-    def __init__(self, timeout: float = 1.5, is_dir=os.path.isdir):
+
+class Reachable:
+    """Fragt nebenher nach und wartet nur kurz. Fragt schon jemand, warten die anderen den Rest der Zeit mit.
+    Hängt die Nachfrage länger, gilt der Ordner als weg, bis sie zurückkommt."""
+
+    def __init__(self, timeout: float = 1.5, is_dir=_is_there):
         self.timeout, self.is_dir = timeout, is_dir
-        self.asking: dict = {}   # Pfad → (Faden, [Antwort])
+        self.asking: dict = {}   # Pfad → (Faden, [Antwort], bis wann gewartet wird)
         self.lock = threading.Lock()
 
     def check(self, path) -> bool:
         path = str(path)
         with self.lock:
-            thread, answer = self.asking.get(path, (None, None))
-            if thread is None:
-                answer = []
-                thread = threading.Thread(target=lambda: answer.append(self.is_dir(path)), daemon=True)
-                self.asking[path] = (thread, answer)
-                thread.start()
-                wait = self.timeout
-            else:
-                wait = 0
-        thread.join(wait)
+            if path not in self.asking:
+                found: list = []
+                asker = threading.Thread(target=lambda: found.append(self.is_dir(path)), daemon=True)
+                self.asking[path] = (asker, found, time.monotonic() + self.timeout)
+                asker.start()
+            thread, answer, until = self.asking[path]
+        thread.join(max(0, until - time.monotonic()))
         if thread.is_alive():
             return False
         with self.lock:

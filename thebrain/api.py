@@ -4,7 +4,6 @@ Ein Weg ist eine Funktion fn(call). Sie liefert dict oder list (wird zu JSON) od
 nichts, das macht server.py. Was die Kernmodule melden, übersetzt explain() in eine Meldung mit passendem Status.
 Wege mit device=True stehen auch gekoppelten iPhones und iPads offen: Sie lesen nur oder stellen eine Frage.
 """
-import errno
 import os
 import posixpath
 import re
@@ -16,8 +15,8 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
-from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, pdftext, runs,
-               settings, state, trash, vaultwrite, vorschlag)
+from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, pdftext,
+               runs, settings, state, trash, vaultwrite, vorschlag)
 from .auszug import extract, plain, plain_start
 from .note import Note, parse_note
 from .render import RenderContext, render_markdown
@@ -162,12 +161,6 @@ def handle(home, services: Services, method: str, path: str, query: dict, body=N
 
 
 # --- Fehler übersetzen ------------------------------------------------------------------------------------------
-_DRIVE = {errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ENOTCONN, errno.EIO, errno.ESTALE, errno.ENXIO}
-_FILES = {errno.ENOSPC: "Es ist kein Platz mehr frei.", errno.EROFS: "Das Laufwerk ist schreibgeschützt.",
-          errno.EACCES: "Der Zugriff ist nicht erlaubt.", errno.EPERM: "Der Zugriff ist nicht erlaubt.",
-          errno.ENOENT: "Die Datei wurde nicht gefunden.", errno.ENAMETOOLONG: "Der Name ist zu lang."}
-
-
 def explain(e: Exception):
     """ApiError mit einer Meldung für den Menschen oder None, wenn es ein Programmfehler ist."""
     if isinstance(e, ApiError):
@@ -184,11 +177,11 @@ def explain(e: Exception):
     if isinstance(e, (backup.BackupTooLarge, comments.CommentError)):
         return ApiError(400, str(e))
     if isinstance(e, OSError):
+        if laufwerk.lost(e):
+            return ApiError(503, laufwerk.sentence(e))
         if e.errno is None:   # mit eigenem Satz ausgelöst
             return ApiError(404 if isinstance(e, FileNotFoundError) else 409 if isinstance(e, FileExistsError) else 500, text)
-        if e.errno in _DRIVE:
-            return ApiError(503, "Das Laufwerk antwortet nicht. Ist es verbunden?")
-        return ApiError(500, f"Dateifehler: {_FILES.get(e.errno, e.strerror or text)}")
+        return ApiError(500, f"Dateifehler: {laufwerk.sentence(e)}")
     # Ein Satz kommt aus dem Kern, ein einzelnes Wort (KeyError: 'vault') ist ein Programmfehler.
     if isinstance(e, LookupError) and " " in text:
         return ApiError(404, text)

@@ -4,11 +4,12 @@ import json
 import unittest
 from urllib.parse import parse_qs, quote, urlsplit
 
-from tests.helpers import make_vault
+from tests.helpers import make_vault, pdf_helper
 from tests.test_arbeit import WorkBase, answer
 from tests.test_claude_code import FakeEnv
 from thebrain import (api, backup, claude_code, comments, config, einarbeiten, einlesen, frage, runs, trash,
                       vaultwrite, vorschlag)
+from thebrain.laufwerk import DriveGone
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 MORE = {
@@ -89,6 +90,7 @@ class RouteTests(ApiBase):
             (OSError(errno.ENOSPC, "No space left on device"), 500, "Dateifehler: Es ist kein Platz mehr frei."),
             (PermissionError(errno.EACCES, "Permission denied", "/x"), 500, "Dateifehler: Der Zugriff ist nicht erlaubt."),
             (TimeoutError(errno.ETIMEDOUT, "timed out"), 503, "Das Laufwerk antwortet nicht. Ist es verbunden?"),
+            (DriveGone(), 503, "Das Laufwerk antwortet nicht. Ist es verbunden?"),
             (OSError(errno.EXDEV, "Cross-device link"), 500, "Dateifehler: Cross-device link"),
         ):
             got = api.explain(error)
@@ -264,14 +266,14 @@ class SearchTests(ApiBase):
         self.assertEqual(self.found("beleg%20zwei", "Haus"), [])
 
     def test_text_in_pdfs_and_scans(self):
-        einlesen.PDF_RUNNER = lambda path, mode="pdf": ["Ein Kostenvoranschlag für Ziegel"]
+        einlesen.PDF_RUNNER = pdf_helper("Ein Kostenvoranschlag für Ziegel")
         self.addCleanup(setattr, einlesen, "PDF_RUNNER", None)
         einlesen.reindex(self.home, "ablage")
         einlesen.wait_for_pdfs(10)
         hit = self.get("/api/v/ablage/search?q=Kostenvoranschlag&b=Haus")[0]
         self.assertEqual((hit["kind"], hit["path"], hit["page"], hit["title"]), ("pdf", "Haus/raw/rechnung.pdf", 1, "rechnung.pdf"))
         self.assertEqual(hit["snippet"], "Ein <mark>Kostenvoranschlag</mark> für Ziegel")
-        einlesen.PDF_RUNNER = lambda path, mode="pdf": ["Rechnung für Ziegel"]
+        einlesen.PDF_RUNNER = pdf_helper("Rechnung für Ziegel")
         self.write("Haus/raw/rechnung.pdf", "%PDF-1.5 neu")
         einlesen.reindex(self.home, "ablage")
         einlesen.wait_for_pdfs(10)

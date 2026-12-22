@@ -1,9 +1,11 @@
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tests.helpers import make_vault
+from tests.helpers import Drive, make_vault
 from thebrain import config, watch
 
 
@@ -53,7 +55,13 @@ class SignatureTests(unittest.TestCase):
         self.assertEqual(self.sig(), s0)
 
     def test_signature_missing_folder(self):
-        self.assertEqual(watch.signature(Path(self.tmp.name) / "fehlt", self.ex), "fehlt")
+        self.assertEqual(watch.signature(Path(self.tmp.name) / "fehlt", self.ex), watch.GONE)
+
+    def test_no_signature_of_half_a_folder(self):
+        """Fällt das Laufwerk beim Nachsehen weg, sieht es nicht aus, als hätte jemand Dateien gelöscht."""
+        drive = Drive(self, self.root)
+        drive.drop(after=4)
+        self.assertEqual(self.sig(), watch.GONE)
 
 
 class WatcherTests(unittest.TestCase):
@@ -62,61 +70,116 @@ class WatcherTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         base = Path(self.tmp.name)
         self.home = base / "home"
-        self.root = make_vault(base / "T", {"a.md": "# A"})
-        self.vid = config.add_vault(self.home, self.root).id
-        self.calls = []
-        self.answer = True
-        self.sigs = {"value": "s0"}
-        self.w = watch.Watcher(self.home, self.reindex, sig=lambda root, ex, extra: self.sigs["value"])
+        self.vid = config.add_vault(self.home, make_vault(base / "T", {"a.md": "# A"})).id
+        self.sig, self.known = "s0", None   # Fingerabdruck jetzt und beim letzten gelungenen Einlesen
+        self.works, self.now, self.calls = True, 0.0, []
+        self.w = watch.Watcher(self.home, self.vid, self.read, lambda vid: self.known, sig=lambda *_: self.sig, now=lambda: self.now)
 
-    def reindex(self, vid):
-        self.calls.append(vid)
-        return self.answer
+    def read(self, vid):
+        self.calls.append(self.now)
+        self.known = self.sig if self.works else None
 
-    def test_watcher_waits_for_quiet(self):
-        self.assertEqual(self.w.tick(), [])  # Ausgangsstand
-        self.assertEqual(self.w.tick(), [])
-        self.sigs["value"] = "s1"
-        self.assertEqual(self.w.tick(), [])  # geändert: erst Ruhe abwarten
-        self.sigs["value"] = "s2"
-        self.assertEqual(self.w.tick(), [])  # noch in Bewegung
-        self.assertEqual(self.w.tick(), [self.vid])  # eine Runde ruhig: einlesen
-        self.assertEqual(self.calls, [self.vid])
-        self.assertEqual(self.w.tick(), [])  # nichts Neues
-
-    def test_watcher_change_back_needs_nothing(self):
-        self.w.tick()
-        self.sigs["value"] = "s1"
-        self.w.tick()
-        self.sigs["value"] = "s0"
-        self.assertEqual(self.w.tick(), [])
-        self.assertEqual(self.w.tick(), [])
-        self.assertEqual(self.calls, [])
-
-    def test_watcher_retries_when_busy(self):
-        self.w.tick()
-        self.sigs["value"] = "s1"
-        self.w.tick()
-        self.answer = False  # Einlesen läuft gerade (übersprungen)
-        self.assertEqual(self.w.tick(), [])
-        self.answer = True
-        self.assertEqual(self.w.tick(), [self.vid])
+    def test_reads_at_the_first_look_and_then_after_changes(self):
+        self.assertTrue(self.w.tick())
+        self.assertFalse(self.w.tick())
+        self.sig = "s1"
+        self.assertFalse(self.w.tick())  # geändert: erst Ruhe abwarten
+        self.sig = "s2"
+        self.assertFalse(self.w.tick())  # noch in Bewegung
+        self.assertTrue(self.w.tick())   # eine Runde ruhig: einlesen
+        self.assertFalse(self.w.tick())  # nichts Neues
         self.assertEqual(len(self.calls), 2)
 
-    def test_watcher_skips_disabled(self):
-        config.update_vault(self.home, self.vid, {"watch": False})
+    def test_change_back_needs_nothing(self):
         self.w.tick()
-        self.sigs["value"] = "s1"
+        self.sig = "s1"
         self.w.tick()
-        self.w.tick()
-        self.assertEqual(self.calls, [])
+        self.sig = "s0"
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, False])
+        self.assertEqual(len(self.calls), 1)
 
-    def test_watcher_with_real_files(self):
-        w = watch.Watcher(self.home, self.reindex)
-        w.tick()
-        (self.root / "b.md").write_text("# B", encoding="utf-8")
-        self.assertEqual(w.tick(), [])
-        self.assertEqual(w.tick(), [self.vid])
+    def test_what_someone_else_has_read_needs_no_second_time(self):
+        self.known = "s0"
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, False])
+        self.sig = self.known = "s1"   # nach einem Lauf von Claude liest die App sofort selbst ein
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, False])
+        self.known = None              # das ging schief
+        self.assertTrue(self.w.tick())
+        self.assertEqual(len(self.calls), 1)
+
+    def test_failed_reading_is_repeated_less_and_less_often(self):
+        """Eine wacklige Verbindung oder ein Fehler im Programm: nicht aufgeben, aber auch nicht dauernd von vorn lesen."""
+        self.works = False
+        while self.now < 3600:
+            self.assertFalse(self.w.tick())
+            self.now += 4
+        gaps = [b - a for a, b in zip(self.calls, self.calls[1:])]
+        self.assertEqual(gaps[:4], [8, 16, 32, 64])
+        self.assertLessEqual(max(gaps), watch.RETRY_MAX + 4)
+        self.assertLess(len(self.calls), 15)
+        self.works, self.sig = True, "s1"   # Jetzt hat sich etwas geändert: nicht länger warten
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, True])
+
+    def test_a_drive_that_comes_back_is_read_only_if_something_is_missing(self):
+        self.w.tick()
+        for self.sig in (watch.GONE, watch.GONE, "s0", "s0"):
+            self.assertFalse(self.w.tick())
+        self.assertEqual(len(self.calls), 1)
+        self.sig, self.works = "s1", False   # fällt beim nächsten Einlesen weg
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, False])
+        self.assertEqual(len(self.calls), 2)
+        self.sig, self.works = watch.GONE, True
+        for _ in range(5):
+            self.w.tick()
+        self.assertEqual(len(self.calls), 2)
+        self.sig = "s0"
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, True])
+
+    def test_switched_off_reads_only_until_it_worked_once(self):
+        config.update_vault(self.home, self.vid, {"watch": False})
+        self.works = False
+        self.assertFalse(self.w.tick())
+        self.works, self.now = True, 8
+        self.assertTrue(self.w.tick())
+        self.sig = "s1"
+        self.assertEqual([self.w.tick(), self.w.tick()], [False, False])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_removed_folder(self):
+        config.remove_vault(self.home, self.vid)
+        with self.assertRaises(KeyError):
+            self.w.tick()
+
+    def test_damaged_list_of_folders(self):
+        (self.home / "vaults.json").write_text("{", encoding="utf-8")
+        self.assertFalse(self.w.tick())
+
+
+class FollowTests(unittest.TestCase):
+    def test_a_hanging_drive_does_not_hold_up_the_others(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, stop, go, done = Path(tmp) / "home", threading.Event(), threading.Event(), threading.Event()
+            for name in ("Netz", "Platte"):
+                config.add_vault(home, make_vault(Path(tmp) / name, {"a.md": "# A"}))
+            read = []
+
+            def sig(root, exclude, extra):
+                if root.name == "Netz":
+                    go.wait(10)
+                return "s0"
+
+            def reindex(vid):
+                read.append(vid)
+                done.set()
+            with mock.patch.object(watch, "signature", sig):
+                t = threading.Thread(target=watch.follow, args=(home, reindex, lambda vid: "s0" if vid in read else None, stop))
+                t.start()
+                self.assertTrue(done.wait(10))
+                self.assertEqual(read, ["platte"])
+                stop.set()
+                go.set()
+                t.join(10)
+            self.assertFalse(t.is_alive())
 
 
 class PauseTests(unittest.TestCase):

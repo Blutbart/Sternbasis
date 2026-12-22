@@ -1,6 +1,8 @@
+import errno
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,8 +10,10 @@ import unicodedata
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
-from tests.helpers import make_vault
+from tests.helpers import Drive, make_vault
+from thebrain import brains, growth, indexer
 from thebrain.config import add_vault, vault_data_dir
 from thebrain.indexer import run_index
 from thebrain.scan import scan_vault
@@ -233,6 +237,97 @@ class CliVaultAdminTests(unittest.TestCase):
             r = cli("vault", "remove", "klein")
             self.assertEqual(r.returncode, 1)
             self.assertNotIn("Traceback", r.stderr)
+
+
+class DriveTests(unittest.TestCase):
+    """Fällt das Netzlaufwerk beim Einlesen weg, bleibt der letzte Stand stehen. Ein halber wäre schlimmer als ein alter:
+    Seiten fehlten in der Suche, verlören ihren Platz im Gehirn und den Tag, seit dem es sie gibt."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        files = {f"Haus/wiki/{area}/{area}-{k}.md": f"# {area} {k}\n" for area in ("dach", "garten", "keller") for k in range(4)}
+        self.root = make_vault(base / "Ablage", {**files, "Haus/AGENTS.md": "# Haus\n", "Haus/wiki/start.md": "# Start\n",
+                                                 "Haus/raw/plan.pdf": b"%PDF"})
+        self.vid = add_vault(self.home, self.root, "Ablage").id
+        run_index(self.home, self.vid, today=date(2030, 1, 1))
+        self.before = self.stored()
+
+    def stored(self) -> dict:
+        d = vault_data_dir(self.home, self.vid)
+        return {n: hashlib.sha256((d / n).read_bytes()).hexdigest()[:8]
+                for n in ("graph.json", "brains.json", "lage.json", "growth.json", "index.sqlite")}
+
+    def again(self):
+        return run_index(self.home, self.vid, today=date(2030, 6, 1))
+
+    def test_drops_while_the_folders_are_listed(self):
+        for error in (errno.EIO, errno.ETIMEDOUT, errno.ENOENT):
+            with self.subTest(errno.errorcode[error]):
+                drive = Drive(self, self.root)
+                drive.drop(after=12, error=error)
+                with self.assertRaises(OSError):
+                    self.again()
+                drive.back()
+                self.assertEqual(self.stored(), self.before)
+
+    def test_drops_while_the_pages_are_read(self):
+        real = indexer.parse_note
+        for error in (errno.EIO, errno.ETIMEDOUT, errno.ENOENT):
+            with self.subTest(errno.errorcode[error]):
+                drive, done = Drive(self, self.root), []
+
+                def parse(rel, *args):
+                    done.append(rel)
+                    if len(done) == 5:
+                        drive.drop(error=error)
+                    return real(rel, *args)
+                with mock.patch.object(indexer, "parse_note", parse), self.assertRaises(OSError):
+                    self.again()
+                drive.back()
+                self.assertEqual(self.stored(), self.before)
+
+    def test_mount_point_without_its_drive(self):
+        """Der Ordner ist noch da, aber leer."""
+        away = self.root.with_name("weg")
+        self.root.rename(away)
+        self.root.mkdir()
+        with self.assertRaises(OSError):
+            self.again()
+        self.assertEqual(self.stored(), self.before)
+        self.root.rmdir()
+        away.rename(self.root)
+        self.assertEqual(self.again().notes, 14)
+
+    def test_an_empty_folder_can_be_the_beginning(self):
+        root = make_vault(Path(self.tmp.name) / "Leer", {})
+        vid = add_vault(self.home, root, "Leer").id
+        self.assertEqual(run_index(self.home, vid).notes, 0)
+        self.assertEqual(run_index(self.home, vid).notes, 0)
+
+    def test_one_broken_file_does_not_stop_the_rest(self):
+        drive = Drive(self, self.root)
+        drive.drop(only=lambda path: path.endswith("dach-2.md"))
+        report = self.again()
+        self.assertEqual((report.notes, report.skipped), (13, 1))
+
+    def test_a_page_deleted_meanwhile_is_simply_gone(self):
+        real, gone = indexer.parse_note, self.root / "Haus/wiki/keller"
+
+        def parse(rel, *args):
+            shutil.rmtree(gone, ignore_errors=True)
+            return real(rel, *args)
+        with mock.patch.object(indexer, "parse_note", parse):
+            self.assertEqual(self.again().notes, 10)
+
+    def test_a_short_dropout_costs_nothing(self):
+        drive = Drive(self, self.root)
+        drive.drop(only=lambda path: path.endswith("dach-2.md"), times=1)
+        self.assertEqual(self.again().notes, 14)
+        self.assertEqual(growth.load(self.home, self.vid)["first_seen"]["Haus/wiki/dach/dach-2"], "")
+        self.assertEqual(len(brains.load(self.home, self.vid)["views"]["Haus"]["pages"]), 12)
 
 
 if __name__ == "__main__":

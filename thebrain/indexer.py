@@ -12,6 +12,7 @@ from . import brains, growth
 from .catalog import CatalogConflict, render_catalog, write_catalog
 from .config import effective_exclude, get_vault, vault_data_dir
 from .graph import build_graph, cluster_map, dump_json, resolve_links
+from .laufwerk import EmptyFolder, Reading, sentence
 from .note import parse_note
 from .scan import scan_vault
 from .store import build_store
@@ -27,6 +28,7 @@ class IndexReport:
     warnings: list = field(default_factory=list)
     catalog: str = "nicht gewünscht"
     seconds: float = 0.0
+    signature: str = ""     # Fingerabdruck der Dateien, die eingelesen wurden
 
 
 def _write_if_changed(path: Path, content: str) -> bool:
@@ -64,15 +66,18 @@ PROGRESS_STEP = 50
 
 def run_index(home: Path, vault_id: str,
               progress: Optional[Callable[[int, int], None]] = None, today=None) -> IndexReport:
-    """Liest den Ordner ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Seiten und am Ende."""
+    """Liest den Ordner ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Seiten und am Ende.
+    Fällt das Laufwerk dabei weg, kommt DriveGone und der letzte Stand bleibt, wie er ist."""
     start = time.perf_counter()
     vault = get_vault(home, vault_id)
     root = Path(vault.path)
     extra = [vault.catalog_path] if vault.catalog_path else []
     scan = scan_vault(root, effective_exclude(vault), extra_exclude_files=extra)
     skipped = list(scan.skipped)
+    if not (scan.notes or os.listdir(root)) and growth.load(home, vault.id).get("first_seen"):
+        raise EmptyFolder()
 
-    total = len(scan.notes)
+    total, reading = len(scan.notes), Reading(root)
     if progress:
         progress(0, total)
     notes, warnings, seen = [], [], set()
@@ -80,14 +85,12 @@ def run_index(home: Path, vault_id: str,
         if progress and done and done % PROGRESS_STEP == 0:
             progress(done, total)
         disk = root / scan.disk_paths.get(rel, rel)
-        try:
-            raw = disk.read_bytes()
-            mtime = disk.stat().st_mtime
-        except OSError:
+        raw = reading.attempt(disk, disk.read_bytes)
+        if raw is None:
             skipped.append((rel, "unlesbar"))
             continue
         note = parse_note(rel, raw, vault.title_keys, vault.tag_keys)
-        note.mtime = mtime
+        note.mtime = scan.stats[rel].st_mtime
         if note.id in seen:
             warnings.append(f"{note.path}: doppelte Kennung „{note.id}“, übersprungen")
             skipped.append((rel, "doppelt"))
@@ -121,10 +124,10 @@ def run_index(home: Path, vault_id: str,
         except CatalogConflict as e:
             catalog = f"Konflikt: {e}"
         except OSError as e:
-            catalog = f"Fehler: {e}"
+            catalog = f"Fehler: {sentence(e)}"
 
     return IndexReport(
         notes=len(notes), edges=len(res.edges), broken=len(res.broken), ambiguous=len(res.ambiguous),
         skipped=len(skipped), warnings=sorted(warnings), catalog=catalog,
-        seconds=time.perf_counter() - start,
+        seconds=time.perf_counter() - start, signature=scan.signature(),
     )

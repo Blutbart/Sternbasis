@@ -5,9 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.helpers import make_vault
+from tests.helpers import Drive, make_vault
 from tests.test_store import fts5_available
 from thebrain import pdftext
+from thebrain.laufwerk import DriveGone
 
 # Ersatz für die Hülle: liest „Seiten“ aus einer Textdatei (Seiten durch \f getrennt)
 FAKE = r'''
@@ -74,6 +75,33 @@ class PdfTextTests(unittest.TestCase):
         def boom(path):
             raise OSError("weg")
         pdftext.update(self.home, "t2", self.root, ["a.pdf"], boom)  # kein Abbruch
+
+    def test_a_dropped_drive_is_not_held_against_the_pdf(self):
+        drive = Drive(self, self.root)
+
+        def runner(path):
+            if path.endswith("c.pdf"):
+                drive.drop()
+                raise pdftext.PdfError("PDF nicht lesbar")
+            return ["Haus"]
+        with self.assertRaises(DriveGone):
+            pdftext.update(self.home, "t", self.root, ["a.pdf", "b/c.pdf"], runner)
+        drive.back()
+        self.update()
+        self.assertEqual(self.calls, ["c.pdf"])
+        self.assertEqual(len(pdftext.search(self.home, "t", "dach")), 1)
+
+    def test_a_short_dropout_costs_nothing(self):
+        answers = [["Garage"], pdftext.PdfError("PDF nicht lesbar")]
+
+        def runner(path):
+            answer = answers.pop()
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        r = pdftext.update(self.home, "t", self.root, ["a.pdf"], runner)
+        self.assertEqual((r["read"], r["errors"]), (1, 0))
+        self.assertEqual(len(pdftext.search(self.home, "t", "garage")), 1)
 
     def test_pdftext_no_helper_noop(self):
         self.assertEqual(pdftext.default_runner({}), None)

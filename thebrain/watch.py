@@ -1,91 +1,69 @@
 """Automatisches Neu-Einlesen: erkennt Dateiänderungen in den Ordnern, ohne Inhalte zu lesen.
 
-Der Kern fragt in festen Abständen nur Verzeichnisse und Dateiangaben (Größe, Änderungszeit) ab.
-Neu eingelesen wird erst, wenn sich etwas geändert hat und eine Prüfung lang Ruhe ist
-(so wird eine Datei, die gerade geschrieben wird, nicht halb eingelesen).
+Der Kern fragt in festen Abständen nur Verzeichnisse und Dateiangaben (Größe, Änderungszeit) ab. Eingelesen wird, wenn
+sie anders sind als beim letzten gelungenen Einlesen und eine Runde lang Ruhe ist (so wird eine Datei, die gerade
+geschrieben wird, nicht halb eingelesen). Ging das Einlesen schief, etwa weil die NAS weggefallen ist, wird es wiederholt.
 """
-import hashlib
 import logging
-import os
 import threading
 import time
 from pathlib import Path
 from typing import Callable
 
-from .config import effective_exclude, load_registry
+from .config import effective_exclude, get_vault, load_registry
 from .scan import scan_vault
 
 INTERVAL = 4.0
-PAUSE_MAX = 120.0  # auch über eine langsame Verbindung wird spätestens so oft nachgesehen
+PAUSE_MAX = 120.0   # auch über eine langsame Verbindung wird spätestens so oft nachgesehen
+RETRY_MAX = 600.0   # so lange wartet die App höchstens, bis sie ein misslungenes Einlesen wiederholt
+GONE = "fehlt"
 log = logging.getLogger("thebrain")
 
 
 def signature(root: Path, exclude, extra=()) -> str:
-    """Fingerabdruck über Pfad, Größe und Änderungszeit aller Seiten, Anhänge und Originale."""
+    """Fingerabdruck des Ordners (scan.ScanResult.signature) oder GONE, wenn er nicht (ganz) zu lesen ist."""
     try:
-        scan = scan_vault(Path(root), exclude, extra_exclude_files=extra)
+        return scan_vault(Path(root), exclude, extra_exclude_files=extra).signature()
     except OSError:
-        return "fehlt"
-    h = hashlib.sha256()
-    for rel in sorted({*scan.notes, *scan.assets, *scan.originals}):
-        disk = scan.disk_paths.get(rel, rel)
-        try:
-            st = os.stat(os.path.join(root, disk))
-        except OSError:
-            continue
-        h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode("utf-8", "surrogatepass"))
-    return h.hexdigest()
+        return GONE
 
 
 class Watcher:
-    """tick() prüft alle Ordner mit watch = True. reindex(vault_id) liefert True, wenn eingelesen wurde."""
+    """Beobachtet einen Ordner. read(Kennung) liest ihn ein, known(Kennung) ist sein Fingerabdruck beim letzten Einlesen
+    oder None, wenn das schiefging oder noch nicht war."""
 
-    def __init__(self, home: Path, reindex: Callable[[str], bool], sig=signature):
-        self.home = Path(home)
-        self.reindex = reindex
-        self.sig = sig
-        self.indexed: dict = {}  # Ordner -> Signatur beim letzten Einlesen
-        self.pending: dict = {}  # Ordner -> geänderte Signatur, wartet auf Ruhe
+    def __init__(self, home: Path, vault_id: str, read: Callable, known: Callable, sig=None, now=time.monotonic):
+        self.home, self.vault_id = Path(home), vault_id
+        self.read, self.known, self.sig, self.now = read, known, sig or signature, now
+        self.seen = None        # Fingerabdruck beim letzten Blick
+        self.look = 0.0         # So viele Sekunden hat er gedauert
+        self.tries, self.wait_until = 0, 0.0
 
-    def tick(self) -> list:
-        """Eine Prüfrunde. Liefert die Ordner, die neu eingelesen wurden."""
-        done = []
+    def tick(self) -> bool:
+        """Sieht einmal nach. True, wenn dabei eingelesen wurde. KeyError, wenn der Ordner nicht mehr eingebunden ist."""
         try:
-            vaults = load_registry(self.home)
-        except ValueError:
-            return done
-        ids = set()
-        for v in vaults:
-            ids.add(v.id)
-            if not v.watch:
-                self.indexed.pop(v.id, None)
-                self.pending.pop(v.id, None)
-                continue
-            extra = [v.catalog_path] if v.catalog_path else []
-            s = self.sig(Path(v.path), effective_exclude(v), extra)
-            known = self.indexed.get(v.id)
-            if known is None:
-                self.indexed[v.id] = s  # erster Blick: der Kern liest beim Start ohnehin ein
-                continue
-            if s == known:
-                self.pending.pop(v.id, None)
-                continue
-            if self.pending.get(v.id) != s:
-                self.pending[v.id] = s  # geändert, eine Runde Ruhe abwarten
-                continue
-            if self.reindex(v.id):
-                self.indexed[v.id] = s
-                self.pending.pop(v.id, None)
-                done.append(v.id)
-        for gone in set(self.indexed) - ids:
-            self.indexed.pop(gone, None)
-            self.pending.pop(gone, None)
-        return done
-
-    def forget(self, vault_id: str) -> None:
-        """Nach eigenem Einlesen: beim nächsten tick() neu als Ausgangsstand nehmen."""
-        self.indexed.pop(vault_id, None)
-        self.pending.pop(vault_id, None)
+            v = get_vault(self.home, self.vault_id)
+        except ValueError:      # Liste der Ordner beschädigt, die Oberfläche zeigt das an
+            return False
+        known = self.known(v.id)
+        if known is not None and not v.watch:
+            return False
+        start = self.now()
+        sig = self.sig(Path(v.path), effective_exclude(v), [v.catalog_path] if v.catalog_path else [])
+        self.look = self.now() - start
+        first, changed = self.seen is None, sig != self.seen
+        self.seen = sig
+        if changed:
+            self.tries, self.wait_until = 0, 0.0
+        if sig in (GONE, known) or changed and not (first and known is None) or self.now() < self.wait_until:
+            return False
+        self.read(v.id)
+        if self.known(v.id) is not None:
+            self.tries = 0
+            return True
+        self.tries += 1
+        self.wait_until = self.now() + min(RETRY_MAX, INTERVAL * 2 ** self.tries)
+        return False
 
 
 def pause(seconds: float) -> float:
@@ -94,12 +72,35 @@ def pause(seconds: float) -> float:
 
 
 def run(watcher: Watcher, stop: threading.Event) -> None:
-    wait = INTERVAL
+    """Beobachtet einen Ordner, bis er nicht mehr eingebunden ist."""
+    wait = 0.0
     while not stop.wait(wait):
-        t0 = time.monotonic()
         try:
-            for vid in watcher.tick():
-                log.info("Ordner %s nach Dateiänderung neu eingelesen", vid)
-        except Exception:  # der Wächter darf den Kern nie mitreißen
-            log.exception("Fehler beim Prüfen auf Dateiänderungen")
-        wait = pause(time.monotonic() - t0)
+            if watcher.tick():
+                log.info("Ordner %s eingelesen", watcher.vault_id)
+        except KeyError:
+            return
+        except Exception:  # noqa: BLE001 – der Wächter läuft weiter
+            log.exception("Fehler beim Prüfen auf Dateiänderungen in %s", watcher.vault_id)
+        wait = pause(watcher.look)
+
+
+def follow(home, read: Callable, known: Callable, stop: threading.Event) -> None:
+    """Beobachtet alle eingebundenen Ordner, jeden in einem eigenen Faden. So hält eine NAS, die nicht antwortet, die
+    anderen nicht auf."""
+    threads, problem = {}, ""
+    while True:
+        try:
+            ids = [v.id for v in load_registry(home)]
+        except ValueError as e:
+            ids = []
+            if str(e) != problem:
+                problem = str(e)
+                log.error("%s", e)
+        for vid in ids:
+            if vid not in threads or not threads[vid].is_alive():
+                watcher = Watcher(home, vid, read, known)
+                threads[vid] = threading.Thread(target=run, args=(watcher, stop), daemon=True, name=f"thebrain-ordner-{vid}")
+                threads[vid].start()
+        if stop.wait(INTERVAL):
+            return

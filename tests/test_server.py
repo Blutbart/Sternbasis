@@ -305,12 +305,6 @@ class BackgroundTests(ApiBase):
         einarbeiten.remember(self.home, "ablage", "Haus", ["Haus/raw/notiz.md"])
         server.Background(self.home, self.services).tick()
 
-    def test_reads_in_only_what_is_there(self):
-        self.assertTrue(server.read_in(self.home, "ablage"))
-        self.unplug()
-        self.assertFalse(server.read_in(self.home, "ablage"))
-        self.assertFalse(server.read_in(self.home, "gibtsnicht"))
-
 
 class ProgramTests(unittest.TestCase):
     def serve(self, folder, **env):

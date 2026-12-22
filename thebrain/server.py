@@ -325,32 +325,9 @@ class Background:
             self.tick()
 
 
-def read_in(home, vid: str) -> bool:
-    """Liest einen Ordner ein, wenn er da ist. Fehler stehen im Protokoll."""
-    try:
-        if not einlesen.reachable(config.get_vault(home, vid).path):
-            return False
-        einlesen.reindex(home, vid)
-    except KeyError:   # inzwischen ausgetragen
-        return False
-    except Exception:  # noqa: BLE001 – der Wächter läuft weiter
-        log.exception("Einlesen von %s fehlgeschlagen", vid)
-        return False
-    return True
-
-
 def _follow_files(home, stop: threading.Event) -> None:
     """Liest beim Start alles ein und danach, was sich ändert."""
-    watcher = watch.Watcher(home, lambda vid: read_in(home, vid))
-    watcher.tick()   # Ausgangsstand vor dem ersten Einlesen: Änderungen währenddessen gehen nicht verloren
-    try:
-        vaults = config.load_registry(home)
-    except ValueError as e:
-        log.error("%s", e)
-        vaults = []
-    for v in vaults:
-        read_in(home, v.id)
-    watch.run(watcher, stop)
+    watch.follow(home, lambda vid: einlesen.read_in(home, vid), lambda vid: einlesen.known(home, vid), stop)
 
 
 # --- Rund um das Programm --------------------------------------------------------------------------------------------

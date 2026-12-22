@@ -5,7 +5,7 @@ Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“. De
 
 Der Text liegt in den App-Daten (pdftext/<Kennung>.sqlite), nie im eingebundenen Ordner. Neu gelesen werden nur neue oder
 geänderte PDFs (Pfad, Größe, Änderungszeit). Fehler (kaputt, verschlüsselt, zu groß) werden gemerkt, damit
-nicht jeder Lauf es neu versucht.
+nicht jeder Lauf es neu versucht. Ein Laufwerk, das gerade nicht antwortet, zählt nicht als Fehler der Datei.
 
 Stufe 6 (V26–V28, K1): Texterkennung mit Apple Vision über dieselbe Hülle. Erst werden alle PDFs normal gelesen,
 danach (eine Datei nach der anderen) nur PDFs mit leeren Seiten per „--ocr“ und Bilder ab 30 KB per
@@ -18,6 +18,8 @@ import re
 import sqlite3
 import subprocess
 from pathlib import Path
+
+from .laufwerk import DriveGone, Reading
 
 MAX_BYTES = 50 * 1024 * 1024
 MAX_PAGES = 500
@@ -128,6 +130,26 @@ def _put_text(con, rel: str, pages: list, ocr_pages=()) -> None:
     con.executemany("INSERT INTO ocr_pages VALUES (?,?)", [(rel, n) for n in sorted(set(ocr_pages))])
 
 
+def _read_through(p: Path) -> bool:
+    with open(p, "rb") as f:
+        while f.read(1024 * 1024):
+            pass
+    return True
+
+
+def _run(runner, reading: Reading, p: Path, *mode):
+    """(Ergebnis, Fehler). Ob ein Fehler an der Datei liegt oder am Laufwerk, sagt das Hilfsprogramm nicht. Deshalb liest
+    die App die Datei dann selbst einmal ganz und versucht es noch einmal. Ist das Laufwerk weg, kommt DriveGone."""
+    for last in (False, True):
+        try:
+            return runner(str(p), *mode), None
+        except DriveGone:
+            raise
+        except (PdfError, OSError, ValueError) as e:
+            if last or not reading.attempt(p, lambda: _read_through(p)):
+                return None, str(e)[:200] or "Fehler"
+
+
 def _empty_pages(pages: list) -> int:
     return sum(1 for t in pages if len(t.strip()) < EMPTY_CHARS)
 
@@ -139,7 +161,7 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
     out = {"read": 0, "errors": 0, "skipped": 0, "removed": 0, "ocr": 0, "images": 0}
     if runner is None:
         return out
-    root = Path(root)
+    root, reading = Path(root), Reading(root)
     images = sorted(p for p in image_paths if p.lower().endswith(IMAGE_EXT)) if ocr else []
     con = _open(db_path(home, vault_id))
     try:
@@ -167,12 +189,9 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
                 error = "zu groß"
                 out["skipped"] += 1
             else:
-                try:
-                    pages = runner(str(p))[:max_pages]
-                    out["read"] += 1
-                except (PdfError, OSError, ValueError) as e:
-                    error = str(e)[:200] or "Fehler"
-                    out["errors"] += 1
+                found, error = _run(runner, reading, p)
+                pages = (found or [])[:max_pages]
+                out["errors" if error else "read"] += 1
             con.execute("INSERT OR REPLACE INTO pdfs(path, size, mtime, pages, error, kind, ocr, empty, ocr_error) "
                         "VALUES (?,?,?,?,?,'pdf',0,?,NULL)",
                         (rel, st.st_size, st.st_mtime, len(pages), error, _empty_pages(pages)))
@@ -194,17 +213,16 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
             p = root / rel
             if _stat(p) is None:
                 continue
-            try:
-                res = runner(str(p), "ocr")
-                pages = [t for t in res["pages"]][:max_pages]
-                _put_text(con, rel, pages, [n for n in res["ocr"] if 1 <= n <= len(pages)])
+            found, error = _run(runner, reading, p, "ocr")
+            if error:
+                con.execute("UPDATE pdfs SET ocr = ?, ocr_error = ? WHERE path = ?", (OCR_VERSION, error, rel))
+                out["errors"] += 1
+            else:
+                pages = found["pages"][:max_pages]
+                _put_text(con, rel, pages, [n for n in found["ocr"] if 1 <= n <= len(pages)])
                 con.execute("UPDATE pdfs SET ocr = ?, pages = ?, empty = ?, ocr_error = NULL WHERE path = ?",
                             (OCR_VERSION, len(pages), _empty_pages(pages), rel))
                 out["ocr"] += 1
-            except (PdfError, OSError, ValueError, KeyError, TypeError) as e:
-                con.execute("UPDATE pdfs SET ocr = ?, ocr_error = ? WHERE path = ?",
-                            (OCR_VERSION, str(e)[:200] or "Fehler", rel))
-                out["errors"] += 1
             con.commit()
         # 3. Text in Bildern (K1)
         state = {r[0]: (r[1], r[2], r[3]) for r in con.execute("SELECT path, size, mtime, ocr FROM pdfs "
@@ -222,13 +240,9 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
                 continue
             if state.get(rel) == (st.st_size, st.st_mtime, OCR_VERSION):
                 continue
-            text, error = "", None
-            try:
-                text = str(runner(str(p), "image"))[:PAGE_CHARS]
-                out["images"] += 1
-            except (PdfError, OSError, ValueError) as e:
-                error = str(e)[:200] or "Fehler"
-                out["errors"] += 1
+            found, error = _run(runner, reading, p, "image")
+            text = (found or "")[:PAGE_CHARS]
+            out["errors" if error else "images"] += 1
             con.execute("INSERT OR REPLACE INTO pdfs(path, size, mtime, pages, error, kind, ocr, empty, ocr_error) "
                         "VALUES (?,?,?,1,?,'image',?,0,NULL)", (rel, st.st_size, st.st_mtime, error, OCR_VERSION))
             con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))

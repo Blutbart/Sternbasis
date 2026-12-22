@@ -1,5 +1,9 @@
-"""Scanner: findet Seiten, Anhänge und Originale (alles in einem Ordner `raw`). Liest nur Verzeichnisse, nie Inhalte."""
+"""Scanner: findet Seiten, Anhänge und Originale (alles in einem Ordner `raw`). Liest nur Verzeichnisse, nie Inhalte.
+
+Fällt das Laufwerk dabei weg, kommt DriveGone (laufwerk.py) und nie eine halbe Liste.
+"""
 import fnmatch
+import hashlib
 import os
 import stat
 import unicodedata
@@ -7,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
+from .laufwerk import Reading
 
 ASSET_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")
 
@@ -19,6 +24,14 @@ class ScanResult:
     skipped: list = field(default_factory=list)
     # NFC-Pfad -> echter Pfad auf der Platte, nur wo beide verschieden sind (Linux; macOS liefert NFD)
     disk_paths: dict = field(default_factory=dict)
+    stats: dict = field(default_factory=dict)  # NFC-Pfad -> os.stat_result aller gefundenen Dateien
+
+    def signature(self) -> str:
+        """Fingerabdruck über Pfad, Größe und Änderungszeit aller gefundenen Dateien."""
+        h = hashlib.sha256()
+        for rel, st in sorted(self.stats.items()):
+            h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode("utf-8", "surrogatepass"))
+        return h.hexdigest()
 
 
 def _nfc(s: str) -> str:
@@ -60,9 +73,10 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
         raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
     root_dirs, dir_names, patterns = _split_rules(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
-    notes, assets, originals, skipped, disk_paths = [], [], [], [], {}
+    notes, assets, originals, skipped, disk_paths, stats = [], [], [], [], {}, {}
+    reading = Reading(root)
 
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in reading.walk():
         rel_dir = os.path.relpath(dirpath, root)
         rel_dir_disk = "" if rel_dir == "." else Path(rel_dir).as_posix()
         rel_dir = _nfc(rel_dir_disk)
@@ -93,19 +107,14 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             if not (is_note or is_asset or is_original):
                 continue
             full = os.path.join(dirpath, f)
-            if os.path.islink(full):
-                skipped.append((rel, "symlink"))
-                continue
-            try:
-                if not stat.S_ISREG(os.stat(full).st_mode):
-                    skipped.append((rel, "keine-datei"))
-                    continue
-            except OSError:
+            st = reading.attempt(full, lambda: os.lstat(full))
+            if st is None:
                 skipped.append((rel, "unlesbar"))
                 continue
-            if not os.access(full, os.R_OK):
-                skipped.append((rel, "unlesbar"))
+            if not stat.S_ISREG(st.st_mode):
+                skipped.append((rel, "symlink" if stat.S_ISLNK(st.st_mode) else "keine-datei"))
                 continue
+            stats[rel] = st
             if is_note or is_asset:
                 (notes if is_note else assets).append(rel)
             if is_original:
@@ -114,4 +123,4 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             if real != rel:
                 disk_paths[rel] = real
     return ScanResult(notes=sorted(notes), assets=sorted(assets), originals=sorted(originals), skipped=sorted(skipped),
-                      disk_paths=disk_paths)
+                      disk_paths=disk_paths, stats=stats)
