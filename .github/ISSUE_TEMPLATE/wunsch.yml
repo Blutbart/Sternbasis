@@ -8,7 +8,7 @@ body:
         Lose Ideen und Fragen passen besser in **Discussions → Ideen**. Hier bitte konkrete Vorschläge.
         Loose ideas and questions fit better in **Discussions → Ideas**. Please use this form for concrete proposals.
 
-        Gut zu wissen / Good to know: Markdown-Dateien bleiben die einzige Wahrheit, die App läuft lokal ohne Cloud, externe Dienste werden nur gelesen, nur macOS 14+ mit Apple-Chip. / Markdown files stay the single source of truth, the app runs locally without cloud, external services are read-only, macOS 14+ on Apple silicon only.
+        Gut zu wissen / Good to know: Markdown-Dateien bleiben die einzige Wahrheit, die App läuft lokal, KI nur über Claude Code, nur macOS 14+ mit Apple-Chip. / Markdown files stay the single source of truth, the app runs locally, AI only through Claude Code, macOS 14+ on Apple silicon only.
   - type: textarea
     id: problem
     attributes:
@@ -32,4 +32,4 @@ body:
     id: app_version
     attributes:
       label: App-Version / App version
-      placeholder: z. B. / e.g. 0.8.0
+      placeholder: z. B. / e.g. 1.0.0

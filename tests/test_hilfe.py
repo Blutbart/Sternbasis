@@ -1,4 +1,8 @@
-"""Hilfe „Sinn, Ziel und Zweck“: eine Quelle (web/hilfe.html + hilfe.css) für App und eigenständige Seite."""
+"""Hilfe: eine Quelle (web/hilfe.html und hilfe.css) für die App und für die Seite zum Weitergeben.
+
+Vieles darin steht auch im Programm: Kürzel, Regeln, Grenzwerte. Diese Prüfungen vergleichen beides, damit die Hilfe
+nicht veraltet.
+"""
 import io
 import re
 import tempfile
@@ -7,72 +11,129 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import thebrain
-from thebrain import hilfe
+from thebrain import care, config, eingang, frage, geraete, hilfe, pflege, rules, settings, vorlagen
 from thebrain.__main__ import main
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "thebrain" / "web"
+HTML = (WEB / "hilfe.html").read_text(encoding="utf-8")
 
 
-class HilfeTests(unittest.TestCase):
-    def setUp(self):
-        self.html = (WEB / "hilfe.html").read_text(encoding="utf-8")
+def plain(html: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", "", html).split())
 
-    def test_page_structure(self):
-        self.assertEqual(self.html.count('<article class="manual"'), 1)
-        self.assertIn('<link rel="stylesheet" href="/static/hilfe.css">', self.html)
-        refs = re.findall(r'(?:src|href)="(/[^"]*)"', self.html)
-        self.assertEqual(refs, ["/static/hilfe.css"])
-        self.assertNotIn("<script", self.html)
 
-    def test_toc_anchors_exist(self):
-        anchors = re.findall(r'href="#(m-[a-z]+)"', self.html)
-        self.assertGreaterEqual(len(set(anchors)), 13)
-        ids = set(re.findall(r'id="(m-[a-z]+)"', self.html))
-        for a in anchors:
-            self.assertIn(a, ids)
+CHAPTERS = {name: text for name, text in re.findall(r'<section class="m-sec" id="m-(\w+)">(.*?)</section>', HTML, re.S)}
+TEXT = {name: plain(text) for name, text in CHAPTERS.items()}
 
-    def test_main_topics(self):
-        for words in ("Worum es geht", "Ziel", "Grundsätze", "Der Mensch entscheidet, die KI liefert",
-                      "Markdown ist die einzige Wahrheit", "Rolle der KI", "Wo deine Daten liegen",
-                      "bewusst nicht", "Erste Schritte", "Tastenkürzel", "Begriffe", "Häufige Fragen"):
-            self.assertIn(words, self.html)
 
-    def test_areas_and_start_errors_documented(self):
-        # 0.10.1: eigene Abschnitte statt nur Listenpunkte
-        for part in ('id="m-wissensgebiete"', 'id="m-startfehler"', 'id="m-begriff-wissensgebiet"',
-                     "Protokoll kopieren", "xattr -dr com.apple.quarantine", "Neues Wissensgebiet …", "Regel 6a"):
-            self.assertIn(part, self.html)
+class ContentTests(unittest.TestCase):
+    def test_every_chapter_is_listed_with_a_line(self):
+        listed = re.findall(r'<li><a href="#m-(\w+)">([^<]+)</a> <span>([^<]+)</span></li>', HTML.split('<nav class="m-toc"')[1].split("</nav>")[0])
+        self.assertEqual([name for name, _, _ in listed], list(CHAPTERS))
+        self.assertGreater(len(listed), 12)
+        for name, title, line in listed:
+            self.assertIn(f"<h2>{title}</h2>", CHAPTERS[name])
+            self.assertLess(len(line), 90, name)
 
-    def test_version_is_current(self):
-        major_minor = ".".join(thebrain.__version__.split(".")[:2])
-        self.assertIn("Stand: Version " + major_minor, self.html)
+    def test_every_link_leads_somewhere(self):
+        ids = re.findall(r'id="(m-[\w-]+)"', HTML)
+        self.assertEqual(sorted(set(ids)), sorted(ids))
+        for target in re.findall(r'href="#(m-[\w-]+)"', HTML):
+            self.assertIn(target, ids)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        places = re.findall(r"^  (\w+): \{", app.split("const PLACES = {")[1].split("\n};")[0], re.M)
+        parts = re.findall(r"(\w+): \['", (WEB / "einstellungen.js").read_text(encoding="utf-8").split("const PARTS = {")[1].split("};")[0])
+        links = re.findall(r'data-ort="([^"]+)"', HTML)
+        self.assertGreater(len(links), 15)
+        for link in links:
+            name, _, rest = link.removeprefix("#/").partition("/")
+            self.assertIn(name, places, link)
+            if name == "einstellungen" and rest:
+                self.assertIn(rest, parts, link)
+
+    def test_shortcuts_are_the_real_ones(self):
+        """Jedes Kürzel der Tabelle gibt es in der Mac-App, und jedes eigene Kürzel der App steht in der Tabelle."""
+        told = set(re.findall(r"<kbd>([⌃⌥⇧⌘]+[^<⌃⌥⇧⌘])</kbd>", CHAPTERS["kuerzel"]))
+        swift = (ROOT / "mac" / "Sources" / "main.swift").read_text(encoding="utf-8")
+        signs = {".control": "⌃", ".option": "⌥", ".shift": "⇧", ".command": "⌘"}
+        real, own = set(), set()
+        for kind, key, mods in re.findall(r'\b(standard|item|place)\("[^\n]*?, "(.)"(?:, \[([^\]]*)\])?\)', swift.split("func buildMenu()")[1]):
+            wanted = [m.strip() for m in mods.split(",")] if mods else [".command"]
+            combo = "".join(sign for name, sign in signs.items() if name in wanted) + key.upper()
+            real.add(combo)
+            if kind != "standard":
+                own.add(combo)
+        everywhere = {"⌥⌘K", "⌥⌘J"}   # gelten in jedem Programm
+        self.assertEqual(told - real - everywhere, set())
+        self.assertEqual((own | everywhere) - told, set())
+
+    def test_rules_are_the_real_ones(self):
+        rows = re.findall(r"<li><strong>([^<]+)</strong>", CHAPTERS["regeln"].split("<ol")[1].split("</ol>")[0])
+        self.assertEqual(rows, [title for _, title, _ in vorlagen.RULES.values()])
+        self.assertIn(f"{rules.LINES_MAX} Zeilen", TEXT["regeln"])
+
+    def test_findings_are_explained(self):
+        for label in care.KINDS.values():
+            self.assertIn(f"<dt>{label}</dt>", CHAPTERS["pflege"])
+
+    def test_numbers_are_the_real_ones(self):
+        minutes = geraete.CODE_FOR.seconds // 60
+        for chapter, words in (
+                ("pflege", f"höchstens {pflege.OLD_PAGES} Seiten, die seit {pflege.OLD_AFTER} Tagen"),
+                ("pflege", f"höchstens {pflege.ORIGINALS_MAX} neue Originale"), ("pflege", f"nach {settings.DEFAULTS['run_minutes']} Minuten"),
+                ("fragen", f"letzten {frage.KEEP} Fragen"), ("fragen", f"{frage.MINUTES} Minuten"),
+                ("neues", f"{eingang.SIZE_MAX // 1024 ** 2} MB"), ("geraete", f"gilt {minutes} Minuten"), ("geraete", f"{geraete.DEVICES_MAX} Geräte"),
+                ("geraete", str(geraete.PORT)), ("sicherungen", f"letzten {config.VaultConfig.backup_keep} Stände")):
+            self.assertIn(words, TEXT[chapter])
+
+    def test_names_every_button_as_the_app_does(self):
+        app = "".join(p.read_text(encoding="utf-8") for p in [*sorted(WEB.glob("*.js")), WEB / "index.html", ROOT / "mac" / "Sources" / "main.swift"] if p.name != "hilfe.js")
+        for label in ("Einarbeiten", "Nur ablegen", "Steht auf", "Weiterfragen", "Ins Brain übernehmen", "Korrektur melden", "Jetzt zeigen", "Für den Wochenlauf merken",
+                      "Übernehmen", "Neue Regel", "Neues Brain", "Jetzt aufräumen", "Alles rückgängig", "Rückgängig", "Fragen an dich", "Was auffällt", "Zuletzt gepflegt",
+                      "Zum Löschen vormerken", "Gerät koppeln", "Koppeln", "Seite wird nicht gefunden?", "Noch einmal suchen", "Skills und MCP", "Neues hineingeben", "Liste",
+                      "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
+            self.assertIn(label, " ".join(TEXT.values()), "steht nicht in der Hilfe")
+            self.assertRegex(app, r"['\"„>]" + re.escape(label) + r"[\.“'\"<]", "gibt es so nicht in der App")
+
+    def test_version_and_license(self):
+        self.assertIn("Stand: Version " + ".".join(thebrain.__version__.split(".")[:2]), HTML)
+        self.assertIn("MIT-Lizenz", HTML)
 
     def test_no_personal_data(self):
         for bad in ("AI_OS", "/Users/", "blutbart", "Sven"):
-            self.assertNotIn(bad.lower(), self.html.lower())
-        self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", self.html))
+            self.assertNotIn(bad.lower(), HTML.lower())
+        self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", HTML))
+
+    def test_nothing_from_older_versions(self):
+        """Was es nicht mehr gibt, steht nur noch beim Umstieg."""
+        for name, text in TEXT.items():
+            if name != "umstieg":
+                self.assertNotRegex(text, r"Tresor|Posteingang|Vorplanung|Prompt|Wolke|Paperless|Wiedervorlage|Tagesnotiz|Satellit", name)
+
+
+class PageTests(unittest.TestCase):
+    def test_page_structure(self):
+        self.assertEqual(HTML.count('<article class="manual"'), 1)
+        self.assertEqual(re.findall(r'(?:src|href)="(/[^"]*)"', HTML), ["/static/hilfe.css", "/static/symbol.png"])
+        self.assertNotIn("<script", HTML)
+        self.assertNotIn("style=", HTML)
 
     def test_css_has_both_themes_and_own_prefix(self):
         css = (WEB / "hilfe.css").read_text(encoding="utf-8")
-        self.assertIn(':root[data-theme="dark"]', css)
-        self.assertIn(':root:not([data-theme="light"])', css)
-        # Nur eigene Namen, damit app.css unberührt bleibt
-        for rule in re.findall(r"^([^@/\s}][^{]*)\{", css, flags=re.M):
-            for sel in rule.split(","):
-                sel = sel.strip()
-                if sel.startswith(":root"):
-                    continue
-                self.assertTrue(sel.startswith(".m-") or sel.startswith(".manual"), sel)
-        for var in re.findall(r"^\s*(--[\w-]+):", css, flags=re.M):
-            self.assertTrue(var.startswith("--m-"), var)
+        self.assertIn("@media (prefers-color-scheme: dark)", css)
+        self.assertNotIn("url(", css)
+        names = set(re.findall(r'class="([^"]+)"', HTML))
+        for name in re.findall(r"\.(m-[\w-]+)", css):
+            self.assertIn(name, {part for group in names for part in group.split()}, "ungenutzt")
 
     def test_standalone_page(self):
         page = hilfe.standalone()
         self.assertNotIn("<link", page)
+        self.assertNotIn("/static/", page)
         self.assertIn("<style>", page)
-        self.assertIn('<article class="manual"', page)
-        self.assertNotRegex(page, r"https?://(?!www\.w3\.org/2000/svg)")
+        self.assertIn('src="data:image/png;base64,', page)
+        self.assertNotRegex(page, r"https?://")
         with tempfile.TemporaryDirectory() as d:
             out = io.StringIO()
             with redirect_stdout(out):
@@ -81,65 +142,10 @@ class HilfeTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), page)
             self.assertIn("Hilfe geschrieben", out.getvalue())
 
-    def test_app_integration(self):
-        index = (WEB / "index.html").read_text(encoding="utf-8")
-        refs = re.findall(r'(?:src|href)="([^"#][^"]*)"', index)
-        self.assertIn("/static/hilfe.css", refs)
-        self.assertLess(refs.index("/static/help.js"), refs.index("/static/app.js"))
-        self.assertIn('id="tb-help" href="#/hilfe"', index)
-        app = (WEB / "app.js").read_text(encoding="utf-8")
-        self.assertIn('if (h.startsWith("#/hilfe")) return { view: "help", section:', app)
-        self.assertIn('r.view !== "help") { location.replace("#/einrichtung")', app)  # auch ohne Tresor
-        self.assertIn("window.TBHelp.page(", app)
-        self.assertIn('el("a", { href: "#/hilfe" }', app)  # Hinweis auf der Willkommensseite
-        js = (WEB / "help.js").read_text(encoding="utf-8")
-        self.assertIn('fetch("/static/hilfe.html"', js)
-        self.assertIn("DOMParser", js)
-        self.assertIn("preventDefault", js)  # Sprungmarken lösen keine App-Navigation aus
-
-    def test_hilfe_has_second_brain_section(self):
-        self.assertIn('id="m-secondbrain"', self.html)
-        self.assertIn('href="#m-secondbrain"', self.html)
-        for words in ("Was ist ein Second Brain?", "Was es ist", "Wozu", "Wie es funktioniert", "Vorteile",
-                      "Was es nicht ist", "Erfassen", "Einsortieren", "Verdichten", "Nutzen"):
-            self.assertIn(words, self.html)
-
-    def test_hilfe_has_prompt_section(self):
-        self.assertIn('id="m-prompt"', self.html)
-        self.assertIn('id="m-einrichtung"', self.html)
-        for words in ("Vom Gedanken zum Prompt", "Profile", "Quellen aus dem Tresor", "Mit Claude schärfen",
-                      "Projektordner", "Ein kurzes Beispiel", "Der Einrichtungs-Prompt", "keine Notiztexte"):
-            self.assertIn(words, self.html)
-
-    def test_hilfe_glossary_anchors(self):
-        ids = set(re.findall(r'id="(m-[a-z-]+)"', self.html))
-        for a in re.findall(r'href="#(m-[a-z-]+)"', self.html):
-            self.assertIn(a, ids)
-        for term in ("tresor", "wikilink", "rueckverweis", "bereich", "posteingang", "wikiseite", "quelle", "prompt",
-                     "claudecode", "lauf", "sicherung"):
-            self.assertIn(f'id="m-begriff-{term}"', self.html)
-            self.assertIn(f'href="#m-begriff-{term}"', self.html)
-        # Sprungziele aus der App (K6): #/hilfe/<abschnitt>
-        js = (WEB / "help.js").read_text(encoding="utf-8")
-        self.assertIn('"einrichtungs-prompt": "einrichtung"', js)
-        self.assertIn("vorplanung: \"prompt\"", js)
-        for target in ("m-loeschen", "m-einrichtung", "m-prompt"):
-            self.assertIn(f'id="{target}"', self.html)
-        self.assertIn("#/hilfe/vorplanung", (WEB / "planner.js").read_text(encoding="utf-8"))
-
-    def test_hilfe_mentions_trash_rule(self):
-        rule = "Die App löscht nur, was du in der Löschliste bestätigst, und nur in den Papierkorb. Vorher legt sie eine Sicherung an."
-        self.assertGreaterEqual(self.html.count(rule), 2)  # Grundsatz 3 und Karte „Nicht endgültig löschen“
-        self.assertNotIn("Gelöscht wird nie etwas", self.html)
-        self.assertNotIn("Die App löscht weder Notizen", self.html)
-        self.assertIn("<kbd>⌥⌘⌫</kbd>", self.html)
-
-    def test_shell_help_menu(self):
+    def test_help_menu(self):
         swift = (ROOT / "mac" / "Sources" / "main.swift").read_text(encoding="utf-8")
-        self.assertIn('submenu("Hilfe"', swift)
-        self.assertIn('item("\\(appName) Hilfe", #selector(openHelp), "?")', swift)
+        self.assertIn('submenu("Hilfe", [place("\\(appName) Hilfe", "#/hilfe", "?")])', swift)
         self.assertIn("NSApp.helpMenu = helpMenu.submenu", swift)
-        self.assertIn("js(\"location.hash = '#/hilfe'\")", swift)
 
 
 if __name__ == "__main__":

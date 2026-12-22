@@ -3,7 +3,7 @@
 
 [English below](#english)
 
-Lokale Second-Brain-App für Markdown-Notizen auf dem Mac. Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
+Dein Wissen als Gehirn, gepflegt von Claude. Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer. Für alles mit KI brauchst du Claude Code und ein Claude-Abo.
 
 ### Installation
 
@@ -15,11 +15,11 @@ Lokale Second-Brain-App für Markdown-Notizen auf dem Mac. Voraussetzung: Mac mi
 
    Danach startet die App normal. Nach einem Update kann die Warnung einmal wieder erscheinen.
 
-Ein Update ersetzt nur die App. Notizen, Einstellungen und Sicherungen bleiben erhalten. Was neu ist, steht in der App unter *Hilfe* (⌘?) und in der README.
+Ein Update ersetzt nur die App. Notizen, Einstellungen und Sicherungen bleiben erhalten. Wer von 0.10 kommt, findet in der Hilfe (⌘?) das Kapitel „Umstieg von 0.10“.
 
 ## English
 
-Local second-brain app for Markdown notes on the Mac. Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later. The app is in German.
+Your knowledge as a brain, maintained by Claude. Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later. Everything with AI needs Claude Code and a Claude subscription. The app is in German.
 
 ### Installation
 

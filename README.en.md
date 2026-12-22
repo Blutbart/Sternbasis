@@ -2,103 +2,104 @@
 
 [Deutsch](README.md) · **English**
 
-A local second-brain app for Markdown vaults on the Mac. It reads a folder of notes, displays them with tables, images, links and backlinks, and finds them with a keyword search (⌥⌘K from anywhere, ⌘K in the window) – no cloud, no network. On top of that: quick capture, a planning tool and a prompt generator for Claude. Your notes stay plain Markdown files. The app only writes after a click, backs up before changing an existing note, and deletes only what you confirm in the deletion list, and only to the macOS Trash.
+Your knowledge as a brain. The Brain is a Mac app that shows a folder of notes as a three-dimensional brain and keeps it up to date together with Claude. You put new things in and ask questions. Claude takes care of the order, in every session and thoroughly once a week. Your notes stay ordinary text files.
 
-> The app's interface and in-app help are in German. Issues and discussions in English are welcome.
+> The app and its help are in German. Issues and discussions in English are welcome.
 
-Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
+![The brain: every coloured region is an area, every point is a page](docs/bilder/gehirn.webp)
 
-![Overview as a cloud: every note is a point, areas shown as coloured nebulae around the vault](docs/bilder/wolke.webp)
-
-| Search from anywhere | Read with tables and images |
+| Ask | Maintain |
 |---|---|
-| ![Search with ⌘K and highlighted results](docs/bilder/suche.webp) | ![Reading view of a note with table, image and outline](docs/bilder/lesen.webp) |
-| **Keep it tidy** | **Help inside the app** |
-| ![Maintenance page with AI check and clean-up lists](docs/bilder/pflege.webp) | ![Help page explaining purpose and goals of the app](docs/bilder/hilfe.webp) |
+| ![An answer names the pages it is based on. They are highlighted in the brain.](docs/bilder/fragen.webp) | ![The last weekly run, the schedule and an open question](docs/bilder/pflege.webp) |
+| **Rules** | **Read on the go** |
+| ![The twelve rules of a brain and their check](docs/bilder/regeln.webp) | ![The same brain on an iPhone](docs/bilder/iphone.webp) |
 
-<sub>The screenshots show a sample vault without real data.</sub>
+<sub>The pictures show an invented example.</sub>
 
-## Why
+## What it does
 
-- **Markdown is the single source of truth.** Search index, link map and overview are derived and can be rebuilt at any time. You can stop using the app tomorrow and keep every note.
-- **Local.** No cloud, no account, no subscription.
-- **External services are read-only.** Paperless-ngx and your calendar are read, never changed.
-- **You decide, the AI delivers.** AI suggestions are shown as before/after and are only applied when you confirm.
+- **View and read:** areas, pages and their links in the brain or as a list. Search also finds text in PDFs, photos and scans.
+- **Ask your brain:** Claude reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
+- **Rules:** twelve sentences that guide Claude in every session. The app checks that Claude finds them and that they do not contradict each other.
+- **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
+- **Time travel:** the brain grows from its first page to today.
+- **iPhone and iPad:** read and ask from there as well, on your home network.
+
+## Requirements
+
+- a Mac with Apple silicon (M1 or later) and macOS 14 or later
+- for everything with AI: [Claude Code](https://code.claude.com/docs/en/setup) and a Claude subscription. Viewing, reading and searching work without it.
 
 ## Installation
 
-1. Download `The Brain 2.0-<version>.zip` from **Releases**.
-2. Double-click the ZIP file, then drag **The Brain 2.0** into **Applications**.
-3. First launch (the app is not notarized by Apple):
-   - **macOS 15 and later:** double-click the app and close the warning. Open *System Settings → Privacy & Security*, scroll down and click **Open Anyway** next to "The Brain 2.0", then confirm with your password.
-   - **macOS 14:** right-click the app → **Open** → **Open**.
-4. On first start, click "Ordner wählen …" (choose folder) or drag your notes folder from Finder onto the window, then press "Einbinden und einlesen" (add and index).
+1. Download `The Brain 2.0-<version>.zip` from [Releases](https://github.com/Blutbart/The-Brain-2.0/releases).
+2. Unpack it with a double-click and drag **The Brain 2.0** into **Applications**.
+3. Open the app. It is not notarized by Apple, so macOS asks the first time:
+   - **macOS 15 and later:** close the warning. Open *System Settings → Privacy & Security*, scroll down and click **Open Anyway** next to "The Brain 2.0".
+   - **macOS 14:** right-click the app, then **Open** and **Open** again.
+4. Create a new brain ("Neues Brain") or add a folder you already have ("Ordner einbinden"). The app does not change anything in an existing folder.
 
-After that the app opens normally. It can start automatically at login via the app menu.
+The help inside the app (⌘?) explains the rest.
 
-## Features
+## How a brain is built
 
-- **Search:** ⌥⌘K brings the app to the front from any app. Searches notes, PDFs (including scanned ones via Apple's on-device text recognition), images, calendar events and Paperless-ngx documents.
-- **Read:** notes with tables, images, outline, backlinks, link previews on hover, find in note (⌘F).
-- **Overview:** the whole vault as a cloud of glowing points, as layers with statistics, or as a list. Positions stay stable between runs.
-- **Capture:** quick capture window (⌥⌘J) into your inbox, screenshots via ⌘V. Daily note (⌘D).
-- **Plan and prompt:** think a project through in blocks (heading, text, table, image, code), turn it into a structured prompt, copy it or hand it to Claude Code. Optionally create a project folder with CLAUDE.md, STATUS.md and skills.
-- **Keep it tidy:** maintenance page with duplicate titles, missing front-matter fields, stale pages, broken and ambiguous links, orphans and open contradictions. Optional AI check for contradictions between related notes.
-- **Clean up:** mark notes for deletion (⌥⌘⌫, right-click, ⌘K or from the maintenance page). Nothing happens until you confirm in the deletion list; then the app makes a backup and moves the files to the macOS Trash, with five minutes of undo.
-- **Setup prompt:** the app describes your folder structure (without note contents) and builds a prompt asking Claude to suggest instructions and working folders for your vault.
-- **Comment instead of edit:** select text and comment; comments are stored as Markdown in a separate folder. Claude can turn them into proposed edits, shown as before/after.
-- **Background runs:** hand tasks to Claude Code without a terminal, with permission levels (read only, edit notes, run commands) and a before/after view based on the automatic backup.
-- **Safety net:** before every hand-over to Claude Code the app backs up the Markdown files (kept in the app's data folder, not in your vault); restore single files or all changed ones.
-- **Follow-ups, tasks, favourites, recent notes, orphans, light and dark mode.**
+```
+Mein Wissen/
+├── CLAUDE.md            signpost: which brains there are
+└── Zuhause/
+    ├── AGENTS.md        the rules Claude works by
+    ├── CLAUDE.md        points to AGENTS.md, so Claude finds the rules when it starts
+    ├── raw/             originals, never changed: PDFs, photos, transcripts
+    └── wiki/            the knowledge: one topic per page, with links and sources
+        ├── start.md     the current state
+        ├── index.md     every page in one line
+        ├── log.md       every change with its date
+        ├── haus/ …      your areas
+        ├── quellen/     one page per original
+        └── archiv/      what is done
+```
 
-AI features use your local Claude Code installation (with your own subscription) or, optionally, the Claude API. API keys and tokens are stored only in the macOS Keychain, never in a file.
+This follows Andrej Karpathy's ["LLM Wiki"](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) idea: instead of answering from the originals again each time, the AI maintains a wiki that gets better with every source. Other folders work too, for example an Obsidian vault. The app shows them and adds the rules if you like.
 
-## Keyboard shortcuts
+## Your data
 
-| Shortcut | Action |
-|---|---|
-| ⌥⌘K | from any app: bring The Brain to the front and search |
-| ⌥⌘J | from any app: quick capture into the inbox |
-| ⌘K | search in the window |
-| ⌘F | find in the open note |
-| ⌘D | create or open the daily note |
-| ⌘N / ⇧⌘P | new plan / planning tool |
-| ⇧⌘E | add an entry to the open note (with AI or appended) |
-| ⌥⌘M | comment on the selected text |
-| ⌥⌘⌫ | mark the open note for deletion |
-| ⌘R | re-index the vault |
-| ⌘1 · ⌘2 · ⌘3 | overview: layers · cloud · list |
-| ⌘[ / ⌘] | back / forward |
-| ⌘? | help |
+- Your pages stay in your folder. You can keep using them with any editor, even without the app.
+- Search index, backups and settings are kept on your Mac in `~/Library/Application Support/The Brain 2.0`.
+- When you ask a question or start a run, Claude Code sends the pages it needs to Anthropic through your Claude account. Apart from that, the app only asks GitHub for a new version once a day, and you can switch that off.
+- The app stores no keys and no passwords.
+- In the app's runs Claude executes no commands and does not access the internet. Originals and rules are locked.
 
-## Where your data lives
+## Coming from 0.10
 
-The only file the app writes into your vault on its own is the optional catalog `INDEX.md` (never overwriting an existing foreign one). Notes it creates on your click (inbox, plans, projects, comments) are ordinary Markdown files. Everything else – link map, layout, search database, settings, backups, log – lives in `~/Library/Application Support/The Brain 2.0`.
+Version 1.0 focuses on the brain itself. Planning, prompt generator, Paperless, calendar, tasks, follow-ups, daily note and the figures are gone. Your folders are there right after the start, and nothing in them is changed. The old version stays available under Releases and keeps working with its settings.
 
 ## Build it yourself
 
 Only the Command Line Tools are needed (`xcode-select --install`), no Xcode.
 
 ```
-sh mac/build.sh install
+sh mac/build.sh install    # builds the app and puts it into /Applications
+sh mac/smoke.sh            # checks the built app
 ```
 
-The script downloads a pinned Python (python-build-standalone, version and checksum in `mac/python.env`), compiles the shell with `swiftc`, signs ad hoc and copies the app to `/Applications`. `sh mac/smoke.sh` checks the built app.
+The script downloads a pinned Python (version and checksum in `mac/python.env`), compiles the shell with `swiftc` and signs it ad hoc. `--zip` also creates the ZIP file.
 
 ## Command line
 
-The core also runs without the UI (Python 3.11 or later from the source folder, or the Python inside the app):
+The core also runs without the window, with Python 3.11 or later from the source folder:
 
 ```
-python3 -m thebrain vault add <path> [--name NAME]   # add a folder as a vault
-python3 -m thebrain index <id>                       # index, link map, search, catalog
-python3 -m thebrain search <id> <text>               # search a vault
-python3 -m thebrain serve --open                     # UI in the browser (for development)
+python3 -m thebrain vault add <path> [--name NAME]   # add a folder
+python3 -m thebrain index <id>                       # read it
+python3 -m thebrain search <id> <text>               # search
+python3 -m thebrain serve --open                     # interface in the browser
 ```
+
+`python3 werkzeuge/beispiel.py <target>` creates an invented brain with about 230 pages to play with.
 
 ## Development
 
-Python standard library only, UI without third-party libraries and without a build step (`thebrain/web/`), the macOS shell in a single Swift file (`mac/Sources/main.swift`).
+The core uses only the Python standard library. The interface is JavaScript and WebGL 2 without third-party libraries and without a build step, the macOS shell is a single Swift file (`mac/Sources/main.swift`).
 
 Tests: `python3 -m unittest discover -s tests -v`
 
@@ -106,7 +107,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report bugs, suggest ideas and
 
 ## License
 
-The Brain 2.0 is free software under the [MIT License](LICENSE). The app bundle also contains a Python runtime with its own free licenses; see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
+The Brain 2.0 is free software under the [MIT License](LICENSE). The app bundle also contains a Python runtime with its own free licenses, see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
 
 ## Support
 

@@ -14,7 +14,7 @@ body:
     attributes:
       label: App-Version / App version
       description: Menü *The Brain 2.0 → Über The Brain 2.0* / menu *The Brain 2.0 → About*
-      placeholder: z. B. / e.g. 0.8.0
+      placeholder: z. B. / e.g. 1.0.0
     validations:
       required: true
   - type: input
@@ -58,7 +58,7 @@ body:
     id: extra
     attributes:
       label: Sonstiges / Anything else
-      description: Bildschirmfotos (geschwärzt), betroffene Einstellungen, Größe des Tresors usw. / Screenshots (redacted), relevant settings, vault size etc.
+      description: Bildschirmfotos (geschwärzt), betroffene Einstellungen, Zahl der Seiten usw. / Screenshots (redacted), relevant settings, number of pages etc.
   - type: checkboxes
     id: privacy
     attributes:

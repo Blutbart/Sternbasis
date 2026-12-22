@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Fragen und Ideen / Questions and ideas
     url: https://github.com/Blutbart/The-Brain-2.0/discussions
-    about: Fragen zur Bedienung, lose Ideen und „Zeig deinen Tresor“. / Usage questions, loose ideas and "Show your vault".
+    about: Fragen zur Bedienung, lose Ideen und „Zeig dein Brain“. / Usage questions, loose ideas and "Show your brain".
   - name: Sicherheitslücke melden / Report a vulnerability
     url: https://github.com/Blutbart/The-Brain-2.0/security/advisories/new
     about: Bitte privat melden, nicht öffentlich. / Please report privately, not in public.
