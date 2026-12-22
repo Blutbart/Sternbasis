@@ -20,6 +20,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -29,6 +30,7 @@ DEFAULT_PATHS = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/
 EXTRA_PATH = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
 LOGIN_SHELL = ("/bin/zsh", "-lc", "command -v claude")
 SECRET_ENV = ("THEBRAIN_TOKEN",)
+CAFFEINATE = "/usr/bin/caffeinate"
 KILL_GRACE = 5.0
 OUTPUT_MAX = 8 * 1024 * 1024
 PATH_KEYS = ("file_path", "path", "notebook_path")
@@ -287,6 +289,21 @@ def start_stream(path: str, cwd, prompt: str, args: list, popen=subprocess.Popen
     except (BrokenPipeError, OSError):
         pass
     return proc
+
+
+def keep_awake(pid: int, popen=subprocess.Popen, platform: str = sys.platform, tool: str = CAFFEINATE):
+    """Solange der Prozess läuft, schläft der Mac nicht von selbst ein (Zuklappen und der Ruhezustand von Hand gehen
+    weiter). Das übernimmt das Bordmittel caffeinate, es endet mit dem Prozess. Ohne geht es auch, nur weniger sicher."""
+    if platform != "darwin" or not _executable(tool):
+        return None
+    try:
+        helper = popen([tool, "-i", "-w", str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return None
+    waiting = threading.Thread(target=helper.wait, daemon=True)   # nimmt den beendeten Helfer ab
+    waiting.start()
+    return waiting
 
 
 def _target(inp) -> str:

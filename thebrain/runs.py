@@ -301,6 +301,7 @@ def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str
         run.backup = str(backup or "")
         _save(home, run.summary())
         run.proc = claude_code.start_stream(path, folder, prompt, run_args, popen)
+        claude_code.keep_awake(run.proc.pid)
     except BaseException:
         with _lock:
             _active.pop(slot, None)

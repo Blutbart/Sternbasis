@@ -30,6 +30,27 @@ class FakeEnv:
             test.addCleanup(lambda k=k, old=old: os.environ.pop(k, None) if old is None else os.environ.__setitem__(k, old))
 
 
+class AwakeTests(unittest.TestCase):
+    """Während Claude arbeitet, schläft der Mac nicht von selbst ein. Sonst bliebe ein Lauf mitten in der Arbeit stehen."""
+    def test_until_claude_is_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / "caffeinate"
+            tool.write_text('#!/bin/sh\necho "$@" > "$0.gerufen"\n', encoding="utf-8")
+            tool.chmod(0o755)
+            claude_code.keep_awake(4711, platform="darwin", tool=str(tool)).join(20)
+            self.assertEqual(Path(f"{tool}.gerufen").read_text(encoding="utf-8").split(), ["-i", "-w", "4711"])
+
+    def test_without_the_tool_nothing_happens(self):
+        def never(*args, **kw):
+            self.fail("gestartet")
+
+        def broken(*args, **kw):
+            raise OSError("kaputt")
+        self.assertIsNone(claude_code.keep_awake(1, popen=never, platform="linux", tool=sys.executable))
+        self.assertIsNone(claude_code.keep_awake(1, popen=never, platform="darwin", tool="/gibt/es/nicht"))
+        self.assertIsNone(claude_code.keep_awake(1, popen=broken, platform="darwin", tool=sys.executable))
+
+
 class FindTests(unittest.TestCase):
     def test_find_claude_order(self):
         asked = []

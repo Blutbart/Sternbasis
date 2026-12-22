@@ -8,6 +8,7 @@ import threading
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
@@ -86,6 +87,11 @@ class RunBase(unittest.TestCase):
 
 
 class RunTests(RunBase):
+    def test_the_mac_stays_awake_meanwhile(self):
+        with patch.object(runs.claude_code, "keep_awake") as awake:
+            run = self.start()["id"]
+        awake.assert_called_once_with(runs._runs[run].proc.pid)
+
     def test_events_and_summary(self):
         st = self.finished(brain="Haus", meta={"x": 1})
         self.assertEqual((st["status"], st["session"], st["result"], st["title"]),
