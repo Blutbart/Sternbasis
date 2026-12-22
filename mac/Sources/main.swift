@@ -1,12 +1,12 @@
 // The Brain 2.0 – Mac-Hülle.
 // Startet den Python-Kern aus dem Paket, zeigt die Oberfläche in einem WKWebView und liefert
-// Dock-Symbol, globales Kürzel ⌥⌘K, Ordner-Dialog, Ordner hineinziehen (Fenster und Dock), Hell/Dunkel
-// und Menüs. Gebaut mit swiftc, ohne Xcode.
+// Dock-Symbol, globale Kürzel, Ordner-Dialog, Ordner hineinziehen (Fenster und Dock), Hell/Dunkel und Menüs.
+// Mit der Oberfläche spricht sie über window.TheBrain (web/app.js), zurück kommen Nachrichten {cmd: …}.
+// Gebaut mit swiftc, ohne Xcode.
 
 import AppKit
 import ImageIO
 import Carbon.HIToolbox
-import EventKit
 import PDFKit
 import ServiceManagement
 import UniformTypeIdentifiers
@@ -17,15 +17,30 @@ import WebKit
 private let appName = "The Brain 2.0"
 private let readyPrefix = "THEBRAIN_READY port="
 // Beim ersten Start nach dem Laden prüft macOS das ganze Programmpaket (Gatekeeper). Auf einem neuen Mac dauert
-// das deutlich länger als später, deshalb großzügige Zeitlimits (0.10.1).
+// das deutlich länger als später, deshalb großzügige Zeitlimits.
 private let startTimeout: TimeInterval = 45
 private let uiTimeout: TimeInterval = 25   // so lange darf die Oberfläche nach der Bereitmeldung des Kerns brauchen
+// Arbeitet Claude noch, beendet ihn der Kern erst (3 s) und prüft danach die Dateien nach (10 s)
+private let stopTimeout: TimeInterval = 15
+
+// Farbe der Bühne (--stage in web/app.css), damit Titelleiste und Oberfläche eine Fläche sind
+private func stage(_ rgb: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
+}
+private let stageColor = NSColor(name: nil) { look in
+    look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? stage(0x101113) : stage(0xececea)
+}
 
 private func logDir() -> URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     let dir = base.appendingPathComponent(appName).appendingPathComponent("logs")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
+}
+
+// Meldung für das Terminal und den Rauchtest (mac/smoke.sh)
+private func say(_ text: String) {
+    FileHandle.standardError.write(Data("The Brain: \(text)\n".utf8))
 }
 
 private func randomToken() -> String {
@@ -39,7 +54,7 @@ private func jsString(_ s: String) -> String {
     return String(json.dropFirst().dropLast())
 }
 
-// --- Startbericht (0.10.1): was beim Start schiefging, zum Kopieren ---------------------------------------
+// --- Startbericht: was beim Start schiefging, zum Kopieren -------------------------------------------------
 
 private func tailOfFile(_ url: URL, lines: Int) -> String {
     guard let data = try? Data(contentsOf: url) else { return "(nicht vorhanden)" }
@@ -139,7 +154,7 @@ final class StartOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("nicht verwendet") }
 
     override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+    override func updateLayer() { layer?.backgroundColor = stageColor.cgColor }
 
     func showStarting(_ title: String, detail: String) {
         spinner.isHidden = false
@@ -175,7 +190,7 @@ final class StartOverlay: NSView {
     }
 }
 
-// Carbon ruft diese Funktion bei einem globalen Kürzel auf: 1 = Suche (⌥⌘K), 2 = Erfassen (⌥⌘J).
+// Carbon ruft diese Funktion bei einem globalen Kürzel auf: 1 = Suche (⌥⌘K), 2 = Neues hineingeben (⌥⌘J).
 private func hotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ data: UnsafeMutableRawPointer?) -> OSStatus {
     var hk = EventHotKeyID()
     let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
@@ -197,8 +212,8 @@ final class DropWebView: WKWebView {
         return (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: opts) as? [URL]) ?? []
     }
 
-    // Nur Ordner fängt die Hülle ab (Tresor einbinden). Einzelne Dateien, z. B. Bilder für die
-    // Vorplanung oder die Schnellerfassung, gehen wie gewohnt an die Webansicht.
+    // Nur Ordner fängt die Hülle ab (einbinden, dafür braucht es den Pfad). Dateien gehen wie gewohnt an die
+    // Webansicht, sie legt sie im Brain ab.
     private func hasFolder(_ info: NSDraggingInfo) -> Bool {
         return fileURLs(info).contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
@@ -245,13 +260,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var capturePort = 0
     private var wasActiveBeforeCapture = true
     private var loginItem: NSMenuItem?
-    private var pageLoaded = false
-    // Ordner, der vor dem Laden der Oberfläche kam (Dock beim Start); wird nach dem Laden weitergereicht
-    private var pendingFolder: (path: String, note: String)?
+    // Ordner, der vor der Oberfläche da war (aufs Dock-Symbol gezogen); sie bekommt ihn, sobald sie sich meldet
+    private var pendingFolder: String?
     private var mouseMonitor: Any?
     private var signalSources: [DispatchSourceSignal] = []
     private var forceQuit = false   // Beenden von außen (Signal): ohne Nachfrage
-    // 0.10.1: Startüberwachung. Die Oberfläche meldet sich mit „uiReady“; bleibt das aus, kommt eine klare Meldung.
+    // Startüberwachung: Die Oberfläche meldet sich mit „uiReady“; bleibt das aus, kommt eine klare Meldung.
     private var overlay: StartOverlay!
     private var uiTimer: Timer?
     private var uiShown = false
@@ -274,36 +288,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    // V18: Läuft ein Hintergrund-Lauf von Claude Code, fragt die App vor dem Beenden nach.
+    // Arbeitet Claude noch, fragt die App vor dem Beenden nach. Der Kern bricht den Lauf dann geordnet ab.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if forceQuit { return .terminateNow }
-        guard let active = coreRequest("GET", "/api/runs/active"),
-              let run = active["run"] as? [String: Any], let id = run["id"] as? String else { return .terminateNow }
+        guard let runs = ask("/api/pulse")?["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
         showWindow()
         let alert = NSAlert()
-        alert.messageText = "Claude arbeitet noch. Lauf abbrechen und beenden?"
-        let title = run["title"] as? String ?? ""
-        alert.informativeText = title.isEmpty ? "Der Lauf wird abgebrochen." : "„\(title)“ wird abgebrochen."
-        alert.addButton(withTitle: "Abbrechen")
+        alert.messageText = "Claude arbeitet noch. Trotzdem beenden?"
+        if let work = runs.first(where: { $0["kind"] as? String != "frage" }) {
+            let title = work["title"] as? String ?? "Der Lauf"
+            alert.informativeText = "„\(title)“ bricht dann ab. Die Sicherung von vorher ist da, und einen Wochenlauf holt die App beim nächsten Start nach."
+        } else {
+            alert.informativeText = "Deine Frage bleibt dann ohne Antwort."
+        }
+        alert.addButton(withTitle: "Weiterarbeiten lassen")
         alert.addButton(withTitle: "Beenden")
-        if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
-        let safe = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) ?? ""
-        _ = coreRequest("POST", "/api/runs/\(safe)/cancel")
-        return .terminateNow
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
-    // Kleine Anfrage an den eigenen Kern (wartet höchstens timeout Sekunden). Nur für Beenden und Läufe.
-    private func coreRequest(_ method: String, _ path: String, timeout: TimeInterval = 2) -> [String: Any]? {
+    // Kleine Anfrage an den eigenen Kern (wartet höchstens 2 s), nur fürs Beenden
+    private func ask(_ path: String) -> [String: Any]? {
         guard ready, port != 0, !token.isEmpty, let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: timeout)
-        req.httpMethod = method
+        var req = URLRequest(url: url, timeoutInterval: 2)
         req.httpShouldHandleCookies = false
         req.setValue("tb_\(port)=\(token)", forHTTPHeaderField: "Cookie")
-        req.setValue("1", forHTTPHeaderField: "X-TheBrain")
-        if method == "POST" {
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = Data("{}".utf8)
-        }
         final class Box: @unchecked Sendable { var value: [String: Any]? }
         let box = Box()
         let sem = DispatchSemaphore(value: 0)
@@ -313,13 +321,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             }
             sem.signal()
         }.resume()
-        _ = sem.wait(timeout: .now() + timeout + 0.5)
+        _ = sem.wait(timeout: .now() + 2.5)
         return box.value
     }
 
-    // K8: Lauf oder KI-Prüfung fertig. Ist die App nicht vorne: Dock-Symbol hüpft einmal, Marke, Mitteilung
-    // (wenn erlaubt). head ist die Überschrift der Mitteilung (Standard „Claude ist fertig“).
-    private func runDone(title: String, status: String, notify: Bool, head: String = "Claude ist fertig") {
+    // Claude ist fertig und die App liegt nicht vorne: Das Dock-Symbol hüpft einmal, dazu Marke und Mitteilung
+    // (wenn erlaubt).
+    private func runDone(title: String, status: String, notify: Bool) {
         if NSApp.isActive { return }
         NSApp.dockTile.badgeLabel = "1"
         NSApp.requestUserAttention(.informationalRequest)
@@ -328,26 +336,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }  // nicht erlaubt (z. B. unsignierte App): Marke und Hüpfen bleiben
             let content = UNMutableNotificationContent()
-            content.title = head
-            content.body = title.isEmpty ? status : "„\(title)“ – \(status)"
+            content.title = title.isEmpty ? "Claude ist fertig" : "\(title): Claude ist fertig"
+            content.body = status
             center.add(UNNotificationRequest(identifier: "thebrain-run", content: content, trigger: nil))
         }
-    }
-
-    // K9: Kalender-Erlaubnis (nur lesen). macOS fragt einmal; die Antwort geht an die Oberfläche.
-    private lazy var eventStore = EKEventStore()
-
-    private func requestCalendarAccess() {
-        eventStore.requestFullAccessToEvents { [weak self] granted, _ in
-            DispatchQueue.main.async {
-                self?.js("window.TheBrain && window.TheBrain.calendarAccess(\(granted ? "true" : "false"))")
-            }
-        }
-    }
-
-    // Für einen einzelnen Termin gibt es keinen dokumentierten Weg: die Kalender-App öffnen
-    private func openCalendarApp() {
-        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -361,6 +353,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
+        window?.orderOut(nil)   // das Fenster ist sofort weg, auch wenn der Kern noch einen Lauf beendet
+        capturePanel?.orderOut(nil)
         stopCore()
         UserDefaults.standard.synchronize()
         // Sofort mit 0 enden, ohne Aufräumen in Bibliotheken (WebKit usw.). Ein Absturz dabei hätte einen
@@ -377,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         // Fehler der Oberfläche an die Hülle melden (für den Startbericht); läuft vor allen Skripten der Seite
         let errScript = """
         (function () {
-          function send(t) { try { webkit.messageHandlers.thebrain.postMessage({ cmd: "jsError", text: String(t).slice(0, 500) }); } catch (e) {} }
+          function send(t) { try { webkit.messageHandlers.thebrain.postMessage({ cmd: "jsError", message: String(t).slice(0, 500) }); } catch (e) {} }
           window.addEventListener("error", function (e) { send((e.message || "Fehler") + " (" + String(e.filename || "").split("/").pop() + ":" + (e.lineno || 0) + ")"); });
           window.addEventListener("unhandledrejection", function (e) { send("Promise: " + ((e.reason && e.reason.message) || e.reason)); });
         })();
@@ -391,13 +385,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
-        let savedZoom = UserDefaults.standard.double(forKey: "pageZoom") // K5: Zoom bleibt nach Neustart
+        let savedZoom = UserDefaults.standard.double(forKey: "pageZoom") // bleibt nach einem Neustart
         if savedZoom >= 0.5 && savedZoom <= 3.0 { webView.pageZoom = savedZoom }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = appName
+        window.titleVisibility = .hidden // der Name steht schon in der Kopfzeile der Oberfläche
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = stageColor
         window.minSize = NSSize(width: 640, height: 420)
         window.isReleasedWhenClosed = false
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1240, height: 820))
@@ -458,12 +455,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        js("window.TheBrain && window.TheBrain.windowFocused()")
+        tell("windowFocused")
     }
 
-    private func js(_ code: String) {
+    // Ruft eine Funktion der Oberfläche: window.TheBrain in web/app.js
+    private func tell(_ name: String, _ value: String? = nil, in view: WKWebView? = nil) {
         guard ready else { return }
-        webView.evaluateJavaScript(code, completionHandler: nil)
+        let argument = value.map(jsString) ?? ""
+        (view ?? webView!).evaluateJavaScript("window.TheBrain && window.TheBrain.\(name)(\(argument))", completionHandler: nil)
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -479,11 +478,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         overlay.isHidden = false
     }
 
-    // Klare Meldung statt eines leeren Fensters (0.10.1), mit Startbericht zum Kopieren.
+    // Klare Meldung statt eines leeren Fensters, mit Startbericht zum Kopieren.
     private func showStartError(_ title: String, detail: String) {
         startTimer?.invalidate()
         uiTimer?.invalidate()
-        pageLoaded = false
         let report = startReport(title: title, detail: detail)
         try? report.write(to: logDir().appendingPathComponent("startbericht.txt"), atomically: true, encoding: .utf8)
         NSLog("The Brain: %@ – %@", title, detail)
@@ -515,7 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         showWindow()
     }
 
-    // Startbericht: Version, System, Quarantäne, Fehler der Oberfläche, Ende der Protokolle. Keine Notizinhalte;
+    // Startbericht: Version, System, Quarantäne, Fehler der Oberfläche, Ende der Protokolle. Keine Inhalte aus dem Brain;
     // die Protokolle enthalten nur Pfade der Anfragen und Fehlermeldungen.
     private func startReport(title: String, detail: String) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -589,7 +587,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         env["THEBRAIN_PARENT_PID"] = String(getpid()) // Kern beendet sich, wenn die App hart beendet wird
         if let exe = Bundle.main.executablePath {
             env["THEBRAIN_PDF_HELPER"] = exe   // PDF-Text über --pdf-text
-            env["THEBRAIN_TRASH_HELPER"] = exe // Papierkorb über --trash (Stufe 8a)
+            env["THEBRAIN_TRASH_HELPER"] = exe // Papierkorb über --trash
         }
         p.environment = env
 
@@ -647,7 +645,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     private func load(_ path: String) {
-        pageLoaded = false
         guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return }
         webView.load(URLRequest(url: url))
     }
@@ -667,19 +664,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         core = nil
         if p.isRunning {
             p.terminate()
-            let deadline = Date().addingTimeInterval(3)
+            let deadline = Date().addingTimeInterval(stopTimeout)
             while p.isRunning && Date() < deadline { usleep(50_000) }
             if p.isRunning { kill(p.processIdentifier, SIGKILL) }
         }
     }
 
-    @objc private func restartCore() {
-        stopCore()
+    private func restartCore() {
         showStarting()
-        startCore()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { // erst die Anzeige, dann warten, bis der Kern beendet ist
+            self.stopCore()
+            self.startCore()
+        }
     }
 
-    // MARK: Globales Kürzel ⌥⌘K
+    // MARK: Globale Kürzel: ⌥⌘K Suche, ⌥⌘J Neues hineingeben
 
     private func registerHotKey() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -690,7 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let captureID = EventHotKeyID(signature: OSType(0x5442_524E), id: 2)
         let captureStatus = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(cmdKey | optionKey), captureID,
                                                 GetApplicationEventTarget(), 0, &captureKeyRef)
-        if captureStatus != noErr { NSLog("The Brain: Kürzel ⌥⌘J ist belegt, Erfassen nur über das Menü") }
+        if captureStatus != noErr { NSLog("The Brain: Kürzel ⌥⌘J ist belegt, Neues hineingeben nur über das Menü") }
         if status != noErr && !UserDefaults.standard.bool(forKey: "hotKeyWarned") {
             UserDefaults.standard.set(true, forKey: "hotKeyWarned")
             let alert = NSAlert()
@@ -700,7 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
     }
 
-    // MARK: Schnellerfassung (⌥⌘J): kleines schwebendes Fenster mit derselben Oberfläche
+    // MARK: Neues hineingeben (⌥⌘J): kleines schwebendes Fenster mit derselben Oberfläche
 
     func capturePressed() {
         guard ready else { showWindow(); return }
@@ -709,10 +708,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         if !panel.isVisible { wasActiveBeforeCapture = NSApp.isActive }
         if capturePort != port || view.url == nil {
             capturePort = port
-            if let url = URL(string: "http://127.0.0.1:\(port)/?t=\(token)&h=erfassen") { view.load(URLRequest(url: url)) }
+            if let url = URL(string: "http://127.0.0.1:\(port)/?t=\(token)&h=eingang") { view.load(URLRequest(url: url)) }
         } else {
-            view.evaluateJavaScript("location.hash = '#/erfassen?klein'; window.TheBrain && window.TheBrain.focusCapture()",
-                                    completionHandler: nil)
+            tell("focusCapture", in: view)
         }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -724,10 +722,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         view.uiDelegate = self
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 330),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 360),
                             styleMask: [.titled, .closable, .resizable, .utilityWindow],
                             backing: .buffered, defer: false)
-        panel.title = "Erfassen"
+        panel.title = "Neues hineingeben"
+        panel.minSize = NSSize(width: 400, height: 320)
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
@@ -748,7 +747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func hotKeyPressed() {
         showWindow()
-        js("window.TheBrain && window.TheBrain.openSearch()")
+        tell("go", "#/suche")
     }
 
     // MARK: Nachrichten aus der Oberfläche
@@ -756,30 +755,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
-        case "pickFolder": pickFolder(purpose: body["purpose"] as? String ?? "", start: body["start"] as? String)
+        case "pickFolder": pickFolder(start: body["start"] as? String ?? "")
         case "uiReady":
             guard message.webView === webView else { return }
             uiShown = true
             uiTimer?.invalidate()
             overlay.isHidden = true
+            say("Oberfläche bereit")
+            if let path = pendingFolder { deliverFolder(path) }
         case "jsError":
-            guard message.webView === webView, let text = body["text"] as? String else { return }
+            guard let text = body["message"] as? String else { return }
+            say("Fehler der Oberfläche: " + text)
             jsErrors.append(String(text.prefix(500)))
             if jsErrors.count > 20 { jsErrors.removeFirst(jsErrors.count - 20) }
         case "closeCapture": closeCapture()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
         case "runDone":
-            let head = String((body["head"] as? String ?? "").prefix(80))
             runDone(title: String((body["title"] as? String ?? "").prefix(200)), status: body["status"] as? String ?? "",
-                    notify: body["notify"] as? Bool ?? false, head: head.isEmpty ? "Claude ist fertig" : head)
-        case "calendarAccess": requestCalendarAccess()
-        case "openCalendar": openCalendarApp()
-        case "copy":
-            if let text = body["text"] as? String {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
+                    notify: body["notify"] as? Bool ?? false)
+        case "copy": copyToPasteboard(body["text"] as? String ?? "")
         default: break
         }
     }
@@ -803,77 +798,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         showWindow()
         let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         guard let first = folders.first else {
-            notice("Bitte einen Ordner hineinziehen. Einzelne Dateien bindet The Brain nicht ein.")
+            tell("notice", "Auf das Symbol im Dock kannst du Ordner ziehen. Dateien ziehst du ins Fenster.")
             return
         }
-        let note = urls.count > 1 ? "Mehrere Objekte gezogen. Verwendet wird nur der Ordner „\(first.lastPathComponent)“." : ""
-        deliverFolder(first.path, note: note)
-    }
-
-    private func deliverFolder(_ path: String, note: String) {
-        guard ready && pageLoaded else {
-            pendingFolder = (path, note)
-            return
-        }
-        js("window.TheBrain && window.TheBrain.folderDropped(\(jsString(path)), \(jsString(note)))")
-    }
-
-    private func notice(_ text: String) {
-        js("window.TheBrain && window.TheBrain.notice(\(jsString(text)))")
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView === self.webView, ready, webView.url?.host == "127.0.0.1" else { return }
-        pageLoaded = true
-        if let p = pendingFolder {
-            pendingFolder = nil
-            deliverFolder(p.path, note: p.note)
+        deliverFolder(first.path)
+        if urls.count > 1 {
+            tell("notice", "Eingebunden wird immer nur ein Ordner. Genommen habe ich „\(first.lastPathComponent)“.")
         }
     }
 
-    // MARK: Datei-Feld „Eigenes Bild“
+    private func deliverFolder(_ path: String) {
+        pendingFolder = ready && uiShown ? nil : path
+        if pendingFolder == nil { tell("folderDropped", path) }
+    }
 
+    // Dateien auswählen (Neues hineingeben): beliebige Arten, auch mehrere
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.png, .svg]
-        panel.prompt = "Wählen"
-        panel.message = "Bild für die Mitte der Wolke wählen (PNG oder SVG, höchstens 2 MB)"
-        panel.beginSheetModal(for: window) { resp in
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.prompt = "Hineingeben"
+        panel.beginSheetModal(for: webView.window ?? window) { resp in
             completionHandler(resp == .OK ? panel.urls : nil)
         }
     }
 
-    @objc private func pickFolder() {
-        pickFolder(purpose: "")
-    }
-
-    private func pickFolder(purpose: String, start: String? = nil) {
+    private func pickFolder(start: String) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        if purpose == "setup" {
-            // Einrichtungs-Assistent: Ort für einen neuen Tresor oder vorhandener Ordner
-            panel.canCreateDirectories = true
-            panel.prompt = "Wählen"
-            panel.message = "Ort für den neuen Tresor oder vorhandenen Ordner wählen"
-        } else if purpose == "area" {
-            // Wissensgebiet ergänzen: Ordner innerhalb des Tresors, Dialog startet im Tresor
-            panel.canCreateDirectories = true
-            panel.prompt = "Wählen"
-            panel.message = "Ordner innerhalb des Tresors wählen"
-            if let s = start, !s.isEmpty { panel.directoryURL = URL(fileURLWithPath: s, isDirectory: true) }
-        } else {
-            panel.prompt = "Einbinden"
-            panel.message = "Ordner mit Markdown-Notizen wählen"
-        }
+        panel.canCreateDirectories = true
+        panel.prompt = "Auswählen"
+        if start.hasPrefix("/") { panel.directoryURL = URL(fileURLWithPath: start, isDirectory: true) }
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let url = panel.url else { return }
-            self?.js("window.TheBrain && window.TheBrain.folderPicked(\(jsString(url.path)))")
+            self?.tell("folderPicked", url.path)
         }
     }
 
@@ -932,11 +894,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     // MARK: Menüs
 
-    private func item(_ title: String, _ action: Selector?, _ key: String = "",
-                      _ mods: NSEvent.ModifierFlags = [.command], target: AnyObject? = nil) -> NSMenuItem {
+    // Menüpunkt, den macOS selbst erledigt (Kopieren, Fenster schließen, Vollbild …)
+    private func standard(_ title: String, _ action: Selector, _ key: String = "",
+                          _ mods: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.keyEquivalentModifierMask = mods
-        if let t = target { i.target = t } else if action != nil { i.target = self }
+        return i
+    }
+
+    // Menüpunkt, der eine Funktion dieser Hülle ruft
+    private func item(_ title: String, _ action: Selector, _ key: String = "",
+                      _ mods: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+        let i = standard(title, action, key, mods)
+        i.target = self
+        return i
+    }
+
+    // Menüpunkt, der zu einem Ort der Oberfläche führt
+    private func place(_ title: String, _ hash: String, _ key: String = "",
+                       _ mods: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+        let i = item(title, #selector(openPlace(_:)), key, mods)
+        i.representedObject = hash
         return i
     }
 
@@ -953,84 +931,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let login = item("Beim Anmelden starten", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         loginItem = login
-        let about = NSMenuItem(title: "Über \(appName)",
-                               action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        let hide = NSMenuItem(title: "\(appName) ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let quit = NSMenuItem(title: "\(appName) beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        main.addItem(submenu(appName, [about, .separator(), login, .separator(), hide, quit]))
+        main.addItem(submenu(appName, [
+            standard("Über \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            place("Einstellungen …", "#/einstellungen", ","),
+            login,
+            .separator(),
+            standard("\(appName) ausblenden", #selector(NSApplication.hide(_:)), "h"),
+            standard("Andere ausblenden", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            .separator(),
+            standard("\(appName) beenden", #selector(NSApplication.terminate(_:)), "q"),
+        ]))
 
         main.addItem(submenu("Ablage", [
-            item("Erfassen …", #selector(openCapture), "j", [.command, .option]),
-            item("Neue Planung", #selector(newPlan), "n"),
-            item("Tagesnotiz", #selector(dailyNote), "d"),
-            item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option]),
-            item("Eintrag …", #selector(openEntry), "e", [.command, .shift]),
-            .separator(),
-            item("Tresor hinzufügen …", #selector(addVault)),
-            item("Neues Wissensgebiet …", #selector(openAreas)),
+            item("Neues hineingeben …", #selector(openCapture), "j", [.command, .option]),
             item("Neu einlesen", #selector(reindex), "r"),
             .separator(),
-            NSMenuItem(title: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+            place("Neues Brain …", "#/neu", "n"),
+            place("Ordner einbinden …", "#/neu/ordner", "o"),
+            .separator(),
+            standard("Fenster schließen", #selector(NSWindow.performClose(_:)), "w"),
         ]))
 
         main.addItem(submenu("Bearbeiten", [
-            NSMenuItem(title: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z"),
-            {
-                let i = NSMenuItem(title: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "z")
-                i.keyEquivalentModifierMask = [.command, .shift]
-                return i
-            }(),
+            standard("Widerrufen", Selector(("undo:")), "z"),
+            standard("Wiederholen", Selector(("redo:")), "z", [.command, .shift]),
             .separator(),
-            NSMenuItem(title: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
-            NSMenuItem(title: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
-            NSMenuItem(title: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
-            NSMenuItem(title: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+            standard("Ausschneiden", #selector(NSText.cut(_:)), "x"),
+            standard("Kopieren", #selector(NSText.copy(_:)), "c"),
+            standard("Einsetzen", #selector(NSText.paste(_:)), "v"),
+            standard("Alles auswählen", #selector(NSText.selectAll(_:)), "a"),
             .separator(),
-            item("Suchen in Notiz", #selector(findInNote), "f"),
-            item("Kommentieren", #selector(commentSelection), "m", [.command, .option]),
-            .separator(),
-            item("Zum Löschen vormerken", #selector(trashMark), "\u{8}", [.command, .option]),
+            item("In der Seite suchen", #selector(findInPage), "f"),
         ]))
 
         main.addItem(submenu("Darstellung", [
+            item("Als Gehirn", #selector(showBrain), "1", [.command, .option]),
+            item("Als Liste", #selector(showList), "2", [.command, .option]),
+            item("Namen ein- oder ausblenden", #selector(toggleNames)),
+            .separator(),
             item("Größer", #selector(zoomIn), "+"),
             item("Kleiner", #selector(zoomOut), "-"),
             item("Originalgröße", #selector(zoomReset), "0"),
+            .separator(),
+            standard("Vollbild", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))
 
         main.addItem(submenu("Gehe zu", [
-            item("Suchen", #selector(openSearch), "k"),
-            item("Zufällige Notiz", #selector(randomNote), "r", [.command, .shift]),
-            item("Vorplanung", #selector(openPlans), "p", [.command, .shift]),
-            item("Wiedervorlage", #selector(openReview)),
-            item("Aufgaben", #selector(openTasks)),
-            item("Zuletzt geändert", #selector(openRecent)),
-            item("Sicherungen", #selector(openBackups)),
-            item("Läufe", #selector(openRuns)),
-            item("Paperless", #selector(openPaperless)),
-            item("Waisen", #selector(openOrphans)),
-            item("Pflege", #selector(openCare)),
-            item("Kommentare", #selector(openComments)),
-            item("Löschliste", #selector(openTrash)),
-            NSMenuItem.separator(),
-            item("Schichten", #selector(show_layers), "1"),
-            item("Wolke", #selector(show_cloud), "2"),
-            item("Liste", #selector(show_list), "3"),
-            NSMenuItem.separator(),
+            place("Suchen", "#/suche", "k"),
+            .separator(),
+            place("Gehirn", "#/", "1"),
+            place("Fragen", "#/fragen", "2"),
+            place("Regeln", "#/regeln", "3"),
+            place("Pflege", "#/pflege", "4"),
+            .separator(),
+            place("Alle Seiten", "#/alle"),
+            item("Zufällige Seite", #selector(randomPage), "r", [.command, .shift]),
+            .separator(),
             item("Zurück", #selector(goBack), "["),
             item("Vor", #selector(goForward), "]"),
         ]))
 
         let windowMenu = submenu("Fenster", [
-            NSMenuItem(title: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
-            NSMenuItem(title: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""),
+            standard("Im Dock ablegen", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            standard("Zoomen", #selector(NSWindow.performZoom(_:))),
             .separator(),
             item(appName, #selector(showMainWindow)),
         ])
         main.addItem(windowMenu)
-        let helpMenu = submenu("Hilfe", [
-            item("\(appName) Hilfe", #selector(openHelp), "?"),
-        ])
+        let helpMenu = submenu("Hilfe", [place("\(appName) Hilfe", "#/hilfe", "?")])
         main.addItem(helpMenu)
         NSApp.mainMenu = main
         NSApp.windowsMenu = windowMenu.submenu
@@ -1054,17 +1023,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     @objc private func showMainWindow() { showWindow() }
-    @objc private func addVault() { showWindow(); js("location.hash = '#/einrichtung'") }
-    @objc private func openAreas() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/wissensgebiete')") }
-    @objc private func newPlan() { showWindow(); js("window.TheBrain && window.TheBrain.newPlan && window.TheBrain.newPlan()") }
-    @objc private func openHelp() { showWindow(); js("location.hash = '#/hilfe'") }
-    @objc private func openPlans() { showWindow(); js("location.hash = '#/vorplanung'") }
-    @objc private func randomNote() { showWindow(); js("window.TheBrain && window.TheBrain.randomNote()") }
-    @objc private func show_layers() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('layers')") }
-    @objc private func show_cloud() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('cloud')") }
-    @objc private func show_list() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('list')") }
-    @objc private func reindex() { js("window.TheBrain && window.TheBrain.reindex()") }
-    @objc private func openSearch() { showWindow(); js("window.TheBrain && window.TheBrain.openSearch()") }
+    @objc private func openPlace(_ sender: NSMenuItem) {
+        showWindow()
+        if let hash = sender.representedObject as? String { tell("go", hash) }
+    }
+    @objc private func reindex() { tell("reindex") }
+    @objc private func findInPage() { showWindow(); tell("findInPage") }
+    @objc private func randomPage() { showWindow(); tell("randomPage") }
+    @objc private func showBrain() { showWindow(); tell("setView", "gehirn") }
+    @objc private func showList() { showWindow(); tell("setView", "liste") }
+    @objc private func toggleNames() { showWindow(); tell("toggleNames") }
     @objc private func goBack() { if webView.canGoBack { webView.goBack() } }
     @objc private func goForward() { if webView.canGoForward { webView.goForward() } }
     private func setZoom(_ z: CGFloat) {
@@ -1074,22 +1042,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func zoomIn() { setZoom(min(webView.pageZoom + 0.1, 3.0)) }
     @objc private func zoomOut() { setZoom(max(webView.pageZoom - 0.1, 0.5)) }
     @objc private func zoomReset() { setZoom(1.0) }
-    @objc private func dailyNote() { showWindow(); js("window.TheBrain && window.TheBrain.dailyNote && window.TheBrain.dailyNote()") }
-    @objc private func openInEditor() { js("window.TheBrain && window.TheBrain.openInEditor && window.TheBrain.openInEditor()") }
-    @objc private func findInNote() { showWindow(); js("window.TheBrain && window.TheBrain.findInNote && window.TheBrain.findInNote()") }
-    @objc private func openReview() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/wiedervorlage')") }
-    @objc private func openTasks() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/aufgaben')") }
-    @objc private func openRecent() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/zuletzt')") }
-    @objc private func openBackups() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/sicherungen')") }
-    @objc private func openEntry() { showWindow(); js("window.TheBrain && window.TheBrain.openEntry && window.TheBrain.openEntry()") }
-    @objc private func openPaperless() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/paperless')") }
-    @objc private func openRuns() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/laeufe')") }
-    @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
-    @objc private func openCare() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/pflege')") }
-    @objc private func openComments() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/kommentare')") }
-    @objc private func commentSelection() { showWindow(); js("window.TheBrain && window.TheBrain.comment && window.TheBrain.comment()") }
-    @objc private func trashMark() { showWindow(); js("window.TheBrain && window.TheBrain.trashMark && window.TheBrain.trashMark()") }
-    @objc private func openTrash() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/loeschen')") }
 }
 
 // MARK: PDF-Text und Texterkennung (ohne Fenster)
@@ -1181,65 +1133,10 @@ private func imageTextMode(_ path: String) -> Never {
     }
 }
 
-// MARK: Kalender nur lesen (ohne Fenster, K9)
-// Aufruf: TheBrain --calendar --from JJJJ-MM-TT --to JJJJ-MM-TT [--calendars id,id]
-//   → {"status": "ok|denied|notDetermined", "events": [{id, title, start, end, allDay, calendar, location}],
-//      "calendars": [{id, title, color}]}
-// Teilnehmer und Notizen der Termine werden nicht gelesen. Ändert nie etwas im Kalender.
-private func calendarStatus() -> String {
-    switch EKEventStore.authorizationStatus(for: .event) {
-    case .fullAccess: return "ok"
-    case .notDetermined: return "notDetermined"
-    default: return "denied"
-    }
-}
-
-private func hexColor(_ color: CGColor?) -> String {
-    guard let color, let ns = NSColor(cgColor: color)?.usingColorSpace(.sRGB) else { return "" }
-    let r = Int((ns.redComponent * 255).rounded())
-    let g = Int((ns.greenComponent * 255).rounded())
-    let b = Int((ns.blueComponent * 255).rounded())
-    return String(format: "#%02x%02x%02x", r, g, b)
-}
-
-private func calendarMode(from: String?, to: String?, ids: String?) -> Never {
-    let status = calendarStatus()
-    if status != "ok" { emitJSON(["status": status, "events": [], "calendars": []], 0) }
-    let day = DateFormatter()
-    day.locale = Locale(identifier: "en_US_POSIX")
-    day.timeZone = TimeZone.current
-    day.dateFormat = "yyyy-MM-dd"
-    guard let f = from, let t = to, let start = day.date(from: f), let end = day.date(from: t), end > start,
-          end.timeIntervalSince(start) <= 400 * 86400 else {
-        emitJSON(["error": "Zeitraum ungültig"], 1)
-    }
-    let store = EKEventStore()
-    let all = store.calendars(for: .event)
-    let want = Set((ids ?? "").split(separator: ",").map(String.init))
-    let chosen = want.isEmpty ? all : all.filter { want.contains($0.calendarIdentifier) }
-    let calendars: [[String: Any]] = all.map {
-        ["id": $0.calendarIdentifier, "title": $0.title, "color": hexColor($0.cgColor)]
-    }
-    var events: [[String: Any]] = []
-    if !chosen.isEmpty {
-        let iso = ISO8601DateFormatter()
-        iso.timeZone = TimeZone.current
-        iso.formatOptions = [.withInternetDateTime]
-        let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: chosen))
-        for e in found.prefix(2000) {
-            events.append(["id": e.eventIdentifier ?? "", "title": e.title ?? "",
-                           "start": iso.string(from: e.startDate), "end": iso.string(from: e.endDate),
-                           "allDay": e.isAllDay, "calendar": e.calendar?.calendarIdentifier ?? "",
-                           "location": e.location ?? ""])
-        }
-    }
-    emitJSON(["status": "ok", "events": events, "calendars": calendars], 0)
-}
-
-// MARK: Papierkorb (ohne Fenster, Stufe 8a)
+// MARK: Papierkorb (ohne Fenster)
 // Aufruf: TheBrain --trash <Datei> → {"ok": true, "trashed": "Pfad im Papierkorb"} oder {"ok": false, "error": "…"}
 // Nur einzelne Dateien, keine Ordner, keine Verknüpfungen. Legt in den Papierkorb, löscht nie endgültig.
-// Der Kern prüft vorher Tresor, Fingerabdruck und Bestätigung und legt eine Sicherung an.
+// Der Kern prüft vorher Ordner, Fingerabdruck und Bestätigung und legt eine Sicherung an.
 private func trashMode(_ path: String) -> Never {
     let fm = FileManager.default
     guard let attrs = try? fm.attributesOfItem(atPath: path) else {
@@ -1288,9 +1185,6 @@ func cliValue(_ flag: String) -> String? {
     guard let i = cliArgs.firstIndex(of: flag) else { return nil }
     guard i + 1 < cliArgs.count else { emitJSON(["error": "Datei fehlt"], 1) }
     return cliArgs[i + 1]
-}
-if cliArgs.contains("--calendar") {
-    calendarMode(from: cliValue("--from"), to: cliValue("--to"), ids: cliValue("--calendars"))
 }
 if let path = cliValue("--trash") {
     trashMode(path)

@@ -27,10 +27,23 @@ jobs:
         run: sh mac/build.sh --zip
       - name: Rauchtest
         run: sh mac/smoke.sh
+        env:
+          BILDER: ${{ runner.temp }}/bilder
       - name: ZIP bereitstellen
         uses: actions/upload-artifact@v4
         with:
           name: the-brain-app
           path: ~/Library/Caches/thebrain-build/*.zip
           if-no-files-found: error
+          retention-days: 14
+      - name: Alle Orte in Safari ansehen
+        continue-on-error: true   # Bilder zum Ansehen, die Tests stehen oben
+        run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder"
+      - name: Bilder bereitstellen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilder
+          path: ${{ runner.temp }}/bilder
+          if-no-files-found: ignore
           retention-days: 14

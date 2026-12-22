@@ -67,14 +67,14 @@ cp "$REPO/LICENSE" "$REPO/DRITTANBIETER.md" "$RES/"
 
 echo "4/7 Hülle übersetzen"
 swiftc -O -target arm64-apple-macos14.0 \
-  -framework AppKit -framework WebKit -framework Carbon -framework ServiceManagement -framework UniformTypeIdentifiers -framework PDFKit -framework UserNotifications -framework Vision -framework EventKit \
+  -framework AppKit -framework WebKit -framework Carbon -framework ServiceManagement -framework UniformTypeIdentifiers -framework PDFKit -framework UserNotifications -framework Vision \
   -o "$APP/Contents/MacOS/TheBrain" "$HERE/Sources/main.swift"
 
 echo "5/7 Symbol und Info.plist"
 ICONWORK="$BUILD/icon"
 rm -rf "$ICONWORK"
 mkdir -p "$ICONWORK/AppIcon.iconset"
-swift "$HERE/icon.swift" "$ICONWORK/icon.png"
+cp "$HERE/icon.png" "$ICONWORK/icon.png"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$ICONWORK/icon.png" --out "$ICONWORK/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))

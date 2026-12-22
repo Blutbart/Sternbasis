@@ -41,10 +41,8 @@
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>The Brain zeigt deine Termine in der Tagesnotiz und in der Suche. Es ändert nichts im Kalender.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>The Brain bittet den Finder, Notizen nach deiner Bestätigung in der Löschliste in den Papierkorb zu legen. Sonst steuert es den Finder nicht.</string>
+	<string>The Brain bittet den Finder, Seiten in den Papierkorb zu legen, die du zum Löschen vorgemerkt und bestätigt hast. Sonst steuert es den Finder nicht.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

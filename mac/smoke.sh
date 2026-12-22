@@ -58,7 +58,6 @@ echo "Kern hat sich selbst beendet."
 if pgrep -x TheBrain >/dev/null 2>&1; then
   echo "The Brain läuft schon, Prüfung des Beendens wird übersprungen."
 else
-  echo "App beenden wie ⌘Q: Rückgabewert 0, Kern weg"
   BIN="$APP/Contents/MacOS/TheBrain"
   core_running() { pgrep -f "$APP/Contents/Resources/python/bin/python3 -I -B -m thebrain serve" >/dev/null 2>&1; }
   wait_core() {
@@ -66,9 +65,31 @@ else
     while ! core_running && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
     core_running
   }
-  "$BIN" > "$WORK/app.txt" 2>&1 &
+
+  echo "Fenster öffnen: Die Oberfläche lädt und zeigt ein Beispiel-Brain"
+  mkdir "$WORK/daten"
+  "$PY" -I -B "$REPO/werkzeuge/beispiel.py" "$WORK/Mein Wissen"
+  THEBRAIN_HOME="$WORK/daten" "$PY" -I -B -m thebrain vault add "$WORK/Mein Wissen" --name "Mein Wissen"
+  THEBRAIN_HOME="$WORK/daten" "$PY" -I -B -m thebrain index mein-wissen
+  THEBRAIN_HOME="$WORK/daten" "$BIN" > "$WORK/app.txt" 2>&1 &
   APID=$!
   wait_core || { echo "Kern startet aus der App nicht." >&2; kill -9 "$APID" 2>/dev/null; exit 1; }
+  i=0
+  while ! grep -q "Oberfläche bereit" "$WORK/app.txt" && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 5   # Bild fertig zeichnen und späte Fehler abwarten
+  if [ -n "${BILDER:-}" ]; then   # zum Ansehen im CI
+    mkdir -p "$BILDER"
+    screencapture -x "$BILDER/app.png" || echo "Kein Bildschirmfoto möglich."
+  fi
+  if ! grep -q "Oberfläche bereit" "$WORK/app.txt" || grep "Fehler der Oberfläche" "$WORK/app.txt" | grep -qv ": 3D: "; then
+    echo "Die Oberfläche startet nicht sauber:" >&2
+    cat "$WORK/app.txt" >&2
+    kill -9 "$APID" 2>/dev/null
+    exit 1
+  fi
+  grep "The Brain: " "$WORK/app.txt"   # „3D: …“ heißt nur: Dieser Rechner hat keine Grafikkarte dafür, dann kommt die Liste
+
+  echo "App beenden wie ⌘Q: Rückgabewert 0, Kern weg"
   # SIGTERM läuft in der App über denselben Weg wie ⌘Q (NSApp.terminate)
   kill -TERM "$APID"
   ( sleep 20; kill -9 "$APID" 2>/dev/null ) >/dev/null 2>&1 &
@@ -148,13 +169,6 @@ if "$APP/Contents/MacOS/TheBrain" --image-text "$WORK/kaputt.pdf" > "$WORK/bild2
   echo "Kaputtes Bild ohne Fehler." >&2; exit 1
 fi
 echo "Texterkennung klappt."
-
-echo "Kalender lesen (--calendar)"
-# Im CI gibt es keine Erlaubnis: erwartet wird ein gültiger Status, nie ein Absturz oder eine Frage
-"$APP/Contents/MacOS/TheBrain" --calendar --from 2030-01-01 --to 2030-01-02 > "$WORK/cal.json"
-cat "$WORK/cal.json"
-grep -Eq '"status":"(ok|denied|notDetermined)"' "$WORK/cal.json" || { echo "Kalender: kein gültiger Status." >&2; exit 1; }
-echo "Kalender-Modus klappt."
 
 echo "Papierkorb (--trash)"
 printf 'Wegwerf-Datei' > "$WORK/wegwerf.md"

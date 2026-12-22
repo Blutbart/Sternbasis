@@ -1,12 +1,27 @@
-"""Prüft die Bau-Dateien der Mac-Hülle, soweit das ohne Mac geht (übersetzt wird im Mac-Job der CI)."""
+"""Prüft die Bau-Dateien der Mac-Hülle, soweit das ohne Mac geht (übersetzt und gestartet wird sie im Mac-Job der CI)."""
 import plistlib
 import re
+import struct
 import unittest
 from pathlib import Path
 
 import thebrain
 
 MAC = Path(__file__).resolve().parent.parent / "mac"
+WEB = MAC.parent / "thebrain" / "web"
+
+
+def read(name: str) -> str:
+    return (MAC / name).read_text(encoding="utf-8")
+
+
+def swift() -> str:
+    return read("Sources/main.swift")
+
+
+def swift_function(name: str) -> str:
+    """Der Rumpf einer Funktion der Hülle."""
+    return swift().split(f"func {name}(")[1].split("\n    }\n")[0]
 
 
 class MacFilesTests(unittest.TestCase):
@@ -25,193 +40,215 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_10_0(self):
-        self.assertEqual(thebrain.__version__, "0.10.1")
+    def test_asks_only_for_what_it_uses(self):
+        # Der Finder wird nur für den Papierkorb gebraucht. Kalender, Kamera und Ähnliches fragt die App nie an.
+        data = plistlib.loads((MAC / "Info.plist").read_bytes())
+        self.assertEqual([k for k in data if k.endswith("UsageDescription")], ["NSAppleEventsUsageDescription"])
+        for rest in ("EventKit", "EKEvent", "calendar", "Calendar"):
+            self.assertNotIn(rest, swift())
+            self.assertNotIn(rest, read("build.sh"))
+            self.assertNotIn(rest, read("smoke.sh"))
 
-    def test_swift_trash_falls_back_to_finder(self):
-        # Abnahme 8a: trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        self.assertIn("NSWorkspace.shared.recycle(", swift)
-        # dritter Weg: den Finder selbst bitten (er darf in den Papierkorb von iCloud Drive), mit Begründung im Info.plist
-        self.assertIn('tell application \\"Finder\\" to delete', swift)
-        self.assertIn("NSAppleEventsUsageDescription", (MAC / "Info.plist").read_text(encoding="utf-8"))
-        self.assertNotIn("removeItem(", swift.split("private func trashMode", 1)[1].split("let cliArgs", 1)[0])
+    def test_icon_is_a_ready_picture(self):
+        data = (MAC / "icon.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (1024, 1024))
+        self.assertIn('cp "$HERE/icon.png" "$ICONWORK/icon.png"', read("build.sh"))
+        self.assertFalse((MAC / "icon.swift").exists())
 
-    def test_swift_has_trash_mode(self):
-        # Stufe 8a: Papierkorb über FileManager.trashItem, nie endgültig; Menüs für Vormerken und Löschliste
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        for part in ('cliValue("--trash")', "fm.trashItem(at:", 'env["THEBRAIN_TRASH_HELPER"] = exe',
-                     'item("Zum Löschen vormerken", #selector(trashMark), "\\u{8}", [.command, .option])',
-                     'item("Löschliste", #selector(openTrash))', "window.TheBrain.go('#/loeschen')",
-                     "window.TheBrain.trashMark()"):
-            self.assertIn(part, swift)
-        self.assertNotIn("removeItem(", swift)
-        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
-        self.assertIn("--trash", smoke)
+    # --- Papierkorb ----------------------------------------------------------------------------------------------
+    def test_trash_falls_back_to_finder(self):
+        # trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
+        self.assertIn("NSWorkspace.shared.recycle(", swift())
+        # dritter Weg: den Finder selbst bitten (er darf in den Papierkorb von iCloud Drive)
+        self.assertIn('tell application \\"Finder\\" to delete', swift())
 
-    def test_shell_stage_6_menus(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        for part in ('item("Eintrag …", #selector(openEntry), "e", [.command, .shift])',
-                     'item("Paperless", #selector(openPaperless))', 'item("Läufe", #selector(openRuns))',
-                     "window.TheBrain.openEntry()", "window.TheBrain.go('#/paperless')"):
-            self.assertIn(part, swift)
+    def test_trash_never_deletes(self):
+        for part in ('cliValue("--trash")', "fm.trashItem(at:", 'env["THEBRAIN_TRASH_HELPER"] = exe'):
+            self.assertIn(part, swift())
+        self.assertNotIn("removeItem(", swift())
+        self.assertIn("--trash", read("smoke.sh"))
 
-    def test_shell_stage_4(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        # Nur Ordner fängt die Hülle beim Ziehen ab; Dateien (Bilder) gehen an die Webansicht
-        drop = swift.split("final class DropWebView")[1].split("final class AppDelegate")[0]
+    # --- Text aus PDFs und Bildern -------------------------------------------------------------------------------
+    def test_pdf_text_without_a_window(self):
+        # Eigener Modus vor dem Start der App; der Kern bekommt den Pfad der Hülle
+        code = swift()
+        self.assertIn("import PDFKit", code)
+        self.assertIn("-framework PDFKit", read("build.sh"))
+        self.assertLess(code.index('cliValue("--pdf-text")'), code.index("let app = NSApplication.shared"))
+        self.assertIn('env["THEBRAIN_PDF_HELPER"]', code)
+        self.assertIn("--pdf-text", read("smoke.sh"))
+
+    def test_text_recognition_with_vision(self):
+        # Genau, deutsch und englisch, vor dem Start der App
+        code = swift()
+        self.assertIn("import Vision", code)
+        self.assertIn("-framework Vision", read("build.sh"))
+        for part in ("VNRecognizeTextRequest", "recognitionLevel = .accurate", '"de-DE", "en-US"', '"--ocr"', '"--ocr-max"',
+                     "ocrEmptyChars = 20"):
+            self.assertIn(part, code)
+        self.assertLess(code.index('cliValue("--image-text")'), code.index("let app = NSApplication.shared"))
+        for part in ("--ocr", "--image-text", "leuchtturm"):
+            self.assertIn(part, read("smoke.sh"))
+
+    # --- Fenster und Menüs ---------------------------------------------------------------------------------------
+    def test_menu_leads_to_every_place(self):
+        code = swift()
+        for title, place in (("Suchen", "#/suche"), ("Gehirn", "#/"), ("Fragen", "#/fragen"), ("Regeln", "#/regeln"), ("Pflege", "#/pflege"),
+                             ("Alle Seiten", "#/alle"), ("Einstellungen …", "#/einstellungen"), ("Neues Brain …", "#/neu"),
+                             ("Ordner einbinden …", "#/neu/ordner")):
+            self.assertIn(f'place("{title}", "{place}"', code)
+        for title in ("In der Seite suchen", "Zufällige Seite", "Neues hineingeben …", "Neu einlesen",
+                      "Als Gehirn", "Als Liste", "Namen ein- oder ausblenden"):
+            self.assertIn(f'item("{title}"', code)
+
+    def test_menu_shortcuts_are_unique(self):
+        menu = swift().split("private func buildMenu()")[1].split("\n    }\n")[0]
+        keys = [(key, mods or ".command") for key, mods in re.findall(r', "(.)"(?:, \[([^\]]*)\])?\)', menu)]
+        self.assertGreater(len(keys), 25)
+        self.assertEqual([k for k in keys if keys.count(k) > 1], [])
+        self.assertNotIn("NSMenuItem(", menu)   # alle über standard, item und place, sonst zählt diese Prüfung falsch
+
+    def test_shell_and_interface_agree(self):
+        """Jede Nachricht, die eine Seite schickt, versteht die andere."""
+        code, app = swift(), (WEB / "app.js").read_text(encoding="utf-8")
+        offered = set(re.findall(r"^  (\w+): ", app.split("window.TheBrain = {")[1].split("\n};")[0], re.M))
+        called = set(re.findall(r'tell\("(\w+)"', code))
+        self.assertGreater(len(called), 8)
+        self.assertEqual(called - offered, set())
+        self.assertEqual(offered - called, set())
+        sent = set(re.findall(r"tellShell\('(\w+)'", "".join(p.read_text(encoding="utf-8") for p in WEB.glob("*.js"))))
+        sent |= set(re.findall(r'cmd: "(\w+)"', code))   # meldet das Skript, das die Hülle vor die Seite setzt
+        understood = set(re.findall(r'case "(\w+)": ?', code.split("didReceive message: WKScriptMessage")[1].split("\n    }\n")[0]))
+        self.assertEqual(sent, understood)
+
+    def test_folders_go_to_the_shell_and_files_to_the_interface(self):
+        drop = swift().split("final class DropWebView")[1].split("final class AppDelegate")[0]
         self.assertIn("isDirectoryKey", drop)
         self.assertIn("if !hasFolder(sender) { return super.performDragOperation(sender) }", drop)
-        # Erfassen-Kürzel, Menüs, Zwischenablage, Ordnerwahl für den Assistenten
-        for part in ('"Erfassen …"', '"Neue Planung"', '"Zufällige Notiz"', "NSPasteboard.general.setString",
-                     'case "closeCapture"', 'purpose == "setup"', "canCreateDirectories = true"):
-            self.assertIn(part, swift)
+        self.assertIn("func application(_ application: NSApplication, open urls: [URL])", swift())   # Dock-Symbol
+        # Auswahl über den Knopf: beliebige Dateien, auch mehrere
+        chooser = swift().split("runOpenPanelWith parameters")[1].split("\n    }\n")[0]
+        self.assertIn("allowsMultipleSelection = parameters.allowsMultipleSelection", chooser)
+        self.assertNotIn("allowedContentTypes", chooser)
 
-    def test_shell_stage_5(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        build = (MAC / "build.sh").read_text(encoding="utf-8")
-        # PDF-Text: eigener Modus ohne Fenster, vor dem Start der App; Kern bekommt den Pfad der Hülle
-        self.assertIn("import PDFKit", swift)
-        self.assertIn("-framework PDFKit", build)
-        self.assertLess(swift.index('cliValue("--pdf-text")'), swift.index("let app = NSApplication.shared"))
-        self.assertIn('env["THEBRAIN_PDF_HELPER"]', swift)
-        for part in ('item("Tagesnotiz", #selector(dailyNote), "d")',
-                     'item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option])',
-                     'item("Suchen in Notiz", #selector(findInNote), "f")',
-                     'item("Wiedervorlage", #selector(openReview))', 'item("Sicherungen", #selector(openBackups))',
-                     'item("Waisen", #selector(openOrphans))',
-                     'forKey: "pageZoom"'):
-            self.assertIn(part, swift)
-        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
-        self.assertIn("--pdf-text", smoke)
+    def test_small_window_for_new_things(self):
+        self.assertIn('panel.title = "Neues hineingeben"', swift())
+        self.assertIn("&h=eingang", swift())
+        self.assertIn('"eingang": "/#/eingang?klein"', (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8"))
+        self.assertIn('case "closeCapture"', swift())
 
-    def test_shell_ocr_with_vision(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        build = (MAC / "build.sh").read_text(encoding="utf-8")
-        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
-        # Texterkennung: Apple Vision, genau, deutsch und englisch, vor dem Start der App
-        self.assertIn("import Vision", swift)
-        self.assertIn("-framework Vision", build)
-        for part in ("VNRecognizeTextRequest", "recognitionLevel = .accurate", '"de-DE", "en-US"',
-                     '"--ocr"', '"--ocr-max"', "ocrEmptyChars = 20"):
-            self.assertIn(part, swift)
-        app_start = swift.index("let app = NSApplication.shared")
-        self.assertLess(swift.index('cliValue("--image-text")'), app_start)
-        for part in ("--ocr", "--image-text", "leuchtturm"):
-            self.assertIn(part, smoke)
+    def test_title_bar_takes_the_color_of_the_interface(self):
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        light, dark = (int(c, 16) for c in re.findall(r"--stage: #([0-9a-f]{6})", css)[:2])
+        self.assertIn(f"stage(0x{light:06x})", swift())
+        self.assertIn(f"stage(0x{dark:06x})", swift())
+        self.assertIn("titlebarAppearsTransparent = true", swift())
 
-    def test_shell_overview_shortcuts(self):
-        # Abnahme A2: ⌘1/⌘2/⌘3 springen direkt in Schichten, Wolke, Liste
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        for title, key, mode in (("Schichten", "1", "layers"), ("Wolke", "2", "cloud"), ("Liste", "3", "list")):
-            self.assertIn(f'item("{title}", #selector(show_{mode}), "{key}")', swift)
-            self.assertIn(f'window.TheBrain.showOverview(\'{mode}\')', swift)
+    def test_mouse_back_and_forward_buttons(self):
+        # Seitentasten der Maus (Taste 4 und 5, in AppKit buttonNumber 3 und 4) wie ⌘[ und ⌘]
+        self.assertIn("addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp])", swift())
+        monitor = swift().split("addLocalMonitorForEvents")[1].split("\n    }\n")[0]
+        for part in ("case 3:", "case 4:", "goBack()", "goForward()"):
+            self.assertIn(part, monitor)
 
+    # --- Start und Ende ------------------------------------------------------------------------------------------
+    def test_shell_and_core_agree(self):
+        code, server = swift(), (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8")
+        self.assertIn('"THEBRAIN_READY port="', code)
+        self.assertIn("THEBRAIN_READY port=", server)
+        self.assertIn('"THEBRAIN_TOKEN"', code)
+        self.assertIn('"-I", "-B", "-m", "thebrain", "serve", "--port", "0"', code)
+        self.assertIn("readabilityHandler = nil", code.split("private func coreEnded")[0].split("readabilityHandler = {")[1])
+        self.assertIn('hasSuffix("\\n")', code)
+        self.assertIn("-I -B -m thebrain serve", read("smoke.sh"))
+        self.assertIn("compileall", read("build.sh"))
+        self.assertNotRegex(code, re.compile(r"/Users/"))
+
+    def test_start_error_shown_natively(self):
+        # Kein leeres Fenster: Start- und Fehleranzeige nativ, Startbericht zum Kopieren, Zeitlimit für die Oberfläche,
+        # Hinweis auf die Quarantäne
+        code = swift()
+        for part in ("final class StartOverlay: NSView", "private func showStartError(", "private func startReport(",
+                     '"Protokoll kopieren"', '"Protokollordner öffnen"', '"Neu starten"', "com.apple.quarantine",
+                     "/AppTranslocation/", "private func startUiWatch()", "didFailProvisionalNavigation",
+                     '"startbericht.txt"', '"core-stderr.log", "core.log"', "container.addSubview(overlay)"):
+            self.assertIn(part, code)
+        self.assertNotIn("loadHTMLString", code)
+
+    def test_interface_reports_ready_even_when_hidden(self):
+        # requestAnimationFrame ruht in einem verdeckten Fenster, zum Beispiel beim Start mit der Anmeldung. Die Hülle
+        # hielte die Oberfläche dann für kaputt.
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("tellShell('uiReady')"), 2)   # nach dem Start und nach einem Fehler beim Start
+        self.assertNotRegex(app, r"requestAnimationFrame\([^\n]*uiReady")
+
+    def test_title_bar_follows_the_chosen_look(self):
+        # Beim Start und nach jeder Änderung, nicht nur beim Umschalten. Das kleine Fenster kennt nur den Stand von
+        # seinem Start und hält sich deshalb heraus.
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("if (!small) tellShell('setAppearance', { theme: wanted });", app.split("function applyLook()")[1].split("\n}\n")[0])
+        self.assertEqual(app.count("setAppearance"), 1)
+
+    def test_smoke_test_opens_the_interface(self):
+        smoke = read("smoke.sh")
+        self.assertIn("werkzeuge/beispiel.py", smoke)
+        self.assertIn("Oberfläche bereit", smoke)
+        self.assertIn("Oberfläche bereit", swift())
+        self.assertIn("Fehler der Oberfläche", smoke)
+        self.assertIn("Fehler der Oberfläche", swift())
+
+    def test_clean_exit_on_signals_and_core_follows_app(self):
+        # Beenden von außen (kill, Abmelden) läuft wie ⌘Q: Kern stoppen, Rückgabewert 0, launchd startet nicht neu
+        self.assertIn("DispatchSource.makeSignalSource(signal: sig, queue: .main)", swift())
+        for part in ("SIGTERM", "SIGINT", "SIGHUP", "NSApp.terminate(nil)"):
+            self.assertIn(part, swift_function("watchSignals"))
+        # Der Kern beendet sich selbst, wenn die App hart beendet wurde
+        self.assertIn('env["THEBRAIN_PARENT_PID"] = String(getpid())', swift())
+        self.assertIn("THEBRAIN_PARENT_PID", (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8"))
+        self.assertIn("THEBRAIN_PARENT_PID=999999", read("smoke.sh"))
+
+    def test_asks_before_quit_while_claude_works(self):
+        code = swift()
+        quit_fn = swift_function("applicationShouldTerminate")
+        self.assertIn("if forceQuit { return .terminateNow }", quit_fn)   # Abmelden, Signal: ohne Nachfrage
+        self.assertIn('ask("/api/pulse")', quit_fn)
+        self.assertIn("Claude arbeitet noch. Trotzdem beenden?", quit_fn)
+        self.assertIn(".terminateCancel", quit_fn)
+        # Anfrage an den eigenen Kern mit eigenem Cookie, ohne fremde
+        for part in ('"http://127.0.0.1:\\(port)', "tb_\\(port)=\\(token)", "httpShouldHandleCookies = false"):
+            self.assertIn(part, swift_function("ask"))
+        for part in ('case "runDone"', "dockTile.badgeLabel", "requestUserAttention(.informationalRequest)",
+                     "UNUserNotificationCenter"):
+            self.assertIn(part, code)
+        self.assertIn("-framework UserNotifications", read("build.sh"))
+
+    def test_core_gets_time_to_end_a_run(self):
+        # Der Kern beendet Claude Code (3 s), prüft danach die Dateien nach (10 s) und trägt den Lauf als abgebrochen ein
+        runs = (MAC.parent / "thebrain" / "runs.py").read_text(encoding="utf-8")
+        self.assertIn("def stop_all(timeout: float = 10)", runs)
+        self.assertIn('cancel(run.id, "cut", grace=3)', runs)
+        limit = re.search(r"let stopTimeout: TimeInterval = (\d+)", swift())
+        self.assertGreaterEqual(int(limit[1]), 14)
+        self.assertIn("addingTimeInterval(stopTimeout)", swift_function("stopCore"))
+
+    # --- Bau -----------------------------------------------------------------------------------------------------
     def test_install_registers_app(self):
-        # Abnahme A10: nach dem Kopieren bei macOS anmelden (open -a, Spotlight, Launchpad)
-        build = (MAC / "build.sh").read_text(encoding="utf-8")
-        inst = build.split('if [ "$INSTALL" = 1 ]; then', 1)[1]
+        # Nach dem Kopieren bei macOS anmelden (open -a, Spotlight, Launchpad)
+        inst = read("build.sh").split('if [ "$INSTALL" = 1 ]; then', 1)[1]
         self.assertIn('"$LSREG" -f "$TARGET/The Brain 2.0.app"', inst)
         self.assertLess(inst.index("ditto"), inst.index('"$LSREG" -f'))
 
     def test_python_env_complete(self):
-        env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()
-                   if line and not line.startswith("#"))
+        env = dict(line.split("=", 1) for line in read("python.env").splitlines() if line and not line.startswith("#"))
         self.assertEqual(set(env), {"PY_VERSION", "PBS_TAG", "PBS_FILE", "PBS_SHA256"})
         self.assertTrue(env["PY_VERSION"].startswith("3.13."))
         self.assertEqual(env["PBS_FILE"],
                          f"cpython-{env['PY_VERSION']}+{env['PBS_TAG']}-aarch64-apple-darwin-install_only_stripped.tar.gz")
         self.assertRegex(env["PBS_SHA256"], r"^[0-9a-f]{64}$")
 
-    def test_start_error_shown_natively(self):
-        # 0.10.1: kein leeres Fenster mehr. Start- und Fehleranzeige nativ, Startbericht zum Kopieren,
-        # Zeitlimit für die Oberfläche, Hinweis auf die Quarantäne
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        for part in ("final class StartOverlay: NSView", "private func showStartError(", "private func startReport(",
-                     '"Protokoll kopieren"', '"Protokollordner öffnen"', '"Neu starten"', "com.apple.quarantine",
-                     "/AppTranslocation/", 'case "uiReady":', 'case "jsError":', "private func startUiWatch()",
-                     "didFailProvisionalNavigation", '"startbericht.txt"', '"core-stderr.log", "core.log"',
-                     "container.addSubview(overlay)"):
-            self.assertIn(part, swift)
-        self.assertNotIn("loadHTMLString", swift)  # Meldungen nicht mehr als HTML in der Webansicht
-        app = (MAC.parent / "thebrain" / "web" / "app.js").read_text(encoding="utf-8")
-        start = app.split("async function start() {")[1].split("try {")[0]
-        self.assertIn('shell.postMessage({ cmd: "uiReady" })', start)
-
-    def test_menu_new_area(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        self.assertIn('item("Neues Wissensgebiet …", #selector(openAreas))', swift)
-        self.assertIn("window.TheBrain.go('#/wissensgebiete')", swift)
-        self.assertIn('purpose == "area"', swift)
-
     def test_version(self):
         self.assertRegex(thebrain.__version__, r"^\d+\.\d+\.\d+$")
-
-    def test_shell_and_core_agree(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        server = (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8")
-        self.assertIn('"THEBRAIN_READY port="', swift)
-        self.assertIn("THEBRAIN_READY port=", server)
-        self.assertIn('"THEBRAIN_TOKEN"', swift)
-        self.assertIn('"-I", "-B", "-m", "thebrain", "serve", "--port", "0"', swift)
-        self.assertIn("readabilityHandler = nil", swift.split("private func coreEnded")[0].split("readabilityHandler = {")[1])
-        self.assertIn("hasSuffix(\"\\n\")", swift)
-        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
-        self.assertIn("-I -B -m thebrain serve", smoke)
-        self.assertIn("compileall", (MAC / "build.sh").read_text(encoding="utf-8"))
-        for fn in ("openSearch", "folderPicked", "folderDropped", "notice", "reindex", "windowFocused"):
-            self.assertIn(f"TheBrain.{fn}", swift)
-        self.assertIn('case "setAppearance"', swift)
-        self.assertIn("runOpenPanelWith", swift)
-        self.assertIn("performDragOperation", swift)
-        self.assertIn("func application(_ application: NSApplication, open urls: [URL])", swift)
-        self.assertNotRegex(swift, re.compile(r"/Users/"))
-
-    def test_clean_exit_on_signals_and_core_follows_app(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        # Beenden von außen (kill, Abmelden) läuft wie ⌘Q: Kern stoppen, Rückgabewert 0, launchd startet nicht neu
-        self.assertIn("DispatchSource.makeSignalSource(signal: sig, queue: .main)", swift)
-        for sig in ("SIGTERM", "SIGINT", "SIGHUP"):
-            self.assertIn(sig, swift.split("private func watchSignals")[1].split("\n    }\n")[0])
-        self.assertIn("NSApp.terminate(nil)", swift.split("private func watchSignals")[1].split("\n    }\n")[0])
-        # Der Kern beendet sich selbst, wenn die App hart beendet wurde
-        self.assertIn('env["THEBRAIN_PARENT_PID"] = String(getpid())', swift)
-        self.assertIn("THEBRAIN_PARENT_PID", (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8"))
-        self.assertIn("THEBRAIN_PARENT_PID=999999", (MAC / "smoke.sh").read_text(encoding="utf-8"))
-
-    def test_mouse_back_and_forward_buttons(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        # Seitentasten der Maus (Taste 4 und 5, in AppKit buttonNumber 3 und 4) wie ⌘[ und ⌘]
-        self.assertIn("addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp])", swift)
-        self.assertIn("case 3:", swift)
-        self.assertIn("case 4:", swift)
-        monitor = swift.split("addLocalMonitorForEvents")[1].split("\n    }\n")[0]
-        self.assertIn("goBack()", monitor)
-        self.assertIn("goForward()", monitor)
-
-
-    def test_swift_asks_before_quit_with_run(self):
-        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
-        build = (MAC / "build.sh").read_text(encoding="utf-8")
-        quit_fn = swift.split("func applicationShouldTerminate(")[1].split("private func coreRequest(")[0]
-        self.assertIn('coreRequest("GET", "/api/runs/active")', quit_fn)
-        self.assertIn("Claude arbeitet noch. Lauf abbrechen und beenden?", quit_fn)
-        self.assertIn(".terminateCancel", quit_fn)
-        self.assertIn("/cancel", quit_fn)
-        self.assertIn("if forceQuit { return .terminateNow }", quit_fn)  # Abmelden/Signal: ohne Nachfrage
-        # Anfrage an den eigenen Kern mit Cookie und Schreib-Kopfzeile, ohne fremde Cookies
-        req = swift.split("private func coreRequest(")[1].split("private func runDone(")[0]
-        for part in ('"http://127.0.0.1:\\(port)', 'tb_\\(port)=\\(token)', '"X-TheBrain"', "httpShouldHandleCookies = false"):
-            self.assertIn(part, req)
-        # K8: Marke, Hüpfen, Mitteilung; Menü „Läufe“
-        for part in ('case "runDone"', "dockTile.badgeLabel", "requestUserAttention(.informationalRequest)",
-                     "UNUserNotificationCenter", 'item("Läufe", #selector(openRuns))', "go('#/laeufe')"):
-            self.assertIn(part, swift)
-        self.assertIn("-framework UserNotifications", build)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class LicenseTests(unittest.TestCase):
@@ -291,3 +328,7 @@ class CommunityFilesTests(unittest.TestCase):
                     ".github/ISSUE_TEMPLATE/fehler.yml", ".github/ISSUE_TEMPLATE/wunsch.yml",
                     ".github/ISSUE_TEMPLATE/config.yml"):
             self.assertNotIn("@", self._read(rel), rel)
+
+
+if __name__ == "__main__":
+    unittest.main()
