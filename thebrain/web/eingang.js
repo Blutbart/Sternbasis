@@ -34,7 +34,10 @@ async function add(files) {
 export function acceptDrops() {
   const wanted = (e) => !isDevice() && [...(e.dataTransfer?.types ?? [])].includes('Files');
   let depth = 0;
-  const mark = (on) => document.body.classList.toggle('ablegen', on);
+  const mark = (on) => {
+    document.body.dataset.ablage = isBrain() ? `Loslassen legt es in „${app.brain.name}“ ab` : 'Wähle zuerst oben ein Brain';
+    document.body.classList.toggle('ablegen', on);
+  };
   addEventListener('dragenter', (e) => {
     if (wanted(e)) mark(++depth > 0);
   });

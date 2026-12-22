@@ -17,18 +17,33 @@ export async function openSettings(room, { rest, alive }) {
 }
 
 // --- Bausteine -------------------------------------------------------------------------------------------------------------
-const tick = (label, on, change, below) => h('label.schalter', h('input', { type: 'checkbox', checked: on, onchange: (e) => tryTo(() => change(e.target.checked)) }), h('span', label, below && h('small', below)));
-const choice = (legend, group, options, now, change) => h('fieldset', h('legend', legend), options.map(([value, label]) => h('label', h('input', { type: 'radio', name: group, value, checked: value === now,
-  onchange: () => tryTo(() => change(value)) }), h('span', label))));
-const select = (label, options, now, change) => h('label.feld', h('span', label), h('select', { onchange: (e) => tryTo(() => change(e.target.value)) }, options.map(([value, text]) => h('option', { value, selected: value === now }, text))));
-const field = (label, value, change, { below, ...props } = {}) => h('label.feld', h('span', label), h('input.eingabe', { type: 'text', value, ...props, onchange: (e) => tryTo(() => change(e.target.value)) }), below && h('small', below));
-
 async function tryTo(work) {
   try {
     await work();
+    return true;
   } catch (error) {
     notify(error.message);
+    return false;
   }
+}
+
+/** Speichert, was im Feld steht. Geht das nicht, zeigt das Feld wieder den gespeicherten Stand. */
+const saving = (last, change, what = 'value') => async (e) => {
+  const field = e.target, wanted = field[what];
+  if (await tryTo(() => change(wanted))) last = wanted;
+  else field[what] = last;
+};
+
+const tick = (label, on, change, below) => h('label.schalter', h('input', { type: 'checkbox', checked: on, onchange: saving(on, change, 'checked') }), h('span', label, below && h('small', below)));
+const select = (label, options, now, change) => h('label.feld', h('span', label), h('select', { onchange: saving(now, change) }, options.map(([value, text]) => h('option', { value, selected: value === now }, text))));
+const field = (label, value, change, { below, ...props } = {}) => h('label.feld', h('span', label), h('input.eingabe', { type: 'text', value, ...props, onchange: saving(value, change) }), below && h('small', below));
+
+function choice(legend, group, options, now, change) {
+  const inputs = new Map(options.map(([value]) => [value, h('input', { type: 'radio', name: group, value, checked: value === now, onchange: async () => {
+    if (await tryTo(() => change(value))) now = value;
+    else inputs.get(now).checked = true;
+  } })]));
+  return h('fieldset', h('legend', legend), options.map(([value, label]) => h('label', inputs.get(value), h('span', label))));
 }
 
 /** Mehrere Ordner: Hier wählt man, um welchen es geht. */
@@ -39,26 +54,41 @@ function whichFolder(changed) {
 
 // --- Ordner ------------------------------------------------------------------------------------------------------------------
 function folders(box) {
+  const opened = new Set(), fresh = new Map(); // aufgeklappte Karten, und wie sich Name und Stand einer Karte erneuern
+
   function draw() {
+    fresh.clear();
     show(box, app.info.vaults.map(folderCard), !app.info.vaults.length && h('p', 'Noch ist kein Ordner eingebunden.'),
       h('div.reihe', h('a.knopf.still', { href: '#/neu/ordner' }, 'Ordner einbinden'), h('a.knopf.still', { href: '#/neu' }, 'Neues Brain')));
   }
 
+  /** Nur Name und Stand: Wer gerade in einem Feld steht, soll es nicht verlieren. */
+  const renew = () => app.info.vaults.forEach((vault) => fresh.get(vault.id)?.(vault));
+
+  function state({ reachable, running, report, pdf }) {
+    if (!reachable) return 'Gerade nicht verbunden.';
+    if (running) return 'Wird eingelesen.';
+    if (!report) return 'Noch nicht eingelesen.';
+    return `${plural(report.notes, 'Seite', 'Seiten')} mit ${plural(report.edges, 'Verweis', 'Verweisen')}${pdf.pdfs ? `, ${plural(pdf.pdfs, 'PDF durchsuchbar', 'PDFs durchsuchbar')}` : ''}.`;
+  }
+
   function folderCard(vault) {
-    const { report, settings, pdf } = vault;
+    const { report, settings } = vault, title = h('h2', vault.name), line = h('p.leise', state(vault));
+    fresh.set(vault.id, (now) => {
+      title.textContent = now.name;
+      line.textContent = state(now);
+    });
     const change = async (changes) => {
       await api('PATCH', vaultUrl(vault.id), changes);
       await reload();
-      draw();
+      renew();
     };
-    const state = !vault.reachable ? 'Gerade nicht verbunden.' : vault.running ? 'Wird eingelesen.'
-      : report ? `${plural(report.notes, 'Seite', 'Seiten')} mit ${plural(report.edges, 'Verweis', 'Verweisen')}${pdf.pdfs ? `, ${plural(pdf.pdfs, 'PDF durchsuchbar', 'PDFs durchsuchbar')}` : ''}.` : 'Noch nicht eingelesen.';
     const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
-    return h('section.karte', h('h2', vault.name), h('p.datei', vault.path), h('p.leise', state),
+    return h('section.karte', title, h('p.datei', vault.path), line,
       report?.warnings.length > 0 && h('details', h('summary', plural(report.warnings.length, 'Hinweis beim Einlesen', 'Hinweise beim Einlesen')), h('ul.funde', report.warnings.slice(0, 50).map((text) => h('li', h('span', text))))),
-      h('details', h('summary', 'Einstellungen zu diesem Ordner'),
+      h('details', { open: opened.has(vault.id), ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](vault.id) }, h('summary', 'Einstellungen zu diesem Ordner'),
         field('Name in der App', vault.name, (name) => change({ name }), { maxlength: '80' }),
-        h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: (e) => tryTo(() => change({ exclude: lines(e.target.value) })) }),
+        h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: saving(settings.exclude.join('\n'), (text) => change({ exclude: lines(text) })) }),
           h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann im Gehirn, in der Suche und in der Pflege.')),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
@@ -78,9 +108,7 @@ function folders(box) {
   }
 
   draw();
-  return { changed: () => {
-    if (!box.contains(document.activeElement?.closest('details'))) draw();
-  } };
+  return { changed: () => (box.contains(document.activeElement?.closest('details')) ? renew() : draw()) };
 }
 
 // --- Aussehen --------------------------------------------------------------------------------------------------------------------

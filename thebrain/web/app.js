@@ -308,7 +308,7 @@ export function openMenu(anchor, items) {
   menu.querySelector('a, button')?.focus({ preventScroll: true });
 }
 
-export function closeMenu() {
+function closeMenu() {
   if (!opener) return;
   menu.hidden = true;
   opener.removeAttribute('aria-expanded');
@@ -365,7 +365,7 @@ export function randomPage() {
   go(pageHref(list[Math.floor(Math.random() * list.length)].id));
 }
 
-export async function readAgain() {
+async function readAgain() {
   await post(`/api/v/${encodeURIComponent(app.vault.id)}/index`);
   notify('Der Ordner wird neu eingelesen.');
   pulse();

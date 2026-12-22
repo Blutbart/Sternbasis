@@ -127,17 +127,6 @@ def outlinks(db_path: Path, note_id: str) -> list:
     return [{"id": r[0], "title": r[1]} for r in rows]
 
 
-def note_paths(db_path: Path) -> list:
-    """Dateipfade aller Seiten (ab dem eingebundenen Ordner)."""
-    con = _connect(db_path)
-    if con is None:
-        return []
-    try:
-        return [r[0] for r in con.execute("SELECT path FROM notes ORDER BY path")]
-    finally:
-        con.close()
-
-
 def asset_paths(db_path: Path, limit: int) -> list:
     """Pfade der Anhänge (ab dem eingebundenen Ordner), sortiert, höchstens limit."""
     con = _connect(db_path)
@@ -145,16 +134,6 @@ def asset_paths(db_path: Path, limit: int) -> list:
         return []
     try:
         return [r[0] for r in con.execute("SELECT path FROM assets ORDER BY path LIMIT ?", (limit,))]
-    finally:
-        con.close()
-
-
-def asset_count(db_path: Path) -> int:
-    con = _connect(db_path)
-    if con is None:
-        return 0
-    try:
-        return con.execute("SELECT COUNT(*) FROM assets").fetchone()[0]
     finally:
         con.close()
 
@@ -235,15 +214,3 @@ def search(db_path: Path, query: str, limit: int = 20, folder: str = "") -> list
 def connect(db_path: Path):
     """Nur lesende Verbindung (aktuelles Schema) oder None. Für Auswertungen in care.py."""
     return _connect(db_path)
-
-
-def recent_notes(db_path: Path, since: float, limit: int = 500) -> list:
-    """Seiten mit Änderungszeit ab since, neueste zuerst: [(id, title, mtime)]."""
-    con = _connect(db_path)
-    if con is None:
-        return []
-    try:
-        return con.execute("SELECT id, title, mtime FROM notes WHERE mtime >= ? ORDER BY mtime DESC, id LIMIT ?",
-                           (since, limit)).fetchall()
-    finally:
-        con.close()

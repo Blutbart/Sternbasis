@@ -1,5 +1,5 @@
 // Pflege: letzter Lauf, Zeitplan, Fragen an dich, das Log und was auffällt. Dazu die Seite eines einzelnen Laufs.
-import { $, ago, basename, bytes, button, dayOf, get, h, lasting, longDate, moment, notify, plural, post, api, show, upperFirst } from './basis.js';
+import { $, ago, basename, bytes, button, dayOf, get, h, lasting, listed, longDate, moment, notify, plural, post, api, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
 import { claudeMissing } from './frage.js';
 import { app, go, inBrain, inVault, pageHref, remember, remembered, runHref } from './zustand.js';
@@ -170,7 +170,7 @@ export async function openCare(room, { alive }) {
     const linked = notes.filter((n) => n.incoming_outside > 0);
     const files = h('input', { type: 'checkbox' });
     return [h('h2', 'In den Papierkorb legen?'), h('ul.funde', notes.map((n) => h('li', h('span', n.title, n.protected ? ' bleibt, die Seite ist geschützt' : `, ${n.path}`)))),
-      linked.length > 0 && h('p.hinweis', `Andere Seiten verweisen noch darauf: ${linked.map((n) => n.title).join(', ')}. Diese Verweise gehen danach ins Leere.`),
+      linked.length > 0 && h('p.hinweis', `Auf ${listed(linked.map((n) => `„${n.title}“`))} verweisen noch andere Seiten. Diese Verweise gehen danach ins Leere.`),
       missing.length > 0 && h('p.leise', `Nicht mehr da: ${missing.join(', ')}.`),
       attachments.length > 0 && h('label.schalter', files, h('span', `${plural(attachments.length, 'Anhang', 'Anhänge')} mitnehmen, die sonst niemand nutzt`)),
       !available && h('p.hinweis', 'Den Papierkorb gibt es nur in der Mac-App.'),

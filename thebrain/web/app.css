@@ -364,6 +364,9 @@ h1.frage { padding: 0; border: 0; font-size: 28px !important; }
 
 .ablage { width: 100%; display: flex; align-items: center; gap: 16px; padding: 22px; margin: 18px 0 14px; border: 1.5px dashed var(--faint); border-radius: 14px; }
 .ablage:hover, .ablegen .ablage { background: var(--hover); border-color: var(--ink); }
+.ablegen::before { content: ""; position: fixed; inset: 8px; border: 2px solid var(--ink); border-radius: 14px; z-index: 11; pointer-events: none; }
+.ablegen::after { content: attr(data-ablage); position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); padding: 11px 18px; border-radius: 11px; background: var(--btn); color: var(--btn-ink); box-shadow: var(--shadow); white-space: nowrap; z-index: 12; pointer-events: none; }
+.klein.ablegen::after { display: none; }
 .ablage svg.i { width: 26px; height: 26px; }
 .ablage b { display: block; font-weight: 600; }
 .ablage small { color: var(--muted); font-size: 14px; }
