@@ -98,6 +98,17 @@ class ModuleTests(unittest.TestCase):
                     self.assertIn(one, exported, f"{name} aus {source}")
                     self.assertRegex(code, rf"(?<![\w$.'-]){re.escape(one)}(?![\w$])", f"{name}: {one} aus {source} ist ungenutzt")
 
+    def test_what_another_module_offers_is_imported(self):
+        """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
+        offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
+        for name in JS.keys() - {"shader.js"}:   # dort stehen Programme für die Grafikkarte
+            code = self.IMPORT.sub("", without_comments(name))
+            called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
+            for one in called - {n for _, names in self.imports(name) for n in names}:
+                word = re.escape(one)
+                own = rf"\b(?:const|let|function\*?|class) {word}(?![\w$])|[({{\[,]\s*{word}\s*[,)}}\]=]|^\s*{word}\([^()]*\) \{{$"
+                self.assertTrue(re.search(own, code, re.M), f"{name}: {one} ist nicht importiert")
+
     def test_every_module_and_export_is_used(self):
         seen, todo = set(), ["app.js"]
         while todo:
@@ -306,6 +317,21 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual(out[2], [["gehirn", ["Ziehen dreht. Die ", "Uhr", " springt an einen Tag."]], ["pflege", ["Stell Tag und ", "Uhr", "zeit ein."]]])
         self.assertEqual(out[3], [["pflege", ["Stell ", "Tag und", " Uhrzeit ein."]]])
         self.assertEqual(out[4], [])
+
+    def test_a_page_with_many_links_does_not_outshine_the_brain(self):
+        """Hundert Fasern liegen am Anfang übereinander. Zusammen dürfen sie nur so kräftig sein wie ein gutes Dutzend."""
+        out = self.run_js("gehirn.js", "arrange", """(() => {
+          const place = { p: [1, 0, 0], n: [1, 0, 0] }, model = { head: { slotsC: 100 }, slots: Array(100).fill(place) };
+          const row = (name, i) => [name, name, 0, i, 1, 1, 1], pages = Array.from({ length: 103 }, (_, i) => row(`s${i}`, i));
+          const links = [101, 102, 103, 1]; // zwei gewöhnliche, eine davon zum Kern
+          for (let i = 1; i <= 100; i++) links.push(0, i);
+          const view = { region: 'A'.repeat(200), areas: [{}], pages, core: [row('start', 0)], sources: [], originals: [], links, roots: [] };
+          return arrange(model, view).links.map((link) => link.share);
+        })()""")
+        self.assertEqual(out[0], 1)
+        self.assertLess(out[1], 1, "zum Kern blasser")
+        self.assertEqual(len(set(out[2:])), 1)
+        self.assertTrue(8 < sum(out[2:]) < 20, sum(out[2:]))
 
     def test_pages_get_a_place_on_the_model(self):
         """Der Kern verteilt die Seiten, die Oberfläche setzt sie auf das 3D-Modell. Beide rechnen mit denselben Plätzen."""

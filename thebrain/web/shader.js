@@ -108,7 +108,7 @@ void main() {
 // Jede Verbindung ist eine Kette kurzer Stücke. uState: r = Hervorhebung (0,5 = normal), b = wie weit sie gewachsen ist
 const FIBRE_VERTEX = `${HEAD}
 layout(location = 0) in vec4 aStart;     // Ort und Weg entlang der Faser (0 bis 1)
-layout(location = 1) in vec4 aInfo;      // Nummer der Verbindung, Farbe am Anfang und am Ende, Zufallszahl (+2 = blasser)
+layout(location = 1) in vec4 aInfo;      // Nummer der Verbindung, Farbe am Anfang und am Ende, wie zart (ganze Zahl) und eine Zufallszahl
 layout(location = 2) in vec4 aEnd;
 uniform mat4 uView;
 uniform vec2 uPixels;
@@ -149,29 +149,30 @@ in float vAcross, vAlong, vSeed, vMark, vGrown, vNear;
 in vec3 vColor;
 flat in float vLink;
 out vec4 color;
-uniform float uTime, uGain, uLight, uFlow;
+uniform float uTime, uGain, uLight, uFlow, uCrowd; // uCrowd: zarter, wenn sehr viele hervorgehoben sind
 uniform vec3 uTravel;                    // Verbindung, auf der gerade geflogen wird, wie weit, Richtung
 void main() {
   float edge = 1. - smoothstep(.55, 1., abs(vAcross));
   float normal = smoothstep(0., .45, vMark), strong = smoothstep(.55, 1., vMark);
-  float pale = step(1.5, vSeed), seed = fract(vSeed);
+  float share = exp2(-.25 * floor(vSeed)), seed = fract(vSeed);
   // kleine Pulse, die ab und zu eine Faser entlanglaufen
   float gap = fract(fract(uTime * (.10 + .10 * seed) + seed * 7.3) - vAlong);
-  float running = step(fract(seed * 31.7), (uFlow + .5 * strong) * mix(1., .45, pale));
-  float pulse = running * exp(-gap * 22.) * (1. - smoothstep(.9, 1., vAlong));
+  float running = step(fract(seed * 31.7), (uFlow + .5 * strong) * mix(.22, 1., share));
+  float pulse = running * exp(-gap * 22.) * (1. - smoothstep(.9, 1., vAlong)) * sqrt(max(share, strong));
   float travel = 0.;
   if (abs(vLink - uTravel.x) < .5) {
     float q = uTravel.y - (uTravel.z > 0. ? vAlong : 1. - vAlong);
     travel = q > 0. ? exp(-q * 9.) : exp(q * 60.);
   }
   float ends = smoothstep(0., .05, vAlong) * (1. - smoothstep(.95, 1., vAlong));
-  float base = mix(.08, 1., normal) * (1. + 1.9 * strong) * mix(.35, 1., vNear) * mix(1., .30, pale * (1. - strong));
+  float base = mix(.08, 1., normal) * (1. + 1.9 * strong) * mix(.35, 1., vNear) * mix(share, uCrowd, strong);
   float grown = 1. - smoothstep(vGrown * 1.08 - .08, vGrown * 1.08, vAlong);
   edge *= grown * step(.004, vGrown);
   if (uLight < .5) {
     vec3 c = vColor * base * uGain * .25 + mix(vColor, vec3(1.), .45) * pulse * uGain * 1.25 * mix(.2, 1., normal)
       + mix(vColor, vec3(1.), .7) * travel * 5.;
-    color = vec4(c * edge * (.25 + .75 * ends), 0.);
+    c *= edge * (.25 + .75 * ends);
+    color = vec4(c, min(1., 1.2 * max(c.r, max(c.g, c.b)))); // deckt ein wenig: dichte Bündel werden satt statt weiß
   } else {
     float a = clamp((.30 * base + .7 * pulse * mix(.2, 1., normal)) * uGain + travel, 0., 1.) * edge * (.3 + .7 * ends);
     color = vec4(mix(vColor, vColor * .55, clamp(pulse + travel, 0., 1.)) * a, a);

@@ -5,7 +5,7 @@ import { SHADERS } from './shader.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const length = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -231,6 +231,12 @@ export function arrange(model, view) {
     if (a && b) links.push({ a, b, pale: true, born: b.born });
   }
   for (const link of links.slice(inner)) link.a.born = link.a.born ? Math.min(link.a.born, link.born) : link.born;
+  // Eine Seite mit Hunderten Verweisen (Index, Übersicht) soll nicht alles überstrahlen: Ihre Fasern sind entsprechend zarter
+  const ends = new Map();
+  for (const { a, b } of links) for (const end of [a, b]) ends.set(end, (ends.get(end) ?? 0) + 1);
+  for (const link of links) {
+    link.share = link.pale || link.b.kind === 'source' ? 0.3 : Math.min(1, CROWD / Math.max(ends.get(link.a), ends.get(link.b)));
+  }
   return { region, areas, points, core, sources, originals, links, inner, written };
 }
 
@@ -263,7 +269,8 @@ const whiteOf = (areas, point) => {
 };
 
 // --- Fasern ------------------------------------------------------------------------------------------------------------
-const STEPS = 30; // Stücke je Faser
+const STEPS = 30;  // Stücke je Faser
+const CROWD = 14;  // so viele Fasern an einer Seite behalten ihre volle Kraft
 
 /** Punkt auf einer weichen Kurve durch die Stützpunkte (kubischer B-Spline). */
 function curve(points, t) {
@@ -290,7 +297,7 @@ function buildFibres({ links, areas, inner }) {
     for (let s = 0; s < (link.pale ? 2 : strands); s++) {
       const loose = s ? 0.006 : 0, from = near(a.p, loose), to = near(b.p, loose);
       const path = [from, from, ...route(link, areas, from, to, near, R), to, to];
-      const seed = R() + (link.pale || b.kind === 'source' ? 2 : 0), points = [];
+      const seed = R() + Math.round(-4 * Math.log2(link.share)), points = []; // vor dem Komma, wie zart die Faser ist
       for (let k = 0; k <= STEPS; k++) {
         const p = curve(path, k / STEPS);
         values.push(p[0], p[1], p[2], k / STEPS, number, a.color, b.color, seed);
@@ -370,7 +377,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
   if (!gl) return null;
 
   // Kamera und Regler. Alles läuft gedämpft auf sein Ziel zu.
-  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1 };
+  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1 };
   const goal = { ...cam }, speed = Object.fromEntries(Object.keys(cam).map((k) => [k, 0]));
   const FIELD = 0.5; // Öffnungswinkel
   let gpu = null, scene = null, theme = 'dark', time = 0, stiffness = 3.4, view = null, eye = [0, 0, 5];
@@ -686,7 +693,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.uniform4fv(at.uColors, colors);
     gl.uniform3fv(at.uTravel, travel);
     for (const [name, value] of [['uWidth', Math.max(0.55, height / 1500)], ['uDistance', cam.dist], ['uTime', time],
-      ['uLight', theme === 'light' ? 1 : 0], ['uFlow', cam.flow]]) gl.uniform1f(at[name], value);
+      ['uLight', theme === 'light' ? 1 : 0], ['uFlow', cam.flow], ['uCrowd', cam.crowd]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, linkState.texture);
     gl.uniform1i(at.uState, 0);
@@ -846,6 +853,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
       const both = points?.has(link.a.gid) && points.has(link.b.gid);
       linkState.markGoal[i] = links?.has(i) ? 1 : both && !links ? Math.min(points.get(link.a.gid), points.get(link.b.gid)) : linkRest;
     });
+    goal.crowd = Math.min(1, (24 / Math.max(links?.size ?? 0, 1)) ** 0.8);
   }
 
   function rings(gids) {
