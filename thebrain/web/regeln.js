@@ -55,12 +55,12 @@ export async function openRules(room, { alive }) {
   }
 
   async function accept() {
-    const done = await post(inVault('rules/write'), { id: proposal.id });
+    const undo = inVault('undo'), done = await post(inVault('rules/write'), { id: proposal.id });
     proposal = kept.at = null;
     await refresh();
     notify('Übernommen.', ['Rückgängig', async () => {
-      const { geblieben } = await post(inVault('undo'), { backup: done.backup, files: Object.fromEntries(done.files.map((f) => [f.path, f.fp])) });
-      await refresh();
+      const { geblieben } = await post(undo, { backup: done.backup, files: Object.fromEntries(done.files.map((f) => [f.path, f.fp])) });
+      if (alive()) await refresh();
       notify(geblieben.length ? geblieben[0].grund : 'Die Regeln sind wieder wie vorher.');
     }]);
   }

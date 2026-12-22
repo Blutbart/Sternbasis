@@ -163,13 +163,13 @@ export async function openPage(room, { rest: id, query, alive }) {
     }
     return h('section.korrektur', h('h2', 'Vorschlag von Claude'), proposal.hinweis && h('p', proposal.hinweis), diffView(proposal.diff), missed,
       h('div.reihe', button('Übernehmen', async () => {
-        const done = await post(inVault('corrections/accept'), { id: proposal.id });
+        const undo = inVault('undo'), done = await post(inVault('corrections/accept'), { id: proposal.id });
         proposal = null;
         await changed();
         notify(done.hint || 'Übernommen.', ['Rückgängig', async () => {
-          await post(inVault('undo'), { backup: done.backup, files: { [done.path]: done.fp }, corrections: { [done.path]: done.done } });
-          await changed();
-          notify('Die Seite ist wieder wie vorher.');
+          const { geblieben } = await post(undo, { backup: done.backup, files: { [done.path]: done.fp }, corrections: { [done.path]: done.done } });
+          if (alive()) await changed();
+          notify(geblieben.length ? geblieben[0].grund : 'Die Seite ist wieder wie vorher.');
         }]);
       }), button('Nicht übernehmen', back, { kind: 'still' })));
   }

@@ -8,9 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.helpers import make_vault
 from tests.test_arbeit import answer
+from tests.test_claude_code import FakeEnv
 from tests.test_server import TOKEN, ServerBase
-from thebrain import einlesen, runs
+from thebrain import config, einlesen, runs, state
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "thebrain" / "web"
@@ -388,6 +390,91 @@ class RunPageTests(WindowBase):
         result["pruefung"] = {k: v for k, v in result["pruefung"].items() if k != "daneben"}
         runs.set_meta(self.home, run["id"], ergebnis=result)
         self.assertIn("Geprüft: Keine Seite fehlt", self.window("return text('#tafel');", f"#/lauf/{run['id']}"))
+
+
+MARKS = "const marks = () => $$('#tafel .funde a').filter((a) => a.closest('ul').nextElementSibling?.textContent === 'Löschen vorbereiten').map((a) => a.textContent);"
+OTHER = """const elsewhere = async (name) => {
+  $('#wahl').click();
+  press($$('#menue button').map((b) => b.textContent).find((words) => words.startsWith(name)), $('#menue'));
+  await quiet();
+};
+"""
+
+
+class UndoTests(WindowBase):
+    """Was die Oberfläche nach „Löschen“ und „Rückgängig“ sagt, stimmt mit dem überein, was der Kern getan hat."""
+    REMOVE = MARKS + OTHER + """press('Löschen vorbereiten');
+      await quiet();
+      press('In den Papierkorb');
+      await quiet();
+      const first = [text('#meldung span'), marks()];
+      """
+
+    def setUp(self):
+        super().setUp()
+        self.page = self.root / "Haus/wiki/dach.md"
+        state.save(self.home, {"trash_marks": {"ablage": ["Haus/wiki/dach"]}})
+
+    def marked(self):
+        return state.load(self.home)["trash_marks"].get("ablage", [])
+
+    def test_removed_pages_are_no_longer_marked(self):
+        out = self.window(self.REMOVE + "return first;", "#/pflege")
+        self.assertEqual(out, ["Eine Datei liegt im Papierkorb.", []])
+        self.assertEqual((self.page.exists(), self.marked()), (False, []))
+
+    def test_and_back(self):
+        out = self.window(self.REMOVE + """press('Rückgängig', $('#meldung'));
+          await quiet();
+          return [text('#meldung span'), marks()];""", "#/pflege")
+        self.assertEqual(out, ["Alles ist wieder da.", ["Das Dach"]])
+        self.assertEqual((self.page.exists(), self.marked()), (True, ["Haus/wiki/dach"]))
+
+    def test_the_trash_refuses(self):
+        self.services.trash = lambda path: (False, "Der Papierkorb ist nicht da.")
+        out = self.window(self.REMOVE + "return first;", "#/pflege")
+        self.assertIn("Der Papierkorb ist nicht da.", out[0])
+        self.assertEqual(out[1], ["Das Dach"])
+        self.assertTrue(self.page.exists())
+
+    def test_the_place_is_taken_meanwhile(self):
+        path = json.dumps(str(self.page))
+        out = self.window(self.REMOVE + f"""(await import('node:fs')).writeFileSync({path}, '# Neu\\n');
+          press('Rückgängig', $('#meldung'));
+          await quiet();
+          return text('#meldung span');""", "#/pflege")
+        self.assertIn("Der Platz ist schon belegt", out)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "# Neu\n")
+
+    def test_back_after_choosing_another_folder(self):
+        other = make_vault(self.root.with_name("Andere"), {"Werkstatt/AGENTS.md": "# Werkstatt\n", "Werkstatt/wiki/saege.md": "# Säge\n"})
+        config.add_vault(self.home, other, name="Andere")
+        einlesen.reindex(self.home, "andere")
+        out = self.window(self.REMOVE + """await elsewhere('Werkstatt');
+          press('Rückgängig', $('#meldung'));
+          await quiet();
+          return [text('#wahl'), text('#meldung span')];""", "#/pflege")
+        self.assertEqual(out, ["Werkstatt", "Alles ist wieder da."])
+        self.assertTrue(self.page.exists())
+
+    def test_a_page_changed_since_stays(self):
+        out = json.dumps({"aenderungen": [{"von_zeile": 10, "bis_zeile": 10, "text": "Der Schiefer ist neu."}], "erledigt": [],
+                          "nicht_umgesetzt": [], "hinweis": ""})
+        FakeEnv(self, FAKE_CLAUDE_MODE="json", FAKE_CLAUDE_OUTPUT=out)
+        path = json.dumps(str(self.page))
+        told = self.window(f"""press('Korrektur melden');
+          type('.korrektur textarea', 'Es ist Schiefer.');
+          press('Jetzt zeigen');
+          await until(() => $$('.korrektur button').some((b) => b.textContent === 'Übernehmen'));
+          press('Übernehmen');
+          await until(() => text('#meldung span') === 'Übernommen.');
+          await quiet();
+          (await import('node:fs')).appendFileSync({path}, 'Noch etwas.\\n');
+          press('Rückgängig', $('#meldung'));
+          await quiet();
+          return text('#meldung span');""", "#/seite/Haus/wiki/dach")
+        self.assertIn("geändert", told)
+        self.assertIn("Noch etwas.", self.page.read_text(encoding="utf-8"))
 
 
 class SmallThingsTests(WindowBase):

@@ -187,14 +187,21 @@ export async function openCare(room, { alive }) {
 
   async function remove(notes, attachments) {
     const expected = Object.fromEntries([...notes, ...(attachments ? removal.attachments : [])].map((x) => [x.path, x.fp]));
+    const vault = app.vault.id, undo = inVault('trash/undo'); // gilt auch noch, wenn inzwischen ein anderer Ordner offen ist
+    const mark = (change) => remember({ trash_marks: { [vault]: change(app.info.state.trash_marks[vault] ?? []) } });
+    const trouble = (rows) => rows.length > 0 && `${rows[0].path}: ${rows[0].message}${rows.length > 1 ? ` Dazu ${counted(rows.length - 1, 'weitere Datei', 'weitere Dateien')}.` : ''}`;
     const done = await post(inVault('trash/remove'), { ids: notes.map((n) => n.id), attachments, expected });
+    const gone = done.results.filter((r) => r.status === 'deleted');
     removal = null;
-    const gone = new Set(done.results.filter((r) => r.status === 'ok').map((r) => idOf(r.path)));
-    await remember({ trash_marks: { [app.vault.id]: remembered('trash_marks').filter((id) => !gone.has(id)) } });
-    draw();
-    notify(done.warning || `${plural(done.deleted, 'Datei liegt', 'Dateien liegen')} im Papierkorb.`, done.undo && ['Rückgängig', async () => {
-      await post(inVault('trash/undo'), { token: done.undo });
-      notify('Alles ist wieder da.');
+    await mark((list) => list.filter((id) => !gone.some((r) => r.id === id)));
+    if (alive()) draw();
+    const words = [gone.length > 0 && `${upperFirst(counted(gone.length, 'Datei liegt', 'Dateien liegen'))} im Papierkorb.`, trouble(done.results.filter((r) => r.status !== 'deleted')), done.warning];
+    notify(words.filter(Boolean).join(' '), done.undo && ['Rückgängig', async () => {
+      const { results } = await post(undo, { token: done.undo }), back = results.filter((r) => r.status === 'restored').map((r) => r.path);
+      const again = gone.filter((r) => r.id && back.includes(r.path)).map((r) => r.id);
+      await mark((list) => [...again, ...list.filter((id) => !again.includes(id))]);
+      if (alive()) draw();
+      notify(trouble(results.filter((r) => r.status !== 'restored')) || 'Alles ist wieder da.');
     }]);
   }
 
