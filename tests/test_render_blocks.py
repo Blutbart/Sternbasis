@@ -29,8 +29,8 @@ class BlockTests(unittest.TestCase):
 
     def test_anchor_link_matches_prefixed_id(self):
         r = R("[[Ziel#Mein Teil]]\n\n[hier](#Mein%20Teil)\n\n## Mein Teil\n", notes=("n", "Ziel"))
-        self.assertIn('href="#/n/Ziel?a=mein-teil"', r.html)
-        self.assertIn('href="#/n/n?a=mein-teil"', r.html)
+        self.assertIn('href="#/seite/Ziel?a=mein-teil"', r.html)
+        self.assertIn('href="#/seite/n?a=mein-teil"', r.html)
         self.assertIn('<h2 id="h-mein-teil">', r.html)
         self.assertEqual(r.headings[0][2], "mein-teil")
 

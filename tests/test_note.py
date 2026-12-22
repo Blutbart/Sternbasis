@@ -30,6 +30,11 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(parse("---\ntags:\n  - b\n  - \"a\"\n---\nx").tags, ["a", "b"])
         self.assertEqual(parse("---\ntags: eins, zwei\n---\nx").tags, ["eins", "zwei"])
 
+    def test_links_without_quotes_in_the_header(self):
+        n = parse("---\nquellen: [[notiz]]\nsiehe: [[a|eins, zwei]], [[b]]\nliste: [[[a]], [[b|zwei, drei]]]\n---\nText")
+        self.assertEqual(n.frontmatter, {"quellen": "[[notiz]]", "siehe": ["[[a|eins, zwei]]", "[[b]]"],
+                                         "liste": ["[[a]]", "[[b|zwei, drei]]"]})
+
     def test_inline_list_keeps_commas_inside_quotes(self):
         n = parse("---\nquellen: [\"raw/Bericht, Teil 2.pdf\", '[[notiz]]', raw/b.md]\ntags: [\"a, b\", c]\n---\nx")
         self.assertEqual(n.frontmatter["quellen"], ["raw/Bericht, Teil 2.pdf", "[[notiz]]", "raw/b.md"])
@@ -87,7 +92,7 @@ class NoteTests(unittest.TestCase):
         self.assertEqual((rest, warn), ("Rest", []))
 
 
-class Stage7NoteTests(unittest.TestCase):
+class PropsAndSectionsTests(unittest.TestCase):
     def test_props_and_sections_parsed(self):
         text = ("---\ntitel: Haus\naktualisiert: 2030-01-02\ntags: [a, b]\nlang: " + "x" * 300 + "\n---\n"
                 "# Haus\n\nEinleitung\n\n## Offene Widersprüche\n- Zahl A\n### Detail\ntext\n"
@@ -102,16 +107,10 @@ class Stage7NoteTests(unittest.TestCase):
         self.assertEqual(heads, [(1, "Haus", 7, 21), (2, "Offene Widersprüche", 11, 17), (3, "Detail", 13, 17),
                                  (2, "Ende", 18, 21)])
         self.assertEqual(n.sections[1][4], "- Zahl A\n### Detail\ntext\n```\n## kein Abschnitt\n```")
-        self.assertEqual(n.done_tasks, [(19, "erledigt"), (20, "auch")])
-        self.assertEqual(n.tasks, [(21, "offen")])
         self.assertGreater(n.chars, 20)
         self.assertEqual(parse("---\nx: 1\n---\n  kurz \n").chars, 4)
         long = parse("# A\n" + "y" * 5000)
         self.assertEqual(len(long.sections[0][4]), 4096)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CleanTitleTests(unittest.TestCase):
@@ -136,27 +135,5 @@ class CleanTitleTests(unittest.TestCase):
         self.assertEqual(clean_title("  a \t  b  "), "a b")
 
 
-class NoteStage5Tests(unittest.TestCase):
-    def test_note_review_date_parsed(self):
-        n = parse("---\nwiedervorlage: 2026-12-24\n---\n# A")
-        self.assertEqual(n.review, "2026-12-24")
-        self.assertEqual(n.warnings, [])
-        self.assertEqual(parse("# ohne").review, "")
-        # anderer Feldname
-        n = parse_note("n.md", b"---\nfollowup: '2027-01-02'\n---\nx", TK, GK, review_key="FollowUp")
-        self.assertEqual(n.review, "2027-01-02")
-
-    def test_note_review_invalid_warns(self):
-        for bad in ("morgen", "2026-13-01", "2026-02-30", "24.12.2026"):
-            n = parse(f"---\nwiedervorlage: {bad}\n---\nx")
-            self.assertEqual(n.review, "", bad)
-            self.assertEqual(len(n.warnings), 1, bad)
-            self.assertIn("Wiedervorlage", n.warnings[0])
-        self.assertEqual(parse("---\nwiedervorlage:\n---\nx").warnings, [])
-
-    def test_tasks_open_only_outside_code(self):
-        text = ("---\ntitel: T\n---\n# T\n- [ ] offen eins\n- [x] erledigt\n  * [ ]  eingerückt  \n"
-                "```\n- [ ] im Code\n```\n- [ ]\n+ [ ] plus\n1. [ ] nummeriert\n")
-        n = parse(text)
-        # Zeilennummern zählen ab 1 in der ganzen Datei (mit Kopf)
-        self.assertEqual(n.tasks, [(5, "offen eins"), (7, "eingerückt"), (12, "plus"), (13, "nummeriert")])
+if __name__ == "__main__":
+    unittest.main()

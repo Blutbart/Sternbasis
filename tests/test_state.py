@@ -1,4 +1,5 @@
-"""Stufe 8a: Darstellung (Sterne, Sternschnuppe) und Löschvormerkung in ui-state.json."""
+"""Merkzettel der Oberfläche (ui-state.json): Darstellung, zuletzt gelesen, gemerkt, vorgemerkt."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,61 +7,64 @@ from pathlib import Path
 from thebrain import config, state
 
 
-class AppearanceStarsTests(unittest.TestCase):
-    def test_appearance_stars_default(self):
-        with tempfile.TemporaryDirectory() as t:
-            home = Path(t)
-            self.assertEqual(state.load_state(home)["appearance"]["stars"], "normal")
-            for v in ("few", "normal", "many"):
-                self.assertEqual(state.save_state(home, {"appearance": {"stars": v}})["appearance"]["stars"], v)
-            for bad in ("viele", 3, None, ""):
-                self.assertEqual(state.save_state(home, {"appearance": {"stars": bad}})["appearance"]["stars"], "normal")
-
-    def test_appearance_shooting_bool(self):
-        with tempfile.TemporaryDirectory() as t:
-            home = Path(t)
-            self.assertIs(state.load_state(home)["appearance"]["shooting"], True)
-            self.assertIs(state.save_state(home, {"appearance": {"shooting": False}})["appearance"]["shooting"], False)
-            for bad in ("nein", 0, None):
-                self.assertIs(state.save_state(home, {"appearance": {"shooting": bad}})["appearance"]["shooting"], True)
-
-
-class TrashMarkTests(unittest.TestCase):
-    def _home(self, t):
-        home = Path(t) / "home"
-        root = Path(t) / "T"
+class StateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        root = Path(self.tmp.name) / "T"
         root.mkdir()
-        return home, config.add_vault(home, root).id
+        self.vid = config.add_vault(self.home, root).id
+        self.file = self.home / "ui-state.json"
 
-    def test_trash_marks_clean_like_favorites(self):
-        with tempfile.TemporaryDirectory() as t:
-            home, vid = self._home(t)
-            self.assertEqual(state.load_state(home)["trash_marks"], {})
-            s = state.save_state(home, {"trash_marks": {vid: ["a.md", "a.md", 3, "b.md", ""]}})
-            self.assertEqual(s["trash_marks"], {vid: ["a.md", "b.md"]})
-            self.assertEqual(state.load_state(home)["trash_marks"], {vid: ["a.md", "b.md"]})
-            self.assertEqual(state.save_state(home, {"trash_marks": "kaputt"})["trash_marks"], {})
+    def raw(self):
+        return json.loads(self.file.read_text(encoding="utf-8"))
 
-    def test_trash_marks_unknown_vault_dropped(self):
-        with tempfile.TemporaryDirectory() as t:
-            home, vid = self._home(t)
-            s = state.save_state(home, {"trash_marks": {vid: ["a.md"], "weg": ["x.md"], 5: ["y.md"]}})
-            self.assertEqual(s["trash_marks"], {vid: ["a.md"]})
+    def test_defaults(self):
+        s = state.load(self.home)
+        self.assertEqual(s["appearance"], {"theme": "system", "reading": "medium", "motion": True, "names": True,
+                                           "glass": 0})
+        self.assertEqual((s["active_vault"], s["active_brain"], s["view"]), ("", "", "gehirn"))
+        self.assertEqual((s["recent"], s["favorites"], s["trash_marks"], s["care_hidden"]), ({}, {}, {}, {}))
 
-    def test_trash_marks_limit(self):
-        with tempfile.TemporaryDirectory() as t:
-            home, vid = self._home(t)
-            s = state.save_state(home, {"trash_marks": {vid: [f"n{i}.md" for i in range(900)]}})
-            self.assertEqual(len(s["trash_marks"][vid]), state.MAX_TRASH_MARKS)
-            self.assertEqual(state.MAX_TRASH_MARKS, 500)
+    def test_a_change_leaves_the_rest_alone(self):
+        state.save(self.home, {"favorites": {self.vid: ["a.md"]}, "appearance": {"theme": "dark"}, "view": "liste"})
+        s = state.save(self.home, {"appearance": {"glass": 40}})
+        self.assertEqual((s["appearance"]["theme"], s["appearance"]["glass"]), ("dark", 40))
+        self.assertEqual((s["favorites"], s["view"]), ({self.vid: ["a.md"]}, "liste"))
+        self.assertEqual(state.load(self.home), s)
 
-    def test_unmark_helper(self):
-        with tempfile.TemporaryDirectory() as t:
-            home, vid = self._home(t)
-            state.save_state(home, {"trash_marks": {vid: ["a.md", "b.md", "c.md"]}, "favorites": {vid: ["a.md"]}})
-            s = state.unmark_trash(home, vid, ["a.md", "c.md", "x.md"])
-            self.assertEqual(s["trash_marks"][vid], ["b.md"])
-            self.assertEqual(s["favorites"][vid], ["a.md"])  # Favoriten bleiben unberührt
+    def test_bad_values_become_the_default(self):
+        s = state.save(self.home, {"appearance": {"theme": "bunt", "reading": 3, "motion": "nein", "names": 0,
+                                                  "glass": 400}, "view": "ring", "favorites": "kaputt",
+                                   "active_brain": 7})
+        self.assertEqual(s["appearance"], state.load(Path(self.tmp.name) / "leer")["appearance"])
+        self.assertEqual((s["view"], s["favorites"], s["active_brain"]), ("gehirn", {}, ""))
+        self.file.write_text("kaputt", encoding="utf-8")
+        self.assertEqual(state.load(self.home)["view"], "gehirn")
+
+    def test_lists_are_clean_and_limited(self):
+        ids = [f"n{i}.md" for i in range(900)]
+        s = state.save(self.home, {"trash_marks": {self.vid: ["a.md", "a.md", 3, "b.md", ""], "weg": ["x.md"], 5: ["y"]},
+                                   "favorites": {self.vid: ids}, "recent": {self.vid: ids}})
+        self.assertEqual(s["trash_marks"], {self.vid: ["a.md", "b.md"]})  # unbekannte Ordner fallen weg
+        self.assertEqual((len(s["favorites"][self.vid]), len(s["recent"][self.vid])), (500, 20))
+        self.assertEqual(state.save(self.home, {"trash_marks": {self.vid: []}})["trash_marks"], {})
+
+    def test_unmark_after_deleting(self):
+        state.save(self.home, {"trash_marks": {self.vid: ["a.md", "b.md", "c.md"]}, "favorites": {self.vid: ["a.md"]}})
+        s = state.unmark_trash(self.home, self.vid, ["a.md", "c.md", "x.md"])
+        self.assertEqual((s["trash_marks"], s["favorites"]), ({self.vid: ["b.md"]}, {self.vid: ["a.md"]}))
+
+    def test_entries_of_older_versions_stay_in_the_file(self):
+        self.file.write_text(json.dumps({"overview_mode": "cloud", "profile": {"name": "A"},
+                                         "appearance": {"theme": "light", "figure": "ship"}}), encoding="utf-8")
+        s = state.save(self.home, {"appearance": {"motion": False}})
+        self.assertNotIn("profile", s)
+        self.assertNotIn("figure", s["appearance"])
+        raw = self.raw()
+        self.assertEqual((raw["profile"], raw["overview_mode"], raw["appearance"]["figure"]), ({"name": "A"}, "cloud", "ship"))
+        self.assertEqual((raw["appearance"]["theme"], raw["appearance"]["motion"]), ("light", False))
 
 
 if __name__ == "__main__":

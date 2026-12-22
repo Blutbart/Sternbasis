@@ -59,6 +59,15 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(res.notes, ["b.md"])
         self.assertEqual(res.skipped, [])
 
+    def test_originals_are_every_file_below_raw(self):
+        root = make_vault(Path(self.tmp.name) / "roh", {
+            "A/raw/brief.md": "x", "A/raw/2029/plan.docx": b"x", "A/raw/bild.png": b"x", "A/raw/.DS_Store": b"x",
+            "A/raw/Neu ohne Endung": b"x", "A/wiki/x.md": "x", "A/tabelle.xlsx": b"x", "raw/ganz oben.eml": b"x"})
+        r = scan_vault(root, ["/A/raw/geheim/"])
+        self.assertEqual(r.originals, ["A/raw/2029/plan.docx", "A/raw/Neu ohne Endung", "A/raw/bild.png", "A/raw/brief.md",
+                                       "raw/ganz oben.eml"])
+        self.assertEqual(r.assets, ["A/raw/bild.png"])  # nur, was die App auch anzeigen kann
+
     def test_missing_root_raises(self):
         with self.assertRaises(FileNotFoundError):
             scan_vault(self.root, [])

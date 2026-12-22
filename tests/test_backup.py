@@ -113,6 +113,15 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             backup.diff(self.home, "t", "../x", self.root, "a.md")
 
+    def test_diff_shows_lines_that_look_like_a_diff_header(self):
+        """Seiten beginnen oft mit „---“. Fällt der Kopf weg, müssen auch diese Zeilen zu sehen sein."""
+        note = self.root / "a.md"
+        note.write_text("---\ntyp: thema\n---\nText\n", encoding="utf-8")
+        b = backup.create(self.home, "t", self.root, "", "Test", self.clock)
+        note.write_text("Text\n", encoding="utf-8")
+        got = [(ln[0], ln[1]) for ln in backup.diff(self.home, "t", b["id"], self.root, "a.md")["lines"]]
+        self.assertEqual(got[1:], [("-", "---"), ("-", "typ: thema"), ("-", "---"), (" ", "Text")])
+
     def test_restore_backs_up_first(self):
         b = self.make()
         (self.root / "Projekt/b.md").write_text("geändert")

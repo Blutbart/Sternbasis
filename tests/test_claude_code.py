@@ -51,6 +51,13 @@ class FindTests(unittest.TestCase):
         self.assertEqual(calls, [["/bin/zsh", "-lc", "command -v claude"]])
         self.assertIsNone(claude_code.find_claude({}, which=lambda p: False, runner=lambda a, i=None: (1, "")))
 
+    def test_signed_in(self):
+        ask = lambda code, out: claude_code.signed_in("/x/claude", runner=lambda args, inp=None: (code, out))
+        self.assertIs(ask(0, '{"loggedIn": true, "email": "a@example.org"}'), True)
+        self.assertIs(ask(1, '{"loggedIn": false}'), False)
+        for code, out in ((1, "error: unknown command 'auth'"), (0, "[]"), (127, ""), (0, '{"loggedIn": "ja"}')):
+            self.assertIsNone(ask(code, out), out)
+
     def test_find_claude_settings_first(self):
         asked = []
 
@@ -66,24 +73,20 @@ class FindTests(unittest.TestCase):
         claude_code.find_claude({"claude_found": "/gemerkt/claude"}, which=which)
         self.assertEqual(asked, ["/gemerkt/claude"])
 
+    def test_locate_remembers_a_find(self):
+        with tempfile.TemporaryDirectory() as d:
+            home, path = Path(d) / "home", make_fake(Path(d))
+            nothing = {"which": lambda p: p == path, "runner": lambda a, i=None: (1, "")}
+            with self.assertRaisesRegex(claude_code.ClaudeCodeError, "nicht gefunden"):
+                claude_code.locate(home, **nothing)
+            self.assertEqual(claude_code.locate(home, which=lambda p: p == path, runner=lambda a, i=None: (0, path)), path)
+            self.assertEqual(settings.load(home)["claude_found"], path)
+            self.assertEqual(claude_code.locate(home, **nothing), path, "beim nächsten Mal ohne Anmelde-Shell")
+
     def test_version(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(claude_code.version(make_fake(Path(d))), "2.1.332")
+            self.assertEqual(claude_code.version(make_fake(Path(d))), "2.1.355")
         self.assertEqual(claude_code.version("/x", runner=lambda a, i=None: (1, "")), "")
-
-    def test_settings_clean_and_check(self):
-        with tempfile.TemporaryDirectory() as d:
-            s = settings.load(d)
-            self.assertEqual(s["entry_engine"], "claude_code")
-            self.assertEqual(s["handoff_level"], "bearbeiten")
-            s = settings.save(d, {"claude_path": "/opt/x/claude", "run_minutes": 10, "entry_engine": "api"})
-            self.assertEqual((s["claude_path"], s["run_minutes"], s["entry_engine"]), ("/opt/x/claude", 10, "api"))
-            for bad in ({"claude_path": "relativ/claude"}, {"run_minutes": 500}, {"handoff_level": "alles"},
-                        {"unbekannt": 1}):
-                with self.assertRaises(ValueError):
-                    settings.save(d, bad)
-            Path(d, "settings.json").write_text('{"run_minutes": "x", "handoff_mode": "irgendwas"}')
-            self.assertEqual(settings.load(d)["run_minutes"], 30)
 
 
 class RunTests(unittest.TestCase):
@@ -109,6 +112,24 @@ class RunTests(unittest.TestCase):
         self.assertEqual(e["argv"][:3], ["-p", "--output-format", "json"])
         self.assertEqual(os.path.realpath(e["cwd"]), os.path.realpath(self.dir))
         self.assertTrue(e["pgid_is_own"])  # eigene Prozessgruppe
+
+    def test_ask_json_sees_only_the_text(self):
+        FakeEnv(self, FAKE_CLAUDE_MODE="json", FAKE_CLAUDE_OUTPUT='{"a": 1}')
+        got = claude_code.ask_json(self.claude, self.dir, "Regeln", "Frage", {"type": "object"}, model="haiku")
+        self.assertEqual(got, {"a": 1})
+        e = self.entries()[0]
+        self.assertEqual(e["stdin"], "Regeln\n\nFrage")
+        self.assertEqual(e["argv"][e["argv"].index("--tools") + 1], "")  # keine Werkzeuge
+        self.assertEqual(e["argv"][-2:], ["--model", "haiku"])
+
+    def test_answer_from_the_text_when_the_field_is_missing(self):
+        F = claude_code.find_answer
+        self.assertEqual(F(None, '{"a": 1}'), {"a": 1})
+        self.assertEqual(F(None, 'Fertig:\n```json\n{"a": 2}\n```\nGruß'), {"a": 2})
+        self.assertEqual(F(None, 'Hier: {"a": {"b": 3}} fertig'), {"a": {"b": 3}})
+        for text in ("", "nichts", "[1]"):
+            with self.assertRaises(claude_code.ClaudeCodeError):
+                F(None, text)
 
     def test_env_without_token(self):
         FakeEnv(self, FAKE_CLAUDE_MODE="json")
@@ -170,12 +191,61 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(res["kind"], "result")
         self.assertEqual(res["denials"], [{"tool": "Write", "target": "/x"}])
         self.assertEqual((res["session"], res["duration_ms"], res["cost"], res["error"]), ("s", 5, 0.5, False))
+        self.assertIsNone(res["answer"])
+
+    def test_result_with_answer_or_errors(self):
+        P = claude_code.parse_event
+        res = P(json.dumps({"type": "result", "subtype": "success", "result": "{}", "structured_output": {"a": 1}}))[0]
+        self.assertEqual(res["answer"], {"a": 1})
+        res = P(json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True, "num_turns": 41,
+                            "errors": ["Reached maximum number of turns (40)"]}))[0]
+        self.assertEqual((res["error"], res["subtype"], res["text"]),
+                         (True, "error_max_turns", "Reached maximum number of turns (40)"))
+
+    def test_partial_text(self):
+        P = lambda ev: claude_code.parse_event(json.dumps({"type": "stream_event", "event": ev}))  # noqa: E731
+        self.assertEqual(P({"type": "content_block_start", "content_block": {"type": "text", "text": ""}}),
+                         [{"kind": "partial_start"}])
+        self.assertEqual(P({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hal"}}),
+                         [{"kind": "partial", "text": "Hal"}])
+        self.assertEqual(P({"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": "{"}}), [])
+        self.assertEqual(P({"type": "content_block_start", "content_block": {"type": "tool_use"}}), [])
+
+    def test_long_paths_stay_whole(self):
+        path = "/v/" + "ordner/" * 60 + "seite.md"
+        ev = claude_code.parse_event(json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {"file_path": path}}]}}))
+        self.assertEqual(ev[0]["target"], path)
 
     def test_parse_event_ignores_garbage(self):
         for line in ("", "kein json", "[]", "null", '{"type":"stream_event"}', '{"type":"user","message":{}}',
                      '{"type":"assistant","message":"x"}', '{"type":"assistant","message":{"content":[1,"a"]}}',
                      b'\xff\xfe', '{"type":"system","subtype":"status"}'):
             self.assertEqual(claude_code.parse_event(line), [], line)
+
+
+class ExplainTests(unittest.TestCase):
+    """Was Claude Code meldet, wird zu einem Satz, der sagt, was zu tun ist."""
+
+    def test_known_reasons(self):
+        for text, reason, word in (
+                ("Not logged in · Please run /login", "login", "Terminal"),
+                ("Invalid API key · Please run /login", "login", "Terminal"),
+                ("OAuth token has expired. Please obtain a new token", "login", "Terminal"),
+                ("You've hit your limit · resets 3pm (Europe/Berlin)", "limit", "resets 3pm"),
+                ("Claude AI usage limit reached|1760000000", "limit", "Kontingent"),
+                ("API Error: 529 Overloaded", "busy", "überlastet"),
+                ("API Error: Connection error.", "offline", "Verbindung"),
+                ("getaddrinfo ENOTFOUND api.anthropic.com", "offline", "Verbindung"),
+                ("Reached maximum number of turns (40)", "turns", "Obergrenze")):
+            got = claude_code.explain(text)
+            self.assertEqual(got[0], reason, text)
+            self.assertIn(word, got[1], text)
+
+    def test_unknown_text_stays(self):
+        self.assertEqual(claude_code.explain("Etwas ganz anderes"), ("", "Etwas ganz anderes"))
+        self.assertEqual(claude_code.explain("")[0], "")
+        self.assertTrue(claude_code.explain("")[1])
 
 
 if __name__ == "__main__":

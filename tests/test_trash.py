@@ -1,4 +1,4 @@
-"""Stufe 8a: Löschliste – vorgemerkte Notizen nach Bestätigung in den Papierkorb (mit Sicherung, Zurücknehmen)."""
+"""Löschliste: vorgemerkte Seiten nach Bestätigung in den Papierkorb (mit Sicherung, Zurücknehmen)."""
 import inspect
 import os
 import re
@@ -8,8 +8,9 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from thebrain import api, backup, config, state, trash, vaultwrite
 from tests.helpers import make_vault
+from thebrain import backup, comments, config, state, trash, vaultwrite
+from thebrain.indexer import run_index
 
 FAKE = str(Path(__file__).resolve().parent / "fake_trash.py")
 FIXED = lambda: datetime(2026, 1, 15, 10, 30, 0)  # feste Uhr für Sicherungen
@@ -39,7 +40,7 @@ class TrashBase(unittest.TestCase):
             "Kommentare/Weg.md": "---\ntyp: kommentare\n---\n",
         })
         self.vid = config.add_vault(self.home, self.root).id
-        api.reindex(self.home, self.vid, force=True)
+        run_index(self.home, self.vid)
         os.environ["FAKE_TRASH_DIR"] = str(self.bin)
         os.environ.pop("FAKE_TRASH_FAIL", None)
         self.runner = trash.helper_runner({"THEBRAIN_TRASH_HELPER": FAKE})
@@ -51,7 +52,7 @@ class TrashBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def mark(self, *ids):
-        state.save_state(self.home, {"trash_marks": {self.vid: list(ids)}})
+        state.save(self.home, {"trash_marks": {self.vid: list(ids)}})
 
     def preview(self, *ids):
         return trash.candidates(self.home, self.vid, list(ids))
@@ -161,7 +162,7 @@ class RemoveTests(TrashBase):
     def test_marks_cleared_after_remove(self):
         self.mark("A/Weg", "A/Zwei", "B/Ohne")
         self.remove(["A/Weg"])
-        self.assertEqual(state.load_state(self.home)["trash_marks"][self.vid], ["A/Zwei", "B/Ohne"])
+        self.assertEqual(state.load(self.home)["trash_marks"][self.vid], ["A/Zwei", "B/Ohne"])
 
     def test_comments_stay(self):
         self.mark("A/Weg")
@@ -218,8 +219,9 @@ class ReviewFixTests(TrashBase):
     def test_attachment_used_by_excluded_note_stays(self):
         # Review 1: Notiz in einem ausgeschlossenen Ordner bindet den Anhang auch ein -> nicht „nur hier“
         make_vault(self.root, {"Archiv/Alt.md": "# Alt\n\n![[nur-hier.png]]\n"})
-        config.update_vault(self.home, self.vid, exclude=list(config.get_vault(self.home, self.vid).exclude) + ["/Archiv/"])
-        api.reindex(self.home, self.vid, force=True)
+        config.update_vault(self.home, self.vid,
+                            {"exclude": list(config.get_vault(self.home, self.vid).exclude) + ["/Archiv/"]})
+        run_index(self.home, self.vid)
         self.assertEqual(self.preview("A/Weg")["attachments"], [])
 
     def test_attachment_used_by_canvas_or_html_img_stays(self):
@@ -250,14 +252,14 @@ class ReviewFixTests(TrashBase):
         self.mark("A/Weg")
         os.rename(self.root / "A/nur-hier.png", self.root / "A/Weg.png")
         (self.root / "A/Weg.md").write_text("# Weg\n\n![[Weg.png]]\n", encoding="utf-8")
-        api.reindex(self.home, self.vid, force=True)
+        run_index(self.home, self.vid)
         clock = Clock()
         r = self.remove(["A/Weg"], attachments=True, clock=clock)
         self.assertEqual(r["deleted"], 2)
         (self.root / "A/Weg.md").write_text("# Ganz neu\n", encoding="utf-8")
         trash.undo(self.home, self.vid, r["undo"], clock)
         self.assertTrue((self.root / "A/Weg.png").exists())
-        self.assertEqual(state.load_state(self.home)["trash_marks"].get(self.vid, []), [])
+        self.assertEqual(state.load(self.home)["trash_marks"].get(self.vid, []), [])
 
 
 class UndoTests(TrashBase):
@@ -271,7 +273,7 @@ class UndoTests(TrashBase):
         self.assertEqual(sorted(x["status"] for x in u["results"]), ["restored", "restored"])
         self.assertEqual((self.root / "A/Weg.md").read_text(encoding="utf-8").splitlines()[0], "# Weg")
         self.assertTrue((self.root / "A/nur-hier.png").exists())
-        self.assertEqual(state.load_state(self.home)["trash_marks"][self.vid], ["A/Weg"])  # wieder vorgemerkt
+        self.assertEqual(state.load(self.home)["trash_marks"][self.vid], ["A/Weg"])  # wieder vorgemerkt
         with self.assertRaises(trash.TrashError):  # nur einmal
             trash.undo(self.home, self.vid, r["undo"], clock)
 
@@ -300,65 +302,32 @@ class UndoTests(TrashBase):
             trash.undo(self.home, "anderer", r["undo"], Clock())
 
 
-class ApiTrashTests(TrashBase):
-    def test_api_preview_remove_undo(self):
-        self.mark("A/Weg")
-        old = api.TRASH_RUNNER
-        api.TRASH_RUNNER = self.runner
-        try:
-            prev = api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})
-            self.assertTrue(prev["available"])
-            r = api.trash_remove(self.home, self.vid, {"ids": ["A/Weg"], "with_attachments": False,
-                                                       "expected": self.expected(prev)}, clock=FIXED, now=Clock())
-            self.assertEqual(r["deleted"], 1)
-            # nach dem Löschen neu eingelesen: die Notiz ist weg
-            self.assertEqual(api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})["notes"], [])
-            u = api.trash_undo(self.home, self.vid, {"token": r["undo"]}, now=Clock())  # feste Uhr
-            self.assertEqual(u["restored"], 1)
-            with self.assertRaises(api.ApiError):
-                api.trash_remove(self.home, self.vid, {"ids": "kaputt"})
-            api.TRASH_RUNNER = None
-            self.assertFalse(api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})["available"])
-            with self.assertRaises(api.ApiError):
-                api.trash_remove(self.home, self.vid, {"ids": ["A/Weg"], "with_attachments": False, "expected": {}})
-        finally:
-            api.TRASH_RUNNER = old
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-class Stage8bTrashTests(TrashBase):
-    """Stufe 8b: Gebrauchsdateien geschützt, offene Kommentare verwerfen und beim Zurücknehmen wieder öffnen."""
-
+class ProtectedAndCommentTests(TrashBase):
     def add_comment(self, note_rel, text="Bitte prüfen"):
-        from thebrain import comments
         note = (self.root / note_rel).read_text(encoding="utf-8")
         _, fp = comments.load(self.root, "Kommentare", note_rel)
         comments.add(self.root, "Kommentare", note_rel, note, "", None, None, text, FIXED(), fp)
 
-    def test_usage_file_protected(self):
-        (self.root / "A/CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
-        api.reindex(self.home, self.vid, force=True)
-        self.mark("A/CLAUDE")
-        prev = self.preview("A/CLAUDE")
-        self.assertTrue(prev["notes"][0]["protected"])
-        r = trash.remove(self.home, self.vid, ["A/CLAUDE"], False, self.expected(prev), self.runner, FIXED, Clock())
-        self.assertEqual([x["status"] for x in r["results"]], ["protected"])
-        self.assertEqual(r["deleted"], 0)
+    def test_rules_overviews_and_core_pages_are_protected(self):
+        make_vault(self.root, {"A/CLAUDE.md": "@AGENTS.md\n", "B/wiki/Log.md": "# Log\n", "B/wiki/thema/log.md": "# Thema\n"})
+        run_index(self.home, self.vid)
+        ids = ["A/CLAUDE", "B/wiki/Log", "B/wiki/thema/log"]
+        self.mark(*ids)
+        prev = self.preview(*ids)
+        self.assertEqual([n["protected"] for n in prev["notes"]], [True, True, False])
+        r = trash.remove(self.home, self.vid, ids, False, self.expected(prev), self.runner, FIXED, Clock())
+        self.assertEqual([x["status"] for x in r["results"]], ["protected", "protected", "deleted"])
         self.assertTrue((self.root / "A/CLAUDE.md").exists())
+        self.assertTrue((self.root / "B/wiki/Log.md").exists())
 
-    def test_dismiss_and_reopen_comments(self):
-        from thebrain import comments
+    def test_open_corrections_are_dismissed_and_come_back(self):
         self.add_comment("A/Zwei.md")
         self.add_comment("A/Zwei.md", "Zweiter")
         self.mark("A/Zwei")
         prev = self.preview("A/Zwei")
         self.assertEqual((prev["notes"][0]["comments_open"], prev["comments_open"]), (2, 2))
         clock = Clock()
-        r = trash.remove(self.home, self.vid, ["A/Zwei"], False, self.expected(prev), self.runner, FIXED, clock,
-                         dismiss_comments=True)
+        r = trash.remove(self.home, self.vid, ["A/Zwei"], False, self.expected(prev), self.runner, FIXED, clock)
         self.assertEqual(r["comments_dismissed"], 2)
         f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
         self.assertEqual({c.status for c in f.comments}, {"verworfen"})
@@ -367,16 +336,6 @@ class Stage8bTrashTests(TrashBase):
         f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
         self.assertEqual({c.status for c in f.comments}, {"offen"})
 
-    def test_comments_kept_open_without_flag(self):
-        from thebrain import comments
-        self.add_comment("A/Zwei.md")
-        self.mark("A/Zwei")
-        r = self.remove(["A/Zwei"])
-        self.assertEqual(r["comments_dismissed"], 0)
-        f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
-        self.assertEqual([c.status for c in f.comments], ["offen"])
 
-    def test_api_flag_checked(self):
-        self.mark("A/Zwei")
-        with self.assertRaises(api.ApiError):
-            api.trash_remove(self.home, self.vid, {"ids": ["A/Zwei"], "dismiss_comments": "ja"})
+if __name__ == "__main__":
+    unittest.main()

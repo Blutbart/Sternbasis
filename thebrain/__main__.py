@@ -3,29 +3,31 @@ import argparse
 import sys
 from pathlib import Path
 
+from .auszug import extract, plain
 from .config import add_vault, app_home, get_vault, load_registry, remove_vault, update_vault, vault_data_dir
 from .indexer import run_index
 from .store import search
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="thebrain", description="The Brain 2.0 – Tresor-Verwaltung und Indexer")
+    p = argparse.ArgumentParser(prog="thebrain", description="The Brain – Ordner einbinden, einlesen, durchsuchen")
     sub = p.add_subparsers(dest="cmd", required=True)
-    vault = sub.add_parser("vault", help="Tresore verwalten")
+    vault = sub.add_parser("vault", help="Eingebundene Ordner verwalten")
     vsub = vault.add_subparsers(dest="vcmd", required=True)
-    add = vsub.add_parser("add", help="Ordner als Tresor einbinden")
+    add = vsub.add_parser("add", help="Ordner einbinden")
     add.add_argument("pfad")
     add.add_argument("--name")
-    vsub.add_parser("list", help="Eingebundene Tresore anzeigen")
-    rm = vsub.add_parser("remove", help="Tresor austragen (Ordner bleibt unverändert)")
+    add.add_argument("--catalog", action="store_true", help="INDEX.md im Ordner schreiben und aktuell halten")
+    vsub.add_parser("list", help="Eingebundene Ordner anzeigen")
+    rm = vsub.add_parser("remove", help="Ordner austragen (er bleibt unverändert)")
     rm.add_argument("id")
     ex = vsub.add_parser("exclude", help="Ausschlussregeln anzeigen oder ändern")
     ex.add_argument("id")
     ex.add_argument("--add", action="append", default=[], metavar="REGEL")
     ex.add_argument("--remove", action="append", default=[], metavar="REGEL")
-    idx = sub.add_parser("index", help="Tresor einlesen und Ausgaben erzeugen")
+    idx = sub.add_parser("index", help="Ordner einlesen")
     idx.add_argument("id")
-    se = sub.add_parser("search", help="Im Tresor suchen")
+    se = sub.add_parser("search", help="Im Ordner suchen")
     se.add_argument("id")
     se.add_argument("suchtext", nargs="+")
     hl = sub.add_parser("hilfe", help="Hilfe als eigenständige HTML-Seite schreiben (zum Weitergeben)")
@@ -41,32 +43,32 @@ def main(argv=None) -> int:
     home = app_home()
     try:
         if args.cmd == "vault" and args.vcmd == "add":
-            v = add_vault(home, Path(args.pfad), args.name)
-            print(f"Tresor eingebunden: {v.name} (Kennung: {v.id})")
+            v = add_vault(home, Path(args.pfad), args.name, catalog=args.catalog)
+            print(f"Ordner eingebunden: {v.name} (Kennung: {v.id})")
             print(f"Ausschlüsse ändern: python3 -m thebrain vault exclude {v.id} --add REGEL")
             return 0
         if args.cmd == "vault" and args.vcmd == "list":
             vaults = load_registry(home)
             if not vaults:
-                print("Noch kein Tresor eingebunden.")
+                print("Noch kein Ordner eingebunden.")
             for v in vaults:
                 print(f"{v.id}\t{v.name}\t{v.path}")
             return 0
         if args.cmd == "vault" and args.vcmd == "remove":
             remove_vault(home, args.id)
-            print("Tresor entfernt. Der Ordner und eine vorhandene INDEX.md bleiben unverändert.")
+            print("Ordner ausgetragen. Er selbst und eine vorhandene INDEX.md bleiben unverändert.")
             return 0
         if args.cmd == "vault" and args.vcmd == "exclude":
             v = get_vault(home, args.id)
             if args.add or args.remove:
                 rules = [r for r in v.exclude if r not in args.remove] + list(args.add)
-                v = update_vault(home, args.id, exclude=rules)
+                v = update_vault(home, args.id, {"exclude": rules})
             for r in v.exclude:
                 print(r)
             return 0
         if args.cmd == "index":
             r = run_index(home, args.id)
-            print(f"{r.notes} Notizen, {r.edges} Verweise, {r.broken} kaputte Verweise, "
+            print(f"{r.notes} Seiten, {r.edges} Verweise, {r.broken} kaputte Verweise, "
                   f"{r.ambiguous} mehrdeutige Verweise, {r.skipped} übersprungen.")
             for w in r.warnings:
                 print(f"Warnung: {w}")
@@ -88,8 +90,7 @@ def main(argv=None) -> int:
             if not hits:
                 print("Keine Treffer.")
             for h in hits:
-                snippet = h["snippet"].replace("\x02", "[").replace("\x03", "]")
-                print(f"{h['id']}\t{h['title']}\t{snippet}")
+                print(h["id"], h["title"], extract(plain(h["body"], headings=True), " ".join(args.suchtext), ("[", "]"), str), sep="\t")
             return 0
     except KeyError as e:
         print(f"Fehler: {e.args[0]}", file=sys.stderr)

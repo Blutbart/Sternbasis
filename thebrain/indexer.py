@@ -1,15 +1,17 @@
-"""Gesamtlauf: Tresor einlesen, Landkarte, Suchdatenbank und Katalog erzeugen."""
+"""Gesamtlauf: Ordner einlesen, Landkarte, Suchdatenbank, Ansicht der Brains und Katalog erzeugen."""
+import json
 import os
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import brains, growth
 from .catalog import CatalogConflict, render_catalog, write_catalog
 from .config import effective_exclude, get_vault, vault_data_dir
 from .graph import build_graph, cluster_map, dump_json, resolve_links
-from .layout import compute_layout
 from .note import parse_note
 from .scan import scan_vault
 from .store import build_store
@@ -46,12 +48,23 @@ def _write_if_changed(path: Path, content: str) -> bool:
     return True
 
 
+def _load(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _compact(data) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 PROGRESS_STEP = 50
 
 
 def run_index(home: Path, vault_id: str,
               progress: Optional[Callable[[int, int], None]] = None, today=None) -> IndexReport:
-    """Liest den Tresor ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Notizen und am Ende."""
+    """Liest den Ordner ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Seiten und am Ende."""
     start = time.perf_counter()
     vault = get_vault(home, vault_id)
     root = Path(vault.path)
@@ -63,7 +76,7 @@ def run_index(home: Path, vault_id: str,
     if progress:
         progress(0, total)
     notes, warnings, seen = [], [], set()
-    for done, rel in enumerate(scan.notes):  # done = bereits fertige Notizen
+    for done, rel in enumerate(scan.notes):  # done = bereits fertige Seiten
         if progress and done and done % PROGRESS_STEP == 0:
             progress(done, total)
         disk = root / scan.disk_paths.get(rel, rel)
@@ -73,10 +86,10 @@ def run_index(home: Path, vault_id: str,
         except OSError:
             skipped.append((rel, "unlesbar"))
             continue
-        note = parse_note(rel, raw, vault.title_keys, vault.tag_keys, review_key=vault.review_field)
+        note = parse_note(rel, raw, vault.title_keys, vault.tag_keys)
         note.mtime = mtime
         if note.id in seen:
-            warnings.append(f"{note.path}: doppelte Notiz-Kennung „{note.id}“, übersprungen")
+            warnings.append(f"{note.path}: doppelte Kennung „{note.id}“, übersprungen")
             skipped.append((rel, "doppelt"))
             continue
         seen.add(note.id)
@@ -89,15 +102,17 @@ def run_index(home: Path, vault_id: str,
     graph = build_graph(vault, notes, res)
     data_dir = vault_data_dir(home, vault.id)
     _write_if_changed(data_dir / "graph.json", dump_json(graph))
-    _write_if_changed(data_dir / "layout.json", dump_json(compute_layout(graph)))
     clusters = cluster_map(notes, vault)
     build_store(data_dir / "index.sqlite", notes, clusters, edges=res.edges, assets=scan.assets)
-    try:  # Stufe 8b: Wissenszuwachs (abgeleitet, nur App-Daten); ein Fehler darf das Einlesen nicht stören
-        from datetime import date
-        from . import growth
-        growth.update(home, vault.id, [(n.id, n.words) for n in notes], len(res.edges), today or date.today())
+    try:  # Seit wann es eine Seite gibt (für Seiten ohne Datum im Kopf); ein Fehler stört das Einlesen nicht
+        seen = growth.update(home, vault.id, [(n.id, n.words) for n in notes], len(res.edges), today or date.today())
     except (OSError, ValueError):
-        warnings.append("Wissenszuwachs konnte nicht gespeichert werden")
+        seen = {}
+        warnings.append("Der Wissenszuwachs konnte nicht gespeichert werden")
+    data, lage = brains.build(vault, notes, res.edges, scan.originals, seen.get("first_seen", {}), _load(data_dir / "lage.json"))
+    _write_if_changed(data_dir / "lage.json", _compact(lage))
+    _write_if_changed(data_dir / "brains.json", _compact(data))
+    (data_dir / "layout.json").unlink(missing_ok=True)  # gehörte zur früheren Wolke
 
     catalog = "nicht gewünscht"
     if vault.catalog_path:

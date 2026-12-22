@@ -38,7 +38,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("- [[a/n3|Drei]] – 3 Verweise", out)
         self.assertLess(out.index("a/n2"), out.index("a/n3"))
         self.assertNotIn("a/n1", out)
-        self.assertIn("`a` · 3 Notizen", out)
+        self.assertIn("`a` · 3 Seiten", out)
         self.assertTrue(out.endswith("\n"))
 
     def test_write_new_then_unchanged(self):

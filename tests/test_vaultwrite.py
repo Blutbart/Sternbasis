@@ -2,7 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests.helpers import make_vault
 from thebrain import vaultwrite as vw
 
 
@@ -23,7 +25,7 @@ class VaultWriteTests(unittest.TestCase):
         self.assertEqual(vw.check_rel("Ü̈ber.md".replace("Ü̈", "Ü")), "Über.md")
 
     def test_check_folder_strips_trailing_slash(self):
-        self.assertEqual(vw.check_folder("00 Posteingang/"), "00 Posteingang")
+        self.assertEqual(vw.check_folder("Mein Eingang/"), "Mein Eingang")
 
     def test_create_file_new_and_nested(self):
         p = vw.create_file(self.root, "A/B/neu.md", b"hallo")
@@ -99,135 +101,6 @@ class VaultWriteTests(unittest.TestCase):
         self.assertLessEqual(len(vw.safe_stem("wort " * 50)), 80)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class HeaderFieldTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-
-    def put(self, data: bytes, name="n.md"):
-        (self.root / name).write_bytes(data)
-        return vw.fingerprint(self.root / name)
-
-    def get(self, name="n.md"):
-        return (self.root / name).read_bytes()
-
-    def test_set_field_changes_one_line(self):
-        src = (b"---\n# Kommentar im Kopf\ntitel: A\nWiedervorlage: 2020-01-01\ntags:\n  - x\n---\n"
-               b"Text\n- [ ] bleibt\n\nEnde ohne Zeilenumbruch")
-        fp = self.put(src)
-        new_fp = vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        out = self.get()
-        self.assertEqual(out, src.replace(b"Wiedervorlage: 2020-01-01", b"Wiedervorlage: 2030-02-03"))
-        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
-        # fehlt das Feld, kommt es als letzte Zeile in den Kopf
-        src = b"---\ntitel: A\n---\nText\n"
-        fp = self.put(src)
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), b"---\ntitel: A\nwiedervorlage: 2030-02-03\n---\nText\n")
-
-    def test_task_done_one_char(self):
-        src = "\ufeff---\r\ntitel: A\r\n---\r\n# A\r\n- [ ] eins\r\n  * [ ]   zwei   mit  Leer\r\nEnde".encode("utf-8")
-        fp = self.put(src)
-        new_fp = vw.set_task_done(self.root, "n.md", 6, "zwei mit Leer", fp)
-        out = self.get()
-        self.assertEqual(out, src.replace(b"* [ ]   zwei", b"* [x]   zwei"))
-        self.assertEqual(sum(1 for a, b in zip(src, out) if a != b), 1)  # genau ein Zeichen anders
-        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
-        fp = vw.set_task_done(self.root, "n.md", 5, "eins", new_fp)
-        self.assertIn(b"- [x] eins\r\n", self.get())
-
-    def test_task_done_line_moved_conflict(self):
-        src = b"# A\n- [ ] eins\n- [ ] zwei\n```\n- [ ] Code\n```\n"
-        fp = self.put(src)
-        for line, text in ((2, "zwei"), (3, "eins"), (9, "eins"), (1, "A"), (5, "Code"), (2, "ein")):
-            with self.assertRaises(vw.WriteConflict, msg=(line, text)):
-                vw.set_task_done(self.root, "n.md", line, text, fp)
-        self.assertEqual(self.get(), src)
-        # Datei inzwischen geändert (eine Zeile davor eingefügt): alter Fingerabdruck passt nicht mehr
-        self.put(b"neu\n" + src)
-        with self.assertRaises(vw.WriteConflict):
-            vw.set_task_done(self.root, "n.md", 3, "zwei", fp)
-        for bad in ((0, "eins"), ("2", "eins"), (True, "eins"), (2, "")):
-            with self.assertRaises(ValueError, msg=bad):
-                vw.set_task_done(self.root, "n.md", bad[0], bad[1], vw.fingerprint(self.root / "n.md"))
-
-    def test_task_open_one_char(self):
-        src = "\ufeff# A\r\n- [x] eins\r\n  * [ ] offen\r\nEnde".encode("utf-8")
-        fp = self.put(src)
-        new_fp = vw.set_task_open(self.root, "n.md", 2, "eins", fp)
-        out = self.get()
-        self.assertEqual(out, src.replace(b"- [x] eins", b"- [ ] eins"))
-        self.assertEqual(sum(1 for a, b in zip(src, out) if a != b), 1)
-        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
-
-    def test_task_open_upper_x(self):
-        src = b"# A\n1. [X]   gro\xc3\x9f  geschrieben\n"
-        fp = self.put(src)
-        vw.set_task_open(self.root, "n.md", 2, "gro\u00df geschrieben", fp)
-        self.assertEqual(self.get(), b"# A\n1. [ ]   gro\xc3\x9f  geschrieben\n")
-
-    def test_task_open_conflict(self):
-        src = b"# A\n- [ ] offen\n- [x] fertig\n```\n- [x] Code\n```\n"
-        fp = self.put(src)
-        for line, text in ((2, "offen"), (3, "offen"), (5, "Code"), (3, "fertig!"), (9, "fertig")):
-            with self.assertRaises(vw.WriteConflict, msg=(line, text)):
-                vw.set_task_open(self.root, "n.md", line, text, fp)
-        with self.assertRaises(vw.WriteConflict):
-            vw.set_task_open(self.root, "n.md", 3, "fertig", "1-2-alt")
-        self.assertEqual(self.get(), src)
-
-    def test_set_field_adds_header(self):
-        fp = self.put(b"# Titel\nText")
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), b"---\nwiedervorlage: 2030-02-03\n---\n# Titel\nText")
-        fp = self.put(b"")
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), b"---\nwiedervorlage: 2030-02-03\n---\n")
-
-    def test_set_field_removes(self):
-        src = b"---\ntitel: A\nwiedervorlage: 2030-02-03\nb: c\n---\nText"
-        fp = self.put(src)
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp)
-        self.assertEqual(self.get(), b"---\ntitel: A\nb: c\n---\nText")
-        # nichts zu entfernen: Datei bleibt unberührt (auch die Änderungszeit)
-        fp = vw.fingerprint(self.root / "n.md")
-        self.assertEqual(vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp), fp)
-        fp = self.put(b"ohne Kopf")
-        self.assertEqual(vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp), fp)
-        self.assertEqual(self.get(), b"ohne Kopf")
-
-    def test_set_field_keeps_crlf_bom(self):
-        src = b"\xef\xbb\xbf---\r\ntitel: A\r\nwiedervorlage: 2020-01-01\r\n---\r\nText\r\nmehr\r\n"
-        fp = self.put(src)
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), src.replace(b"2020-01-01", b"2030-02-03"))
-        src = b"\xef\xbb\xbfText\r\nmehr\r\n"
-        fp = self.put(src)
-        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), b"\xef\xbb\xbf---\r\nwiedervorlage: 2030-02-03\r\n---\r\nText\r\nmehr\r\n")
-
-    def test_set_field_conflict(self):
-        fp = self.put(b"---\na: b\n---\n")
-        (self.root / "n.md").write_bytes(b"---\na: anders\n---\n")
-        with self.assertRaises(vw.WriteConflict):
-            vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        self.assertEqual(self.get(), b"---\na: anders\n---\n")
-        fp = self.put(b"---\na: b\nkein Ende")
-        with self.assertRaises(ValueError):
-            vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
-        for bad in ("2030-02-03\nx: y", "a: b"):
-            fp = self.put(b"x")
-            with self.assertRaises(ValueError):
-                vw.set_header_field(self.root, "n.md", "wiedervorlage", bad, fp)
-        with self.assertRaises(ValueError):
-            vw.set_header_field(self.root, "n.md", "a b", "x", vw.fingerprint(self.root / "n.md"))
-
-
 class CommentFileTests(unittest.TestCase):
     DATA = b"---\ntyp: kommentare\nnotiz: a.md\n---\n\n## x\n"
 
@@ -289,3 +162,51 @@ class MoveToTrashBasics(unittest.TestCase):
             self.assertEqual(seen, [str(root / "a.md")])
             self.assertFalse((root / "a.md").exists())
             (root.parent / (Path(t).name + "-weg.md")).rename(root / "b.md")
+
+
+class MoveFileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "T"
+        make_vault(self.root, {"B/wiki/haus/alt.md": "# Alt\n", "B/wiki/haus/neu.md": "# Neu\n", "B/raw/a.md": "x"})
+
+    def fp(self, rel):
+        return vw.fingerprint(self.root / rel)
+
+    def move(self, a, b, fp=None):
+        return vw.move_file(self.root, a, b, fp or self.fp(a), "B/wiki")
+
+    def test_moves_into_a_new_folder_and_keeps_the_time(self):
+        os.utime(self.root / "B/wiki/haus/alt.md", ns=(5_000_000_000, 5_000_000_000))
+        p = self.move("B/wiki/haus/alt.md", "B/wiki/archiv/alt.md")
+        self.assertEqual((p.read_text(encoding="utf-8"), p.stat().st_mtime_ns), ("# Alt\n", 5_000_000_000))
+        self.assertFalse((self.root / "B/wiki/haus/alt.md").exists())
+
+    def test_never_overwrites(self):
+        with self.assertRaises(FileExistsError):
+            self.move("B/wiki/haus/alt.md", "B/wiki/haus/neu.md")
+        self.assertEqual((self.root / "B/wiki/haus/neu.md").read_text(encoding="utf-8"), "# Neu\n")
+        self.assertTrue((self.root / "B/wiki/haus/alt.md").exists())
+
+    def test_only_pages_inside_the_given_folder(self):
+        for a, b in (("B/raw/a.md", "B/wiki/a.md"), ("B/wiki/haus/alt.md", "B/raw/alt.md"),
+                     ("B/wiki/haus/alt.md", "B/wiki/alt.txt"), ("B/wiki/haus/alt.md", "B/wiki/../alt.md")):
+            with self.assertRaises(ValueError, msg=(a, b)):
+                self.move(a, b)
+
+    def test_changed_or_missing_page(self):
+        with self.assertRaises(vw.WriteConflict):
+            self.move("B/wiki/haus/alt.md", "B/wiki/x.md", "falsch")
+        with self.assertRaises(vw.WriteConflict):
+            self.move("B/wiki/fehlt.md", "B/wiki/x.md", "falsch")
+
+    def test_works_without_hard_links(self):
+        with mock.patch.object(os, "link", side_effect=OSError("geht hier nicht")):
+            self.move("B/wiki/haus/alt.md", "B/wiki/x.md")
+        self.assertTrue((self.root / "B/wiki/x.md").exists())
+        self.assertFalse((self.root / "B/wiki/haus/alt.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

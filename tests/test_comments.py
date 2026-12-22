@@ -174,36 +174,26 @@ class CommentTests(unittest.TestCase):
         self.assertEqual([(g["note"], g["missing"]) for g in res["groups"]], [("Weg.md", True), ("wiki/Haus.md", False)])
         self.assertEqual(comments.list_all(self.root, "Fehlt", "alle", texts.get)["groups"], [])
 
+    def test_reopen_both_kinds_of_closed(self):
+        a = self.add("", None, "a")["comment"]["id"]
+        b = self.add("", None, "b")["comment"]["id"]
+        self.assertEqual(comments.dismiss_open(self.root, self.cdir, "wiki/Haus.md", NOW), [a, b])
+        self.assertEqual(comments.reopen(self.root, self.cdir, "wiki/Haus.md", [a]), [a])
+        self.assertEqual(comments.mark_done(self.root, self.cdir, "wiki/Haus.md", [a], NOW), [a])
+        self.assertEqual(comments.reopen(self.root, self.cdir, "wiki/Haus.md", [a, "k-0000"]), [a])
+        got = comments.list_for(self.root, self.cdir, "wiki/Haus.md", NOTE)["comments"]
+        self.assertEqual([(c["id"], c["status"]) for c in got], [(a, "offen"), (b, "verworfen")])
+
+    def test_move_with_a_renamed_page(self):
+        kid = self.add("drei Zimmer", 6, "a")["comment"]["id"]
+        self.assertTrue(comments.move(self.root, self.cdir, "wiki/Haus.md", "wiki/archiv/Haus.md"))
+        self.assertFalse((self.root / "Kommentare/wiki/Haus.md").exists())
+        text = (self.root / "Kommentare/wiki/archiv/Haus.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\ntyp: kommentare\nnotiz: wiki/archiv/Haus.md\n---\n"))
+        got = comments.list_for(self.root, self.cdir, "wiki/archiv/Haus.md", NOTE)["comments"]
+        self.assertEqual([(c["id"], c["line_from"]) for c in got], [(kid, 6)])
+        self.assertFalse(comments.move(self.root, self.cdir, "Andere.md", "Neu.md"), "ohne Korrekturen passiert nichts")
+
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class OrphanDismissTests(unittest.TestCase):
-    """Stufe 8b (7): Kommentare zu fehlenden Notizen verwerfen."""
-
-    def test_only_for_missing_notes(self):
-        import tempfile
-        from datetime import datetime
-        from pathlib import Path
-        from tests.helpers import make_vault
-        from thebrain import api, comments, config
-        with tempfile.TemporaryDirectory() as t:
-            home = Path(t) / "home"
-            root = make_vault(Path(t) / "v", {"A.md": "# A\nText\n", "B.md": "# B\nText\n"})
-            vid = config.add_vault(home, root).id
-            api.reindex(home, vid, force=True)
-            now = lambda: datetime(2026, 3, 1, 9, 0)  # noqa: E731
-            for rel in ("A.md", "B.md"):
-                comments.add(root, "Kommentare", rel, (root / rel).read_text(), "", None, None, "Bitte", now(), "")
-            with self.assertRaises(api.ApiError) as cm:
-                api.comments_orphan_dismiss(home, vid, {"note": "A.md"}, clock=now)
-            self.assertEqual(cm.exception.status, 409)
-            (root / "B.md").unlink()
-            res = api.comments_orphan_dismiss(home, vid, {"note": "B.md"}, clock=now)
-            self.assertEqual(res["dismissed"], 1)
-            all_open = api.comments_all(home, vid, "offen")
-            self.assertEqual([g["note"] for g in all_open["groups"]], ["A.md"])
-            self.assertEqual(api.comments_orphan_dismiss(home, vid, {"note": "B.md"}, clock=now)["dismissed"], 0)
-            with self.assertRaises(api.ApiError):
-                api.comments_orphan_dismiss(home, vid, {"note": ""})

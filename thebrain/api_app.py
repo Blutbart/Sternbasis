@@ -1,0 +1,201 @@
+"""Schnittstelle, dritter Teil: Einstellungen, Ordner, Sicherungen, Löschliste, Skills, Updates, iPhone und iPad.
+
+Diese Wege gibt es nur am Mac, nie auf einem gekoppelten Gerät.
+"""
+import os
+import time
+from pathlib import Path
+
+from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, pflege, runs, settings, skills, trash,
+               update)
+from .api import NO_DRIVE, ApiError, Call, route, vault_info
+
+NO_LIMIT = (float("inf"), float("inf"))
+
+
+# --- Einstellungen der App ------------------------------------------------------------------------------------------
+@route("PUT", "/api/settings")
+def settings_save(c: Call) -> dict:
+    return settings.save(c.home, c.body)
+
+
+@route("POST", "/api/claude/check")
+def claude_check(c: Call) -> dict:
+    """Wo liegt Claude Code, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?"""
+    try:
+        path = claude_code.locate(c.home)
+    except claude_code.ClaudeCodeError as e:
+        return {"path": "", "version": "", "angemeldet": None, "error": str(e)}
+    return {"path": path, "version": claude_code.version(path), "angemeldet": claude_code.signed_in(path), "error": ""}
+
+
+@route("GET", "/api/skills")
+def skills_view(c: Call) -> list:
+    """Skills und MCP-Server, nur Namen und Beschreibungen."""
+    v = config.get_vault(c.home, c.q("v"))
+    if not einlesen.reachable(v.path):
+        raise ApiError(503, NO_DRIVE)
+    return skills.discover(v.path, exclude=v.exclude)
+
+
+def _fetch(c: Call):
+    return c.services.update_fetch or update.default_fetch(__version__)
+
+
+@route("GET", "/api/update")
+def update_view(c: Call) -> dict:
+    return update.check(c.home, __version__, _fetch(c), time.time)
+
+
+@route("PUT", "/api/update")
+def update_save(c: Call) -> dict:
+    update.settings(c.home, c.body)
+    return update_view(c)
+
+
+# --- Ordner -----------------------------------------------------------------------------------------------------------
+@route("POST", "/api/vaults")
+def folder_add(c: Call) -> dict:
+    """Bindet einen Ordner ein. Es wird nichts hineingeschrieben. Body: {"path", "name"?}."""
+    if not c.text("path").strip():
+        raise ApiError(400, "Bitte einen Ordner wählen.")
+    v = config.add_vault(c.home, Path(c.body["path"].strip()), c.text("name", True).strip() or None)   # so, wie er auf der Platte heißt
+    c.services.read_again(c.home, v.id)
+    return {"id": v.id}
+
+
+@route("PATCH", "/api/v/{vid}")
+def folder_change(c: Call) -> dict:
+    v = config.update_vault(c.home, c.args["vid"], c.body)
+    if einlesen.reachable(v.path):
+        c.services.read_again(c.home, v.id)
+    return vault_info(c, v)
+
+
+@route("DELETE", "/api/v/{vid}")
+def folder_remove(c: Call) -> dict:
+    """Trägt den Ordner aus. In ihm ändert sich nichts, nur die App vergisst, was sie sich dazu gemerkt hat."""
+    vid = c.vault().id
+    if any(r.spec["vault"] == vid for r in runs.active()):
+        raise runs.RunBusy("Claude arbeitet gerade in diesem Ordner. Bitte warten oder den Lauf abbrechen.")
+    config.remove_vault(c.home, vid)
+    for part in (pflege, frage, einarbeiten, einlesen):
+        part.forget(c.home, vid)
+    return {"ok": True}
+
+
+@route("POST", "/api/v/{vid}/index")
+def folder_read(c: Call) -> dict:
+    v = c.vault()
+    c.root(v)
+    c.services.read_again(c.home, v.id)
+    return {"ok": True}
+
+
+# --- Sicherungen ---------------------------------------------------------------------------------------------------------
+def _scope(v: config.VaultConfig) -> dict:
+    """Was nie gesichert oder verglichen wird."""
+    return {"exclude": config.effective_exclude(v), "skip_files": [v.catalog_path or ""]}
+
+
+@route("GET", "/api/v/{vid}/backups")
+def backups_view(c: Call) -> dict:
+    v = c.vault()
+    return {"keep": v.backup_keep, "backups": backup.list_backups(c.home, v.id)}
+
+
+@route("POST", "/api/v/{vid}/backups")
+def backup_create(c: Call) -> dict:
+    """Body: {"force"?}. Ein sehr großer Ordner wird erst nach Rückfrage gesichert."""
+    v = c.vault()
+    limits = NO_LIMIT if c.body.get("force") is True else backup.LIMITS
+    try:
+        made = backup.create(c.home, v.id, c.root(v), "", "von Hand", c.clock, limits=limits, keep=v.backup_keep, **_scope(v))
+    except backup.BackupTooLarge as e:
+        return {"ask": "too_large", "size": e.size, "count": e.count}
+    return {"id": made["id"], "count": len(made["files"]), "size": sum(f["size"] for f in made["files"])}
+
+
+@route("GET", "/api/v/{vid}/backups/{id}")
+def backup_compare(c: Call) -> dict:
+    v = c.vault()
+    return backup.compare(c.home, v.id, c.args["id"], c.root(v), **_scope(v))
+
+
+@route("GET", "/api/v/{vid}/backups/{id}/diff")
+def backup_diff(c: Call) -> dict:
+    v = c.vault()
+    return backup.diff(c.home, v.id, c.args["id"], c.root(v), c.q("path"))
+
+
+@route("POST", "/api/v/{vid}/backups/{id}/restore")
+def backup_restore(c: Call) -> dict:
+    """Body: {"files": {Pfad: Fingerabdruck beim Vergleichen, None = fehlte}}."""
+    v = c.vault()
+    res = backup.restore(c.home, v.id, c.args["id"], c.root(v), c.body.get("files"), c.clock)
+    c.services.read_again(c.home, v.id)
+    return res
+
+
+@route("POST", "/api/v/{vid}/backups/folder")
+def backup_folder(c: Call) -> dict:
+    d = backup.base_dir(c.home, c.vault().id)
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    c.services.revealer(str(d))
+    return {"ok": True}
+
+
+# --- Löschliste ------------------------------------------------------------------------------------------------------------
+@route("POST", "/api/v/{vid}/trash/preview")
+def trash_preview(c: Call) -> dict:
+    v = c.vault()
+    c.root(v)
+    return {**trash.candidates(c.home, v.id, c.texts("ids")), "available": c.services.trash is not None}
+
+
+@route("POST", "/api/v/{vid}/trash/remove")
+def trash_remove(c: Call) -> dict:
+    """Body: {"ids", "attachments"?, "expected": {Pfad: Fingerabdruck}} aus der bestätigten Vorschau."""
+    v = c.vault()
+    c.root(v)
+    res = trash.remove(c.home, v.id, c.texts("ids"), c.body.get("attachments") is True, c.body.get("expected"), c.services.trash,
+                       c.clock, time.monotonic)
+    if res["deleted"]:
+        c.services.read_again(c.home, v.id)
+    return res
+
+
+@route("POST", "/api/v/{vid}/trash/undo")
+def trash_undo(c: Call) -> dict:
+    v = c.vault()
+    c.root(v)
+    res = trash.undo(c.home, v.id, c.text("token"), time.monotonic)
+    if res["restored"]:
+        c.services.read_again(c.home, v.id)
+    return res
+
+
+# --- iPhone und iPad --------------------------------------------------------------------------------------------------------
+@route("GET", "/api/devices")
+def devices_view(c: Call) -> dict:
+    return c.services.devices.status()
+
+
+@route("PUT", "/api/devices")
+def devices_switch(c: Call) -> dict:
+    """Body: {"an": bool, "port"?}."""
+    if not isinstance(c.body.get("an"), bool):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return c.services.devices.switch(c.body["an"], c.body.get("port"))
+
+
+@route("POST", "/api/devices/code")
+def devices_code(c: Call) -> dict:
+    return c.services.devices.new_code()
+
+
+@route("DELETE", "/api/devices/{id}")
+def devices_remove(c: Call) -> dict:
+    c.services.devices.remove(c.args["id"])
+    return c.services.devices.status()

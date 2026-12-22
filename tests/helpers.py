@@ -1,4 +1,5 @@
 """Hilfsfunktionen für Tests."""
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -14,3 +15,17 @@ def make_vault(root: Path, files: dict) -> Path:
         else:
             p.write_text(content, encoding="utf-8")
     return root
+
+
+class Clock:
+    """Feste Uhr: steht, bis der Test sie weiterstellt."""
+
+    def __init__(self, t=datetime(2030, 1, 6, 9, 0, 0)):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+    def forward(self, **kw):
+        self.t += timedelta(**kw)
+        return self.t

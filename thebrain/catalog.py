@@ -1,4 +1,4 @@
-"""Katalog INDEX.md: einzige Datei, die der Indexer im Tresor schreibt."""
+"""Katalog INDEX.md: einzige Datei, die das Einlesen im Ordner schreibt."""
 import os
 import tempfile
 from pathlib import Path
@@ -17,14 +17,14 @@ def render_catalog(graph: dict, top_n: int) -> str:
         "",
         f"# Katalog: {graph['vault']['name']}",
         "",
-        f"{st['notes']} Notizen · {st['edges']} Verweise · {st['broken']} kaputte Verweise · {st['clusters']} Cluster",
+        f"{st['notes']} Seiten · {st['edges']} Verweise · {st['broken']} kaputte Verweise · {st['clusters']} Cluster",
     ]
     by_cluster: dict = {}
     for n in graph["nodes"]:
         by_cluster.setdefault(n["cluster"], []).append(n)
     for c in sorted(graph["clusters"], key=lambda c: c["id"]):
         top = sorted(by_cluster.get(c["id"], []), key=lambda n: (-n["in"], n["id"]))[:max(top_n, 0)]
-        lines += ["", f"## {c['label']}", "", f"`{c['id']}` · {c['count']} Notizen", ""]
+        lines += ["", f"## {c['label']}", "", f"`{c['id']}` · {c['count']} Seiten", ""]
         lines += [f"- [[{n['id']}|{n['title']}]] – {n['in']} Verweise" for n in top]
     return "\n".join(lines) + "\n"
 
@@ -33,7 +33,7 @@ def write_catalog(root: Path, rel_path: str, content: str) -> str:
     rel = Path(rel_path)
     if rel.is_absolute() or ".." in rel.parts:
         raise CatalogConflict(
-            f"Der Katalogpfad {rel_path} liegt nicht im Tresor. Erlaubt sind nur relative Pfade ohne „..“."
+            f"Der Katalogpfad {rel_path} liegt nicht im eingebundenen Ordner. Erlaubt sind nur relative Pfade ohne „..“."
         )
     target = Path(root) / rel
     if target.is_symlink():

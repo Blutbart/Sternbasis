@@ -41,35 +41,43 @@ class InlineTests(unittest.TestCase):
 
     def test_wikilink_resolved_alias_anchor(self):
         h = R("[[Haus#Über Größe|hier]]")
-        self.assertIn('<a class="wl" href="#/n/Haus?a=über-größe" data-note="Haus">hier</a>', h)
+        self.assertIn('<a class="wl" href="#/seite/Haus?a=über-größe" data-note="Haus">hier</a>', h)
         h = R("[[Ziel]] [[#Abschnitt Eins]]", source="ordner/x")
-        self.assertIn('href="#/n/ordner/sub/Ziel" data-note="ordner/sub/Ziel">Ziel</a>', h)
-        self.assertIn('href="#/n/ordner/x?a=abschnitt-eins"', h)
+        self.assertIn('href="#/seite/ordner/sub/Ziel" data-note="ordner/sub/Ziel">Ziel</a>', h)
+        self.assertIn('href="#/seite/ordner/x?a=abschnitt-eins"', h)
         self.assertIn(">Abschnitt Eins</a>", h)
 
     def test_wikilink_broken(self):
-        self.assertIn('<span class="wl broken" title="Notiz nicht gefunden">Fehlt</span>', R("[[Fehlt]]"))
+        self.assertIn('<span class="wl broken" title="Seite nicht gefunden">Fehlt</span>', R("[[Fehlt]]"))
 
     def test_wikilink_umlaut_nfd(self):
         nfd = unicodedata.normalize("NFD", "Über Größe")
         h = R(f"[[{nfd}]]")
         self.assertIn('data-note="ordner/Über Größe"', h)
-        self.assertIn('href="#/n/ordner/%C3%9Cber%20Gr%C3%B6%C3%9Fe"', h)
+        self.assertIn('href="#/seite/ordner/%C3%9Cber%20Gr%C3%B6%C3%9Fe"', h)
 
     def test_wikilink_special_chars_id_encoded(self):
         h = R("[[Ä b#c?]]")
         # „#“ trennt den Abschnitt ab: Ziel „Ä b“ fehlt → kaputt, aber kein Absturz
         self.assertIn("wl", h)
         h = R("[Text](%C3%84%20b%23c%3F.md)")
-        self.assertIn('href="#/n/%C3%84%20b%23c%3F"', h)
+        self.assertIn('href="#/seite/%C3%84%20b%23c%3F"', h)
 
     def test_table_wikilink_alias(self):
         h = R("| A | B |\n|---|---|\n| [[Haus\\|b]] | x |")
         self.assertIn('data-note="Haus">b</a></td>', h)
 
+    def test_links_without_text_can_show_the_title(self):
+        ctx = RenderContext("x", LinkIndex(NOTES, ASSETS), "/f/", title_of=lambda note_id: f"Titel von {note_id}")
+        html = render_markdown("[[Haus]], [[Haus#Teil]], [[Haus|Hütte]], [[fehlt]]", ctx).html
+        self.assertIn('data-note="Haus">Titel von Haus</a>', html)
+        self.assertIn(">Titel von Haus &gt; Teil</a>", html)
+        self.assertIn(">Hütte</a>", html)
+        self.assertIn(">fehlt</span>", html)
+
     def test_relative_md_link_is_internal(self):
         h = R("[Ziel](sub/Ziel.md#Teil) [weg](../nix.md)", source="ordner/x")
-        self.assertIn('<a class="wl" href="#/n/ordner/sub/Ziel?a=teil" data-note="ordner/sub/Ziel">Ziel</a>', h)
+        self.assertIn('<a class="wl" href="#/seite/ordner/sub/Ziel?a=teil" data-note="ordner/sub/Ziel">Ziel</a>', h)
         self.assertIn('class="wl broken"', h)
 
     def test_external_links(self):
@@ -92,7 +100,7 @@ class InlineTests(unittest.TestCase):
 
     def test_note_embed_is_link(self):
         h = R("![[Haus]]")
-        self.assertIn('<a class="embed-note wl" href="#/n/Haus" data-note="Haus">↪ Haus</a>', h)
+        self.assertIn('<a class="embed-note wl" href="#/seite/Haus" data-note="Haus">↪ Haus</a>', h)
 
     def test_remote_image_blocked(self):
         h = R("![Logo](https://x.org/l.png)")
@@ -177,30 +185,6 @@ class InlineTests(unittest.TestCase):
             self.assertLess(time.perf_counter() - t0, 10, text[:10])
 
 
-class PaperlessLinkTests(unittest.TestCase):
-    def test_render_marks_paperless_link(self):
-        ctx = RenderContext(source_id="n", links=LinkIndex(NOTES, ASSETS), file_base="/api/v/t/file/",
-                            paperless_url="http://nas.local:8000")
-        h = render_markdown("[Rechnung](http://nas.local:8000/documents/42/details) und "
-                            "http://nas.local:8000/documents/7/ und <http://nas.local:8000/documents/9>"
-                            " und http://nas.local:8000/dashboard und http://andere.local/documents/5/", ctx).html
-        self.assertIn('class="ext paperless" href="http://nas.local:8000/documents/42/details" data-paperless="42"', h)
-        self.assertIn('data-paperless="7"', h)
-        self.assertIn('data-paperless="9"', h)
-        self.assertEqual(h.count("data-paperless"), 3)
-        self.assertIn('<a class="ext" href="http://nas.local:8000/dashboard"', h)
-        self.assertIn('<a class="ext" href="http://andere.local/documents/5/"', h)
-        # ohne eingestellte Adresse bleibt alles ein normaler Verweis
-        self.assertNotIn("data-paperless", R("[R](http://nas.local:8000/documents/42/details)"))
-        # nicht über ein Präfix täuschbar
-        h = render_markdown("http://nas.local:8000/documents/12abc http://nas.local:80001/documents/3/", ctx).html
-        self.assertNotIn("data-paperless", h)
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LinearTimeTests(unittest.TestCase):
     def test_many_unclosed_openers_one_far_closer(self):
         for text in ["[[a " * 200000 + "]]", "![[a " * 200000 + "]]", "[a](x " * 200000 + ")",
@@ -242,3 +226,7 @@ class BlockLineTests(unittest.TestCase):
         self.assertIn('<tr data-l="11"><td>1</td>', h)
         self.assertIn('<tr data-l="12"><td>3</td>', h)
         self.assertIn('class="callout callout-note" data-l="14"', h)
+
+
+if __name__ == "__main__":
+    unittest.main()

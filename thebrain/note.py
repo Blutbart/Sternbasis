@@ -1,9 +1,8 @@
-"""Notiz-Parser: liest Kopfbereich, Titel, Tags und Verweise aus Markdown-Bytes."""
+"""Liest Kopfbereich, Titel, Tags und Verweise aus Markdown-Bytes."""
 import html
 import posixpath
 import re
 import unicodedata
-from datetime import date
 from dataclasses import dataclass, field
 from typing import Sequence
 from urllib.parse import unquote
@@ -29,13 +28,10 @@ class Note:
     body: str = ""
     warnings: list = field(default_factory=list)
     mtime: float = 0.0  # Änderungszeit der Datei (setzt der Indexer)
-    review: str = ""    # Wiedervorlage als JJJJ-MM-TT, sonst leer
-    tasks: list = field(default_factory=list)  # offene Aufgaben: (Zeile in der Datei ab 1, Text)
-    done_tasks: list = field(default_factory=list)  # Stufe 7 (K1): erledigte Aufgaben „[x]“: (Zeile, Text)
-    props: dict = field(default_factory=dict)       # Stufe 7: Kopf-Felder, Name → kurzer Text (höchstens 200 Zeichen)
-    sections: list = field(default_factory=list)    # Stufe 7: (Ebene, Überschrift, Zeile, letzte Zeile, Text bis 4 KB)
-    chars: int = 0                                   # Stufe 7: Zeichen Text ohne Kopf (ohne Leerraum am Rand)
-    body_line: int = 1                               # Stufe 7: Zeile der Datei, in der der Text nach dem Kopf beginnt
+    props: dict = field(default_factory=dict)     # Kopf-Felder, Name → kurzer Text (höchstens 200 Zeichen)
+    sections: list = field(default_factory=list)  # (Ebene, Überschrift, Zeile, letzte Zeile, Text bis 4 KB)
+    chars: int = 0        # Zeichen Text ohne Kopf (ohne Leerraum am Rand)
+    body_line: int = 1    # Zeile der Datei, in der der Text nach dem Kopf beginnt
 
 
 def _nfc(s: str) -> str:
@@ -49,15 +45,17 @@ def _unquote_value(v: str) -> str:
     return v
 
 
-def _parse_inline_list(v: str) -> list:
-    """Einträge einer Liste in eckigen Klammern. Kommas in Anführungszeichen trennen nicht."""
-    parts, cur, quote = [], "", ""
-    for ch in v.strip()[1:-1]:
+def split_list(text: str) -> list:
+    """Einträge zwischen Kommas. Kommas in Anführungszeichen und in [[Verweisen]] trennen nicht."""
+    parts, cur, quote, depth = [], "", "", 0
+    for ch in text:
         if quote:
             quote = "" if ch == quote else quote
         elif ch in "\"'" and not cur.strip():
             quote = ch  # nur am Anfang eines Eintrags, damit ein Apostroph im Wort nichts verschluckt
-        elif ch == ",":
+        elif ch in "[]":
+            depth = max(0, depth + (1 if ch == "[" else -1))
+        elif ch == "," and not depth:
             parts.append(cur)
             cur = ""
             continue
@@ -97,8 +95,12 @@ def parse_frontmatter(text: str):
         if val == "":
             data[key] = []
             current_list = key
+        elif val.startswith("[[") and not val.startswith("[[[") and val.endswith("]]"):  # Verweise ohne Anführungszeichen
+            links = split_list(val)
+            data[key] = links[0] if len(links) == 1 else links
+            current_list = None
         elif val.startswith("[") and val.endswith("]"):
-            data[key] = _parse_inline_list(val)
+            data[key] = split_list(val[1:-1])
             current_list = None
         else:
             data[key] = _unquote_value(val)
@@ -164,55 +166,9 @@ def _tag_values(value) -> list:
     return result
 
 
-_TASK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(\S.*?)\s*$")
-_TASK_DONE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s+(\S.*?)\s*$")
 _ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 PROP_MAX = 200
 SECTION_MAX = 4096
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def parse_review(value) -> "str | None":
-    """Datum JJJJ-MM-TT als Text; '' bei leerem Feld; None, wenn der Wert kein gültiges Datum ist."""
-    if isinstance(value, list):
-        value = value[0] if len(value) == 1 else ("" if not value else None)
-        if value is None:
-            return None
-    v = str(value or "").strip()
-    if not v:
-        return ""
-    if not _ISO_DATE.match(v):
-        return None
-    try:
-        date.fromisoformat(v)
-    except ValueError:
-        return None
-    return v
-
-
-def open_tasks(text: str, first_line: int = 1, pattern=None) -> list:
-    """Offene Aufgaben „- [ ] …“ außerhalb von Code-Blöcken: [(Zeilennummer, Text)]."""
-    pattern = pattern or _TASK
-    out, in_fence, marker = [], False, ""
-    for k, line in enumerate(text.splitlines()):
-        m = _FENCE.match(line)
-        if m:
-            if not in_fence:
-                in_fence, marker = True, m.group(1)
-            elif m.group(1) == marker:
-                in_fence = False
-            continue
-        if in_fence:
-            continue
-        t = pattern.match(line)
-        if t:
-            out.append((first_line + k, " ".join(t.group(1).split())))
-    return out
-
-
-def done_tasks(text: str, first_line: int = 1) -> list:
-    """Erledigte Aufgaben „- [x] …“ (auch „[X]“) außerhalb von Code-Blöcken: [(Zeilennummer, Text)]."""
-    return open_tasks(text, first_line, _TASK_DONE)
 
 
 def prop_text(v) -> str:
@@ -255,8 +211,7 @@ def parse_sections(body: str, first_line: int = 1) -> list:
     return out
 
 
-def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Sequence[str],
-               review_key: str = "wiedervorlage") -> Note:
+def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Sequence[str]) -> Note:
     path = _nfc(path)
     warnings = []
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -272,14 +227,6 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
     fm, body, fm_warn = parse_frontmatter(text)
     warnings.extend(fm_warn)
     head_lines = len(text.splitlines()) - len(body.splitlines()) if body != text else 0
-
-    review = ""
-    if review_key and review_key.casefold() in fm:
-        r = parse_review(fm[review_key.casefold()])
-        if r is None:
-            warnings.append(f"Wiedervorlage „{_prop_short(fm[review_key.casefold()])}“ ist kein Datum (JJJJ-MM-TT)")
-        else:
-            review = r
 
     clean = _strip_code(body)
     note_id = re.sub(r"\.md$", "", path, flags=re.IGNORECASE)
@@ -350,13 +297,7 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
     return Note(
         id=note_id, path=path, title=title, tags=tags, links=links, embeds=embeds,
         size=len(raw) + size_extra, words=len(body.split()), frontmatter=fm,
-        body=body, warnings=warnings, review=review, tasks=open_tasks(body, head_lines + 1),
-        done_tasks=done_tasks(body, head_lines + 1),
+        body=body, warnings=warnings,
         props={unicodedata.normalize("NFC", str(k)).casefold(): prop_text(v) for k, v in fm.items()},
         sections=parse_sections(body, head_lines + 1), chars=len(body.strip()), body_line=head_lines + 1,
     )
-
-
-def _prop_short(v) -> str:
-    s = ", ".join(map(str, v)) if isinstance(v, list) else str(v)
-    return s[:40]

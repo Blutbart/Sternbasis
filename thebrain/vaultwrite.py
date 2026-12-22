@@ -1,11 +1,11 @@
-"""Sichere Schreibschicht: die einzige Stelle, die Dateien in einen Tresor schreibt.
+"""Sichere Schreibschicht: die einzige Stelle, die Dateien in einen eingebundenen Ordner schreibt.
 
 Regeln:
-- nur Pfade innerhalb des Tresors, ohne „..“, ohne Symlinks auf dem Weg
+- nur Pfade innerhalb des Ordners, ohne „..“, ohne Symlinks auf dem Weg
 - neue Dateien werden exklusiv angelegt (eine vorhandene Datei wird nie überschrieben)
 - Ersetzen nur mit Fingerabdruck: die Datei muss seit dem Lesen unverändert sein
 - gelöscht wird nur, was in der Löschliste bestätigt ist, und nur in den Papierkorb von macOS (über die Hülle),
-  vorher legt die App eine Sicherung an (Stufe 8a). Endgültig gelöscht wird nie etwas.
+  vorher legt die App eine Sicherung an. Endgültig gelöscht wird nie etwas.
 """
 import hashlib
 import os
@@ -25,7 +25,7 @@ class WriteConflict(Exception):
 
 
 def check_rel(rel: str) -> str:
-    """Prüft einen Pfad relativ zum Tresor und liefert ihn in NFC. Wirft ValueError."""
+    """Prüft einen Pfad relativ zum eingebundenen Ordner und liefert ihn in NFC. Wirft ValueError."""
     if not isinstance(rel, str):
         raise ValueError("Ungültiger Pfad.")
     rel = unicodedata.normalize("NFC", rel.strip())
@@ -42,7 +42,7 @@ def check_rel(rel: str) -> str:
 
 
 def check_folder(rel: str) -> str:
-    """Wie check_rel, für Ordner-Einstellungen (Posteingang usw.); Schrägstriche am Ende sind erlaubt."""
+    """Wie check_rel, für Ordner; Schrägstriche am Ende sind erlaubt."""
     if not isinstance(rel, str):
         raise ValueError("Ungültiger Ordner.")
     return check_rel(rel.strip().rstrip("/"))
@@ -62,10 +62,10 @@ def safe_stem(text: str, limit: int = 80, fallback: str = "Ohne Titel") -> str:
 
 
 def _walk(root: Path, rel: str, create: bool) -> Path:
-    """Geht Teil für Teil vom Tresor zum Ziel. Kein Teil darf ein Symlink sein. Legt Ordner an, wenn create."""
+    """Geht Teil für Teil vom eingebundenen Ordner zum Ziel. Kein Teil darf ein Symlink sein. Legt Ordner an, wenn create."""
     root = Path(root)
     if not root.is_dir():
-        raise FileNotFoundError(f"Tresor-Ordner nicht gefunden: {root}")
+        raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
     parts = rel.split("/")
     cur = root
     for k, part in enumerate(parts):
@@ -89,12 +89,12 @@ def _walk(root: Path, rel: str, create: bool) -> Path:
 
 
 def target(root: Path, rel: str) -> Path:
-    """Geprüfter Pfad im Tresor (legt nichts an)."""
+    """Geprüfter Pfad im Ordner (legt nichts an)."""
     return _walk(root, check_rel(rel), create=False)
 
 
 def make_dirs(root: Path, rel: str) -> Path:
-    """Legt einen Ordner (mit Zwischenordnern) im Tresor an. Vorhandenes bleibt, wie es ist."""
+    """Legt einen Unterordner (mit Zwischenordnern) an. Vorhandenes bleibt, wie es ist."""
     rel = check_rel(rel)
     p = _walk(root, rel + "/x", create=True).parent
     if p.is_symlink():
@@ -179,6 +179,34 @@ def replace_file(root: Path, rel: str, data: bytes, expected: str) -> str:
     return fingerprint(p)
 
 
+def move_file(root: Path, rel: str, new_rel: str, expected: str, inside: str) -> Path:
+    """Verschiebt eine Seite innerhalb von `inside` (umbenennen, ins Archiv legen). Das Ziel muss frei sein."""
+    rel, new_rel, inside = check_rel(rel), check_rel(new_rel), check_folder(inside)
+    for r in (rel, new_rel):
+        if not r.startswith(inside + "/") or not r.lower().endswith(".md"):
+            raise ValueError(f"„{r}“: Verschoben werden nur Seiten innerhalb von „{inside}“.")
+    src = _walk(root, rel, create=False)
+    if src.is_symlink() or not src.is_file():
+        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
+    if fingerprint(src) != expected:
+        raise WriteConflict("Die Datei wurde inzwischen geändert.")
+    dst = _walk(root, new_rel, create=True)
+    if dst.is_symlink() or dst.exists():
+        if rel.casefold() == new_rel.casefold() and os.path.samefile(src, dst):
+            os.rename(src, dst)  # nur Groß- und Kleinschreibung, auf dem Mac dieselbe Datei
+            return dst
+        raise FileExistsError(f"„{new_rel}“ gibt es schon.")
+    try:
+        os.link(src, dst)  # scheitert, wenn es das Ziel inzwischen gibt: nie überschreiben
+    except FileExistsError:
+        raise FileExistsError(f"„{new_rel}“ gibt es schon.") from None
+    except OSError:
+        os.rename(src, dst)  # Dateisystem ohne harte Verknüpfungen
+    else:
+        os.unlink(src)
+    return dst
+
+
 def unique_name(root: Path, folder: str, stem: str, ext: str) -> str:
     """Freier Pfad „folder/stem.ext“, sonst „stem 2.ext“, „stem 3.ext“ … (Groß/Klein egal wie bei macOS)."""
     folder = check_folder(folder) if folder else ""
@@ -195,119 +223,7 @@ def unique_name(root: Path, folder: str, stem: str, ext: str) -> str:
         n += 1
 
 
-_HEADER_KEY = re.compile(r"^[A-Za-zÄÖÜäöüß0-9_-]{1,40}$")
-_HEADER_VALUE = re.compile(r"^[^\r\n:#]{0,200}$")
-
-
-def _split_lines(text: str) -> list:
-    return text.splitlines(keepends=True)
-
-
-def set_header_field(root: Path, rel: str, key: str, value, expected: str) -> str:
-    """Setzt, ändert oder entfernt (value=None) genau eine Zeile „key: value“ im Kopfbereich einer Notiz.
-
-    Der Rest der Datei bleibt Byte für Byte gleich (Zeilenenden, BOM, Kommentare im Kopf).
-    Ohne Kopf wird einer angelegt. Nur mit Fingerabdruck; liefert den neuen (oder alten, wenn nichts zu tun war).
-    """
-    if not isinstance(key, str) or not _HEADER_KEY.match(key):
-        raise ValueError("Ungültiger Feldname.")
-    if value is not None and (not isinstance(value, str) or not _HEADER_VALUE.match(value) or not value.strip()):
-        raise ValueError("Ungültiger Wert.")
-    rel = check_rel(rel)
-    p = _walk(root, rel, create=False)
-    if not p.is_file() or p.is_symlink():
-        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
-    if fingerprint(p) != expected:
-        raise WriteConflict("Die Datei wurde inzwischen geändert.")
-    raw = p.read_bytes()
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    try:
-        text = raw[len(bom):].decode("utf-8")
-    except UnicodeDecodeError:
-        raise ValueError("Die Notiz ist nicht in UTF-8 gespeichert.") from None
-    lines = _split_lines(text)
-    nl = "\r\n" if (lines and lines[0].endswith("\r\n")) else "\n"
-    new_line = f"{key}: {value}" if value is not None else None
-    if lines and lines[0].rstrip("\r\n").rstrip() == "---":
-        end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n").rstrip() in ("---", "...")), None)
-        if end is None:
-            raise ValueError("Der Kopfbereich der Notiz ist nicht geschlossen.")
-        found = None
-        for i in range(1, end):
-            m = re.match(r"^([^\s:#][^:]*?)\s*:", lines[i])
-            if m and m.group(1).strip().casefold() == key.casefold():
-                found = i
-                break
-        if found is not None:
-            stop = found + 1  # eingerückte Fortsetzungszeilen (Liste) gehören dazu
-            while stop < end and (lines[stop][:1] in (" ", "\t") or lines[stop].startswith("- ")):
-                stop += 1
-            if new_line is None:
-                del lines[found:stop]
-            else:
-                old_key = re.match(r"^([^:]*?)\s*:", lines[found]).group(1)
-                ending = lines[found][len(lines[found].rstrip("\r\n")):] or nl
-                lines[found:stop] = [f"{old_key}: {value}{ending}"]
-        elif new_line is None:
-            return expected
-        else:
-            lines.insert(end, new_line + nl)
-        text = "".join(lines)
-    else:
-        if new_line is None:
-            return expected
-        text = f"---{nl}{new_line}{nl}---{nl}" + text
-    return replace_file(root, rel, bom + text.encode("utf-8"), expected)
-
-
-_TASK_BOX = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[) \]")
-_TASK_BOX_DONE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)[xX]\]")
-
-
-def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> str:
-    """Hakt die offene Aufgabe in Zeile `line` (ab 1) ab: „[ ]“ wird „[x]“, sonst bleibt alles Byte für Byte.
-
-    Nur, wenn dort noch genau diese Aufgabe steht (gleicher Text, nicht in einem Code-Block) und der
-    Fingerabdruck passt. Liefert den neuen Fingerabdruck."""
-    return _set_task(root, rel, line, text, expected, True)
-
-
-def set_task_open(root: Path, rel: str, line: int, text: str, expected: str) -> str:
-    """Öffnet die erledigte Aufgabe in Zeile `line` wieder (K1): „[x]“ oder „[X]“ wird „[ ]“, ein Zeichen."""
-    return _set_task(root, rel, line, text, expected, False)
-
-
-def _set_task(root: Path, rel: str, line: int, text: str, expected: str, done: bool) -> str:
-    from .note import done_tasks, open_tasks
-    if isinstance(line, bool) or not isinstance(line, int) or line < 1:
-        raise ValueError("Ungültige Zeile.")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("Ungültiger Aufgabentext.")
-    rel = check_rel(rel)
-    p = _walk(root, rel, create=False)
-    if not p.is_file() or p.is_symlink():
-        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
-    if fingerprint(p) != expected:
-        raise WriteConflict("Die Datei wurde inzwischen geändert.")
-    raw = p.read_bytes()
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    try:
-        body = raw[len(bom):].decode("utf-8")
-    except UnicodeDecodeError:
-        raise ValueError("Die Notiz ist nicht in UTF-8 gespeichert.") from None
-    want = " ".join(text.split())
-    if (line, want) not in (open_tasks(body) if done else done_tasks(body)):
-        raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
-    lines = _split_lines(body)
-    m = (_TASK_BOX if done else _TASK_BOX_DONE).match(lines[line - 1])
-    if not m:
-        raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
-    pos = m.end(1)
-    lines[line - 1] = lines[line - 1][:pos] + ("x" if done else " ") + lines[line - 1][pos + 1:]
-    return replace_file(root, rel, bom + "".join(lines).encode("utf-8"), expected)
-
-
-# --- Stufe 7: Kommentar-Dateien (V11) ------------------------------------------------------
+# --- Dateien der Korrekturen --------------------------------------------------------------------
 _COMMENT_TYPE = re.compile(r"^typ:\s*kommentare\s*$", re.IGNORECASE)
 
 
@@ -326,36 +242,36 @@ def is_comment_file(data: bytes) -> bool:
 
 
 def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expected) -> str:
-    """Schreibt eine Kommentar-Datei: nur im Kommentar-Ordner, nur mit `typ: kommentare`, immer mit Fingerabdruck.
+    """Schreibt eine Datei mit Korrekturen: nur in deren Ordner, nur mit `typ: kommentare`, immer mit Fingerabdruck.
     expected None oder "" = neu anlegen (nie überschreiben). Liefert den neuen Fingerabdruck."""
     folder = check_folder(comment_dir)
     rel = check_rel(rel)
     if not rel.startswith(folder + "/") or not rel.lower().endswith(".md"):
-        raise ValueError("Kommentare dürfen nur in den Kommentar-Ordner geschrieben werden.")
+        raise ValueError("Korrekturen dürfen nur in ihren Ordner geschrieben werden.")
     if not is_comment_file(data):
-        raise ValueError("Eine Kommentar-Datei braucht im Kopf „typ: kommentare“.")
+        raise ValueError("Eine Datei mit Korrekturen braucht im Kopf „typ: kommentare“.")
     if not expected:
         try:
             p = create_file(root, rel, data)
         except FileExistsError:
-            raise WriteConflict("Die Kommentar-Datei wurde inzwischen angelegt.") from None
+            raise WriteConflict("Die Datei mit den Korrekturen wurde inzwischen angelegt.") from None
         return fingerprint(p)
     p = _walk(root, rel, create=False)
     if not p.is_file() or p.is_symlink():
         raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
     if not is_comment_file(p.read_bytes()):
-        raise ValueError("Die Datei ist keine Kommentar-Datei (im Kopf fehlt „typ: kommentare“).")
+        raise ValueError("Die Datei enthält keine Korrekturen (im Kopf fehlt „typ: kommentare“).")
     return replace_file(root, rel, data, expected)
 
 
-TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Notizen und Anhänge
+TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Seiten und Anhänge
 
 
 def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> None:
-    """Legt eine Datei des Tresors in den Papierkorb von macOS (Stufe 8a). Nur nach Bestätigung in der Löschliste.
+    """Legt eine Datei in den Papierkorb von macOS. Nur nach Bestätigung.
 
     helper(Pfad) -> (ok, Meldung) ist die Mac-Hülle („--trash“). Nur Dateien (keine Ordner, keine Verknüpfungen),
-    nur Notizen und Anhänge, nichts in versteckten Ordnern oder in protected (Kommentar-Ordner, Katalog).
+    nur Seiten und Anhänge, nichts in versteckten Ordnern oder in protected (Ordner der Korrekturen, Katalog).
     Die Datei muss den erwarteten Fingerabdruck haben. Endgültig gelöscht wird hier nie etwas.
     """
     rel = check_rel(rel)
@@ -366,7 +282,7 @@ def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> 
         if prot and (rel == prot or rel.startswith(prot + "/")):
             raise ValueError(f"„{rel}“ gehört der App und wird nicht gelöscht.")
     if not rel.lower().endswith(TRASH_EXT):
-        raise ValueError(f"„{rel}“ ist weder Notiz noch Anhang.")
+        raise ValueError(f"„{rel}“ ist weder Seite noch Anhang.")
     p = _walk(root, rel, create=False)
     if p.is_symlink():
         raise ValueError(f"„{rel}“ ist eine Verknüpfung und wird nicht gelöscht.")

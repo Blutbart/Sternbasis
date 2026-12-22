@@ -1,13 +1,14 @@
-"""Markdown-Umwandler: macht aus Notiztext sicheres HTML für die Leseansicht.
+"""Markdown-Umwandler: macht aus dem Text einer Seite sicheres HTML für die Leseansicht.
 
 Arbeitet zeilenweise ohne verschachtelte reguläre Ausdrücke, damit auch riesige oder
-kaputte Notizen in linearer Zeit fertig werden. Rohes HTML wird nie durchgereicht.
+kaputte Seiten in linearer Zeit fertig werden. Rohes HTML wird nie durchgereicht.
 """
 import bisect
 import html
 import posixpath
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import quote, unquote
 
@@ -28,7 +29,7 @@ class RenderContext:
     links: LinkIndex
     file_base: str
     allow_remote_images: bool = False
-    paperless_url: str = ""   # Stufe 6 (K5): Verweise auf diese Paperless-Adresse öffnen sich in der App
+    title_of: Callable | None = None      # Kennung → Titel, für Verweise ohne eigenen Text
 
 
 @dataclass
@@ -40,14 +41,6 @@ class RenderResult:
 
 def esc(s: str) -> str:
     return html.escape(s, quote=True)
-
-
-def paperless_id(url: str, base: str):
-    """Kennung eines Paperless-Dokuments, wenn url auf base/documents/<id>… zeigt, sonst None."""
-    if not base or not url.startswith(base.rstrip("/") + "/documents/"):
-        return None
-    m = re.match(r"(\d{1,12})(?:[/?#]|$)", url[len(base.rstrip("/") + "/documents/"):])
-    return m.group(1) if m else None
 
 
 def heading_slug(text: str) -> str:
@@ -390,13 +383,10 @@ class _Renderer:
 
     def _ext(self, url: str, inner_html: str, title: str = "") -> str:
         t = f' title="{esc(title)}"' if title else ""
-        pid = paperless_id(url, self.ctx.paperless_url)
-        if pid:
-            return f'<a class="ext paperless" href="{esc(url)}" data-paperless="{pid}" rel="noopener"{t}>{inner_html}</a>'
         return f'<a class="ext" href="{esc(url)}" rel="noopener"{t}>{inner_html}</a>'
 
     def _note_href(self, note_id: str, anchor: str) -> str:
-        h = "#/n/" + quote(note_id, safe="/")
+        h = "#/seite/" + quote(note_id, safe="/")
         slug = heading_slug(anchor) if anchor else ""
         return h + (f"?a={slug}" if slug else "")
 
@@ -408,7 +398,7 @@ class _Renderer:
         return self.ctx.file_base + quote(rel, safe="/")
 
     @staticmethod
-    def _broken(label: str, what: str = "Notiz") -> str:
+    def _broken(label: str, what: str = "Seite") -> str:
         return f'<span class="wl broken" title="{what} nicht gefunden">{esc(label)}</span>'
 
     def _wikilink(self, text: str, i: int, pos: _Positions):
@@ -433,6 +423,9 @@ class _Renderer:
         chosen, _ = self.ctx.links.resolve_note(self.ctx.source_id, target)
         if chosen is None:
             return self._broken(label), close + 2
+        if self.ctx.title_of and not alias:
+            title = self.ctx.title_of(chosen)
+            label = f"{title} > {anchor}" if anchor else title
         return self._note_link(chosen, anchor, esc(label)), close + 2
 
     def _image(self, asset: str, alt: str, width: str = "") -> str:
@@ -534,7 +527,7 @@ class _Renderer:
             if chosen:
                 return self._note_link(chosen, anchor, label_html), end
             if path.lower().endswith(".md"):
-                return f'<span class="wl broken" title="Notiz nicht gefunden">{label_html}</span>', end
+                return f'<span class="wl broken" title="Seite nicht gefunden">{label_html}</span>', end
         asset = self.ctx.links.resolve_asset(src, path)
         if asset:
             return f'<a class="file" href="{esc(self._file_url(asset))}">{label_html}</a>', end

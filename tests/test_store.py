@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from thebrain.note import parse_note
-from thebrain.store import build_store, search
+from thebrain.store import SCHEMA, build_store, schema_version, search
 
 
 def fts5_available():
@@ -37,7 +37,7 @@ class StoreTests(unittest.TestCase):
                     N("b.md", "---\ntitel: Garten\n---\nirgendwas")])
         res = search(self.db, "Garten")
         self.assertEqual([r["id"] for r in res], ["b", "a"])
-        self.assertEqual(set(res[0]), {"id", "title", "snippet"})
+        self.assertEqual(res[1], {"id": "a", "title": "Anderes", "body": "Garten Garten Garten Text"})
 
     def test_search_umlaut_and_prefix(self):
         self.build([N("a.md", "# Große Idee\ntext"), N("b.md", "# Über Fahrräder\nx")])
@@ -71,10 +71,6 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(search(self.db, "gemeinsam", limit=3)), 3)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
 class StoreV2Tests(unittest.TestCase):
     def setUp(self):
@@ -102,12 +98,6 @@ class StoreV2Tests(unittest.TestCase):
         self.assertEqual(li.resolve_note("x", "n"), ("a/n", ["a/n"]))
         self.assertEqual(li.resolve_asset("x", "bild.png"), "a/bild.png")
 
-    def test_snippet_markers_control_chars(self):
-        build_store(self.db, [N("a.md", "[[x]] Haus")], {"a": ""})
-        snip = search(self.db, "Haus")[0]["snippet"]
-        self.assertIn("\x02Haus\x03", snip)
-        self.assertIn("[[x]]", snip)
-
     def test_old_schema_returns_empty(self):
         from thebrain.store import backlinks, list_notes, load_link_index, note_meta, schema_version
         con = sqlite3.connect(self.db)
@@ -127,53 +117,29 @@ class StoreV2Tests(unittest.TestCase):
 
 
 @unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
-class StoreV3Tests(unittest.TestCase):
+class SchemaTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.db = Path(self.tmp.name) / "index.sqlite"
 
-    def test_store_schema_3_columns(self):
-        from thebrain.store import SCHEMA, schema_version
-        n = N("a.md", "---\nwiedervorlage: 2026-12-01\n---\n- [ ] tun\n")
-        n.mtime = 1234.5
-        build_store(self.db, [n], {"a": ""})
-        self.assertEqual(SCHEMA, 5)
-        self.assertEqual(schema_version(self.db), 5)
-        con = sqlite3.connect(self.db)
-        row = con.execute("SELECT mtime, review FROM notes WHERE id='a'").fetchone()
-        tasks = con.execute("SELECT note_id, line, text FROM tasks").fetchall()
-        con.close()
-        self.assertEqual(row, (1234.5, "2026-12-01"))
-        self.assertEqual(tasks, [("a", 4, "tun")])
-
-    def test_old_schema_triggers_rebuild(self):
-        from thebrain.store import schema_version
+    def test_older_file_must_be_built_again(self):
         con = sqlite3.connect(self.db)
         con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
-        con.execute("INSERT INTO meta VALUES ('schema', '2')")
+        con.execute("INSERT INTO meta VALUES ('schema', '4')")
         con.commit()
         con.close()
         self.assertEqual(schema_version(self.db), 0)  # 0 = neu einlesen nötig
-
-    def test_store_schema_bump_reindex(self):
-        from thebrain.store import schema_version
-        con = sqlite3.connect(self.db)
-        con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
-        con.execute("INSERT INTO meta VALUES ('schema', '3')")
-        con.commit()
-        con.close()
-        self.assertEqual(schema_version(self.db), 0)  # Schema 3 → neu einlesen
-        n = N("a.md", "---\nstatus: aktiv\n---\n# A\n- [x] fertig\n- [ ] offen\n")
+        n = N("a.md", "---\nstatus: aktiv\n---\n# A\nText\n")
+        n.mtime = 1234.5
         build_store(self.db, [n], {"a": ""})
-        self.assertEqual(schema_version(self.db), 5)
+        self.assertEqual(schema_version(self.db), SCHEMA)
         con = sqlite3.connect(self.db)
-        props = con.execute("SELECT key, value FROM props").fetchall()
-        tasks = con.execute("SELECT text, done FROM tasks ORDER BY line").fetchall()
-        secs = con.execute("SELECT level, heading FROM sections").fetchall()
-        chars = con.execute("SELECT chars FROM notes").fetchone()[0]
+        self.assertEqual(con.execute("SELECT mtime, chars FROM notes").fetchone(), (1234.5, 8))
+        self.assertIn(("status", "aktiv"), con.execute("SELECT key, value FROM props").fetchall())
+        self.assertEqual(con.execute("SELECT level, heading FROM sections").fetchall(), [(1, "A")])
         con.close()
-        self.assertIn(("status", "aktiv"), props)
-        self.assertEqual(tasks, [("fertig", 1), ("offen", 0)])
-        self.assertEqual(secs, [(1, "A")])
-        self.assertGreater(chars, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

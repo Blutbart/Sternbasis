@@ -44,6 +44,14 @@ class SignatureTests(unittest.TestCase):
         (self.root / "notiz.txt").write_text("x", encoding="utf-8")
         self.assertEqual(self.sig(), s0)
 
+    def test_signature_sees_every_original(self):
+        s0 = self.sig()
+        make_vault(self.root, {"raw/plan.docx": b"x"})
+        s1 = self.sig()
+        self.assertNotEqual(s1, s0)
+        (self.root / "raw/plan.docx").unlink()
+        self.assertEqual(self.sig(), s0)
+
     def test_signature_missing_folder(self):
         self.assertEqual(watch.signature(Path(self.tmp.name) / "fehlt", self.ex), "fehlt")
 
@@ -96,7 +104,7 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
 
     def test_watcher_skips_disabled(self):
-        config.update_vault(self.home, self.vid, watch=False)
+        config.update_vault(self.home, self.vid, {"watch": False})
         self.w.tick()
         self.sigs["value"] = "s1"
         self.w.tick()
@@ -109,6 +117,15 @@ class WatcherTests(unittest.TestCase):
         (self.root / "b.md").write_text("# B", encoding="utf-8")
         self.assertEqual(w.tick(), [])
         self.assertEqual(w.tick(), [self.vid])
+
+
+class PauseTests(unittest.TestCase):
+    """Auf einer langsamen Verbindung (NAS) wird seltener nachgesehen."""
+
+    def test_pause_grows_with_the_time_a_look_takes(self):
+        self.assertEqual(watch.pause(0.05), watch.INTERVAL)
+        self.assertEqual(watch.pause(2.0), 20.0)
+        self.assertEqual(watch.pause(60.0), watch.PAUSE_MAX)
 
 
 if __name__ == "__main__":

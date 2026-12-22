@@ -42,6 +42,22 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(amb["candidates"], ["a/index", "b/index"])
         self.assertEqual((amb["source"], amb["target"]), ("a/x", "index"))
 
+    def test_page_of_the_own_wiki_wins_without_question(self):
+        # Zwei Brains haben beide einen Index, und ein Original heißt oft wie seine Quellenseite. Beides ist eindeutig.
+        notes = [N("Privat/wiki/garten/tomaten.md", "[[index]] [[saatgut]]"), N("Privat/AGENTS.md", "[[saatgut]]"),
+                 N("Privat/wiki/index.md"), N("Verein/wiki/index.md"),
+                 N("Privat/raw/saatgut.md"), N("Privat/wiki/quellen/saatgut.md")]
+        res = resolve_links(notes)
+        self.assertEqual(res.ambiguous, [])
+        self.assertEqual(res.edges, [("Privat/AGENTS", "Privat/wiki/quellen/saatgut"),
+                                     ("Privat/wiki/garten/tomaten", "Privat/wiki/index"),
+                                     ("Privat/wiki/garten/tomaten", "Privat/wiki/quellen/saatgut")])
+
+    def test_same_name_twice_in_one_wiki_stays_ambiguous(self):
+        res = resolve_links([N("wiki/garten/a.md", "[[plan]]"), N("wiki/garten/plan.md"), N("wiki/haus/plan.md")])
+        self.assertEqual([(a["chosen"], a["candidates"]) for a in res.ambiguous],
+                         [("wiki/garten/plan", ["wiki/garten/plan", "wiki/haus/plan"])])
+
     def test_ambiguous_tie_alphabetical(self):
         res = resolve_links([N("q.md", "[[index]]"), N("b/index.md"), N("a/index.md")])
         self.assertEqual(res.edges, [("q", "a/index")])

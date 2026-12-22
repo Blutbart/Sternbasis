@@ -1,34 +1,50 @@
-"""Strukturprüfung ohne KI (Stufe 7, V1–V5): rechnet nur aus der Suchdatenbank, liest keine Notiz und ändert nichts.
+"""Fundliste ohne KI: rechnet nur aus Suchdatenbank, Landkarte und Ansicht eines Brains und ändert nichts.
 
-- doppelte Titel (Groß/Klein egal, NFC)
-- fehlende Pflichtfelder im Kopf (Einstellung je Tresor, leer = aus)
-- veraltete Seiten: Datumsfeld älter als die Frist („heute“ kommt als Parameter)
-- leere Notizen: weniger als EMPTY_CHARS Zeichen Text ohne Kopf
-- offene Widersprüche: Abschnitte, deren Überschrift das Suchwort enthält (leer oder „Keine“ zählt nicht)
-Stufe 8b:
-- Gebrauchsdateien (CLAUDE.md, AGENTS.md, STATUS.md …) und Pflege-Ausschlüsse fehlen in allen Listen
-- dünne Hauptseiten: wenig Text, viele Rückverweise
-- fehlende Seiten: Verweisziele ohne Notiz, auf die mehrere Notizen zeigen
-- tote Quellenangaben: Pfade im Quellen-Feld, die es im Tresor nicht gibt (liest dafür nur den Kopf von der Platte)
-- Projektwissen nicht nachgeführt: Statusdatei im Projektordner neuer als die Brain-Seiten dazu
+Die Liste bekommt der Wochenlauf mit auf den Weg, und die Seite „Pflege“ zeigt sie. Geprüft werden Seiten, Quellen
+und Kernseiten, nicht Archiv, Log und Originale. Arten (KINDS): Verweise ins Leere, Seiten, die oft genannt werden und
+fehlen, offene Widersprüche, gleiche Titel, Seiten, die der Index nicht nennt, fehlende Quellen, mehrdeutige Verweise,
+fast leere Seiten, kurze Seiten mit vielen Verweisen, lange nicht aktualisierte Seiten.
 
 Alle Listen sind sortiert und auf LIST_MAX begrenzt; die Zahlen zählen alles.
 """
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path, PurePosixPath
 
-from .note import parse_frontmatter
-from .scan import rule_matcher
+from .note import parse_frontmatter, split_list
 from .store import connect
 
-LIST_MAX = 500
-EMPTY_CHARS = 20
+LIST_MAX = 200
+EMPTY_CHARS = 20     # weniger Zeichen Text: fast leer
+THIN_CHARS = 400     # kurze Seite …
+THIN_MENTIONS = 5    # … auf die so viele andere verweisen
+MISSING_MIN = 3      # so viele Seiten nennen eine, die es nicht gibt
+STALE_DAYS = 365
+CONFLICT_WORD = "widerspr"
+SOURCES_FIELD = "quellen"
 ITEM_MAX = 200
 ITEMS_MAX = 20
+TEXT_ITEMS = 15      # so viele Funde je Art stehen im Auftrag an Claude
+HEAD_READ = 32 * 1024
+
+KINDS = {
+    "broken": "Verweise ins Leere",
+    "missing_pages": "Oft genannt, aber ohne Seite",
+    "conflicts": "Offene Widersprüche",
+    "duplicates": "Gleicher Titel auf mehreren Seiten",
+    "unlisted": "Fehlt im Index",
+    "sources": "Quelle nicht gefunden",
+    "ambiguous": "Verweis passt auf mehrere Seiten",
+    "empty": "Fast leere Seiten",
+    "thin": "Kurze Seite, auf die viele verweisen",
+    "stale": "Über ein Jahr nicht aktualisiert",
+}
+
+_EPOCH = date(1970, 1, 1)
 _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
-NONE_MARKERS = {"", "keine", "keiner", "keines", "–", "-", "—", "nichts", "n/a"}
+_NONE = {"", "keine", "keiner", "keines", "–", "-", "—", "nichts", "n/a"}
 
 
 def _nfc(s: str) -> str:
@@ -38,6 +54,10 @@ def _nfc(s: str) -> str:
 def _sort_key(s: str) -> tuple:
     base = "".join(ch for ch in unicodedata.normalize("NFD", s) if not unicodedata.combining(ch))
     return (base.casefold(), s)
+
+
+def _by_title(n: dict) -> tuple:
+    return (_sort_key(n["title"]), n["id"])
 
 
 def _rows(db, sql: str, args=()) -> list:
@@ -50,121 +70,17 @@ def _rows(db, sql: str, args=()) -> list:
         con.close()
 
 
-def _limit(items: list) -> dict:
-    return {"count": len(items), "items": items[:LIST_MAX]}
-
-
-def skip_filter(v):
-    """Prüffunktion (Pfad → True = nicht in der Pflege): Gebrauchsdateien und Pflege-Ausschlüsse des Tresors."""
-    usage = {_nfc(u).casefold() for u in (getattr(v, "usage_files", None) or []) if isinstance(u, str)}
-    match = rule_matcher(getattr(v, "care_exclude", None) or [])
-
-    def skip(path: str) -> bool:
-        p = _nfc(path)
-        return p.rsplit("/", 1)[-1].casefold() in usage or match(p)
-    return skip
-
-
-def skipped_ids(db, v) -> frozenset:
-    """Kennungen der Notizen, die die Pflege übergeht."""
-    skip = skip_filter(v)
-    return frozenset(nid for nid, path in _rows(db, "SELECT id, path FROM notes") if skip(path))
-
-
-def duplicates(db, skip=frozenset()) -> dict:
-    """Gleiche Titel in mehreren Notizen: [{title, notes: [{id, title}]}]."""
-    groups: dict = {}
-    for nid, title in _rows(db, "SELECT id, title FROM notes"):
-        if nid in skip:
-            continue
-        groups.setdefault(_nfc(title).casefold().strip(), []).append({"id": nid, "title": title})
-    out = []
-    for key, notes in groups.items():
-        if len(notes) > 1 and key:
-            notes.sort(key=lambda n: _sort_key(n["id"]))
-            out.append({"title": notes[0]["title"], "notes": notes})
-    out.sort(key=lambda g: (_sort_key(g["title"]), g["notes"][0]["id"]))
-    return _limit(out)
-
-
-def missing_fields(db, required, skip=frozenset()) -> dict:
-    """Notizen, denen eines der Pflichtfelder fehlt oder bei denen es leer ist. Ohne Pflichtfelder: aus (leer)."""
-    req = [r.casefold() for r in (required or []) if isinstance(r, str) and r.strip()]
-    if not req:
-        return {"count": 0, "items": [], "off": True}
-    have: dict = {}
-    for nid, key, value in _rows(db, "SELECT note_id, key, value FROM props"):
-        if str(value or "").strip():
-            have.setdefault(nid, set()).add(key)
-    out = []
-    for nid, title in _rows(db, "SELECT id, title FROM notes"):
-        if nid in skip:
-            continue
-        miss = [r for r in req if r not in have.get(nid, set())]
-        if miss:
-            out.append({"id": nid, "title": title, "missing": miss})
-    out.sort(key=lambda n: (_sort_key(n["title"]), n["id"]))
-    res = _limit(out)
-    res["off"] = False
-    return res
-
-
 def parse_date(value):
     """JJJJ-MM-TT (auch mit Uhrzeit dahinter) als date, sonst None."""
     m = _DATE.match(str(value or "").strip())
-    if not m:
-        return None
     try:
-        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        return date(*map(int, m.groups())) if m else None
     except ValueError:
         return None
 
 
-def months_before(today: date, months: int) -> date:
-    """Gleicher Tag `months` Monate früher (am Monatsende auf den letzten Tag gekürzt)."""
-    y, m = divmod(today.year * 12 + today.month - 1 - months, 12)
-    m += 1
-    for day in (today.day, 30, 29, 28):
-        try:
-            return date(y, m, day)
-        except ValueError:
-            continue
-    return date(y, m, 28)
-
-
-def months_between(old: date, today: date) -> int:
-    """Volle Monate von old bis today (nie negativ)."""
-    n = (today.year - old.year) * 12 + today.month - old.month
-    if today.day < old.day:
-        n -= 1
-    return max(0, n)
-
-
-def stale(db, field: str, months: int, today: date, skip=frozenset()) -> dict:
-    """Notizen, deren Datumsfeld älter als die Frist ist. Ohne Feld oder ohne gültiges Datum: nicht veraltet."""
-    if not field:
-        return {"count": 0, "items": []}
-    cutoff = months_before(today, months)
-    titles = dict(_rows(db, "SELECT id, title FROM notes"))
-    out = []
-    for nid, value in _rows(db, "SELECT note_id, value FROM props WHERE key = ?", (field.casefold(),)):
-        d = parse_date(value)
-        if d is not None and d < cutoff and nid in titles and nid not in skip:
-            out.append({"id": nid, "title": titles[nid], "date": d.isoformat(), "months": months_between(d, today)})
-    out.sort(key=lambda n: (n["date"], _sort_key(n["title"]), n["id"]))
-    return _limit(out)
-
-
-def empty(db, skip=frozenset()) -> dict:
-    """Notizen mit weniger als EMPTY_CHARS Zeichen Text (ohne Kopf)."""
-    out = [{"id": nid, "title": title, "chars": chars}
-           for nid, title, chars in _rows(db, "SELECT id, title, chars FROM notes WHERE chars < ?", (EMPTY_CHARS,))
-           if nid not in skip]
-    out.sort(key=lambda n: (_sort_key(n["title"]), n["id"]))
-    return _limit(out)
-
-
-def _items(text: str) -> list:
+# --- Texte ------------------------------------------------------------------------------------------------
+def list_items(text: str) -> list:
     """Listenpunkte eines Abschnitts (gekürzt); ohne Liste die ersten Zeilen als ein Punkt."""
     lines = [ln for ln in text.splitlines() if ln.strip()]
     items = []
@@ -184,120 +100,34 @@ def is_none_marker(text: str) -> bool:
         return False
     s = lines[0] if lines else ""
     m = _LIST_ITEM.match(s)
-    if m:
-        s = m.group(1)
-    s = re.sub(r"[*_`]", "", s).strip().rstrip(".!").strip().casefold()
-    return s in NONE_MARKERS
+    s = re.sub(r"[*_`]", "", m.group(1) if m else s).strip().rstrip(".!").strip().casefold()
+    return s in _NONE
 
 
-def conflicts(db, word: str, skip=frozenset()) -> dict:
-    """Abschnitte (jede Ebene), deren Überschrift das Suchwort enthält, mit Inhalt. Verschachtelte Treffer im selben
-    Abschnitt zählen einmal (der äußere)."""
-    w = _nfc(word).casefold().strip()
-    if not w:
-        return {"count": 0, "items": []}
-    rows = _rows(db, "SELECT s.note_id, n.title, s.level, s.heading, s.line, s.end_line, s.text FROM sections s "
-                     "JOIN notes n ON n.id = s.note_id ORDER BY s.note_id, s.line")
-    out, open_until = [], {}
-    for nid, title, level, heading, line, end, text in rows:
-        if nid in skip or w not in _nfc(heading).casefold():
-            continue
-        if open_until.get(nid, 0) >= line:
-            continue  # liegt in einem schon gefundenen Abschnitt
-        if is_none_marker(text):
-            continue
-        open_until[nid] = end
-        out.append({"id": nid, "title": title, "heading": heading, "level": level, "line": line,
-                    "items": _items(text)})
-    out.sort(key=lambda n: (_sort_key(n["title"]), n["id"], n["line"]))
-    return _limit(out)
-
-
-# --- Stufe 8b ------------------------------------------------------------------------------
-def _in_degree(db) -> dict:
-    """Zahl der verschiedenen Notizen, die auf eine Notiz verweisen (ohne Verweise auf sich selbst)."""
-    out: dict = {}
-    for target, n in _rows(db, "SELECT target, COUNT(DISTINCT source) FROM edges WHERE source != target "
-                               "GROUP BY target"):
-        out[target] = n
-    return out
-
-
-def thin(db, max_chars: int, min_mentions: int, skip=frozenset()) -> dict:
-    """Dünne Hauptseiten: mindestens EMPTY_CHARS, aber weniger als max_chars Zeichen Text und mindestens
-    min_mentions Rückverweise (leere Notizen stehen schon unter „leer“)."""
-    ins = _in_degree(db)
-    out = []
-    for nid, title, chars in _rows(db, "SELECT id, title, chars FROM notes WHERE chars >= ? AND chars < ?",
-                                   (EMPTY_CHARS, max_chars)):
-        k = ins.get(nid, 0)
-        if k >= min_mentions and nid not in skip:
-            out.append({"id": nid, "title": title, "chars": chars, "mentions": k})
-    out.sort(key=lambda n: (-n["mentions"], _sort_key(n["title"]), n["id"]))
-    return _limit(out)
-
-
-def _target_key(target: str) -> str:
-    t = _nfc(target).strip().split("#", 1)[0].split("|", 1)[0].strip()
-    if t.lower().endswith(".md"):
-        t = t[:-3]
-    return t.casefold()
-
-
-def missing_pages(broken, titles: dict, min_notes: int, skip=frozenset()) -> dict:
-    """Verweisziele ohne Notiz, auf die mindestens min_notes verschiedene Notizen zeigen.
-    broken: [(Quelle, Ziel)] aus dem Einlesen. Ergebnis: [{target, count, notes: [{id, title}]}]."""
-    groups: dict = {}
-    names: dict = {}
-    for src, target in broken:
-        if not isinstance(src, str) or not isinstance(target, str) or src in skip:
-            continue
-        key = _target_key(target)
-        if not key:
-            continue
-        groups.setdefault(key, set()).add(src)
-        names.setdefault(key, target.split("#", 1)[0].split("|", 1)[0].strip())
-    out = []
-    for key, srcs in groups.items():
-        if len(srcs) >= min_notes:
-            notes = sorted(({"id": s, "title": titles.get(s, s)} for s in srcs), key=lambda n: (_sort_key(n["title"]), n["id"]))
-            out.append({"target": names[key], "count": len(srcs), "notes": notes[:ITEMS_MAX]})
-    out.sort(key=lambda g: (-g["count"], _sort_key(g["target"])))
-    return _limit(out)
-
-
+# --- Quellenangaben ------------------------------------------------------------------------------------------
 _EXT = re.compile(r"\.[A-Za-z0-9]{1,6}$")
-_REF_ID = re.compile(r"^[\w-]+#\w+$")  # z. B. paperless#1114
-HEAD_READ = 32 * 1024
+_REF_ID = re.compile(r"^[\w-]+#\w+$")  # z. B. archiv#1114
 
 
 def source_entries(value) -> list:
     """Einträge eines Quellen-Felds (Liste oder Text mit Kommas)."""
-    items = value if isinstance(value, list) else str(value or "").split(",")
-    out = []
-    for x in items:
-        x = str(x or "").strip().strip("\"'").strip()
-        if x:
-            out.append(x)
-    return out
+    items = value if isinstance(value, list) else split_list(str(value or ""))
+    return [x for x in (str(x or "").strip().strip("\"'").strip() for x in items) if x]
 
 
 def is_path_like(entry: str) -> bool:
-    """Sieht wie ein Pfad im Tresor aus: enthält „/“ oder endet auf eine Dateiendung; keine Adresse (://),
-    kein Verweis wie „paperless#12“, kein Wikilink, kein Satz mit Leerzeichen ohne Endung."""
+    """Sieht wie ein Pfad aus: enthält „/“ oder endet auf eine Dateiendung; keine Adresse, kein Verweis wie
+    „archiv#12“, kein Wikilink, kein Satz mit Leerzeichen ohne Endung."""
     e = entry.strip()
-    if not e or "://" in e or e.startswith("[[") or _REF_ID.match(e) or e.startswith("mailto:"):
+    if not e or "://" in e or e.startswith(("[[", "mailto:")) or _REF_ID.match(e):
         return False
     ends = bool(_EXT.search(e)) or e.endswith("/")
-    if " " in e and not ends:
-        return False
-    return "/" in e or bool(_EXT.search(e))
+    return ends or ("/" in e and " " not in e)
 
 
 def resolve_source(root, note_rel: str, entry: str):
-    """Sucht den Pfad vom Ordner der Notiz aufwärts bis zur Tresor-Wurzel. Rückgabe: Pfad relativ zur Wurzel
-    oder None (nicht gefunden). Pfade außerhalb des Tresors gelten als nicht gefunden."""
-    from pathlib import Path, PurePosixPath
+    """Sucht den Pfad vom Ordner der Seite aufwärts bis zum eingebundenen Ordner. Rückgabe: Pfad relativ dazu oder
+    None (nicht gefunden). Was außerhalb liegt, gilt als nicht gefunden."""
     root = Path(root)
     e = entry.split("#", 1)[0].strip()
     if not e:
@@ -307,8 +137,7 @@ def resolve_source(root, note_rel: str, entry: str):
     except OSError:
         return None
     if e.startswith("/"):
-        bases = [PurePosixPath("")]
-        e = e.lstrip("/")
+        bases, e = [PurePosixPath("")], e.lstrip("/")
     else:
         parent = PurePosixPath(_nfc(note_rel)).parent
         bases = [parent, *parent.parents]
@@ -324,134 +153,171 @@ def resolve_source(root, note_rel: str, entry: str):
     return None
 
 
-def dead_sources(db, root, field: str, skip=frozenset()) -> dict:
-    """Pfade im Quellen-Feld, die es im Tresor nicht gibt. Liest dafür nur den Kopf der betroffenen Notizen."""
-    from pathlib import Path
-    if not field or root is None:
-        return {"count": 0, "items": [], "off": not field}
+# --- Die Listen -------------------------------------------------------------------------------------------------
+def _duplicates(titles: dict) -> list:
+    groups: dict = {}
+    for nid, title in titles.items():
+        groups.setdefault(_nfc(title).casefold().strip(), []).append({"id": nid, "title": title})
+    out = [{"title": g[0]["title"], "notes": sorted(g, key=lambda n: _sort_key(n["id"]))}
+           for key, g in groups.items() if key and len(g) > 1]
+    return sorted(out, key=lambda g: (_sort_key(g["title"]), g["notes"][0]["id"]))
+
+
+def _conflicts(db, titles: dict) -> list:
+    """Abschnitte (jede Ebene), deren Überschrift nach Widerspruch klingt. Verschachteltes zählt einmal."""
+    out, open_until = [], {}
+    for nid, heading, line, end, text in _rows(db, "SELECT note_id, heading, line, end_line, text FROM sections "
+                                                   "ORDER BY note_id, line"):
+        if (nid not in titles or CONFLICT_WORD not in _nfc(heading).casefold() or open_until.get(nid, 0) >= line
+                or is_none_marker(text)):
+            continue
+        open_until[nid] = end
+        out.append({"id": nid, "title": titles[nid], "heading": heading, "line": line, "items": list_items(text)})
+    return sorted(out, key=lambda n: (*_by_title(n), n["line"]))
+
+
+def _target_key(target: str) -> str:
+    t = _nfc(target).strip().split("#", 1)[0].split("|", 1)[0].strip()
+    return (t[:-3] if t.lower().endswith(".md") else t).casefold()
+
+
+def _broken(graph: dict, titles: dict) -> tuple:
+    """(Verweise ins Leere, Ziele, die so oft genannt werden, dass eine Seite fehlt)."""
+    groups: dict = {}
+    for src, target in graph.get("broken", ()):
+        if src in titles and _target_key(target):
+            groups.setdefault(_target_key(target), {}).setdefault(src, target.split("#", 1)[0].split("|", 1)[0].strip())
+    single, missing = [], []
+    for srcs in groups.values():
+        notes = sorted(({"id": s, "title": titles[s]} for s in srcs), key=_by_title)
+        if len(srcs) >= MISSING_MIN:
+            missing.append({"target": srcs[notes[0]["id"]], "count": len(srcs), "notes": notes[:ITEMS_MAX]})
+        else:
+            single += [{**n, "target": srcs[n["id"]]} for n in notes]
+    return (sorted(single, key=lambda n: (*_by_title(n), n["target"])),
+            sorted(missing, key=lambda g: (-g["count"], _sort_key(g["target"]))))
+
+
+def _ambiguous(graph: dict, titles: dict) -> list:
+    out = [{"id": a["source"], "title": titles[a["source"]], "target": a["target"], "chosen": a["chosen"],
+            "candidates": a["candidates"][:ITEMS_MAX]} for a in graph.get("ambiguous", ()) if a["source"] in titles]
+    return sorted(out, key=lambda n: (*_by_title(n), n["target"]))
+
+
+def _unlisted(graph: dict, view: dict) -> list:
+    """Seiten, auf die der Index nicht verweist (nur, wenn er überhaupt mit Verweisen arbeitet)."""
+    index = next((r[0] for r in view["core"] if r[0].rsplit("/", 1)[-1].casefold() == "index"), None)
+    listed = {t for s, t in graph.get("edges", ()) if s == index}
+    if not listed:
+        return []
+    return sorted(({"id": r[0], "title": r[1]} for r in view["pages"] if r[0] not in listed), key=_by_title)
+
+
+def _short(db, titles: dict, pages: set) -> tuple:
+    """(fast leere Seiten, kurze Seiten mit vielen Verweisen darauf). Quellen und Kernseiten dürfen kurz sein."""
+    mentions = dict(_rows(db, "SELECT target, COUNT(DISTINCT source) FROM edges WHERE source != target GROUP BY target"))
+    empty, thin = [], []
+    for nid, chars in _rows(db, "SELECT id, chars FROM notes WHERE chars < ?", (THIN_CHARS,)):
+        if nid not in titles:
+            continue
+        item = {"id": nid, "title": titles[nid], "chars": chars}
+        if chars < EMPTY_CHARS:
+            empty.append(item)
+        elif nid in pages and mentions.get(nid, 0) >= THIN_MENTIONS:
+            thin.append({**item, "mentions": mentions[nid]})
+    return sorted(empty, key=_by_title), sorted(thin, key=lambda n: (-n["mentions"], *_by_title(n)))
+
+
+def _dead_sources(db, root, titles: dict) -> list:
+    """Pfade im Feld „quellen“, die es nicht gibt. Liest dafür nur den Kopf der betroffenen Seiten."""
     out = []
-    rows = _rows(db, "SELECT n.id, n.title, n.path FROM notes n JOIN props p ON p.note_id = n.id WHERE p.key = ?",
-                 (field.casefold(),))
-    for nid, title, rel in rows:
-        if nid in skip:
+    for nid, rel in _rows(db, "SELECT n.id, n.path FROM notes n JOIN props p ON p.note_id = n.id WHERE p.key = ? "
+                              "AND p.value != ''", (SOURCES_FIELD,)):
+        if nid not in titles:
             continue
         try:
             with open(Path(root) / rel, "rb") as fh:
                 head = fh.read(HEAD_READ).decode("utf-8", errors="replace")
         except OSError:
             continue
-        fm, _, _ = parse_frontmatter(head.lstrip("\ufeff"))
-        for entry in source_entries(fm.get(field.casefold())):
+        fields, _, _ = parse_frontmatter(head.lstrip("\ufeff"))
+        for entry in source_entries(fields.get(SOURCES_FIELD)):
             if is_path_like(entry) and resolve_source(root, rel, entry) is None:
-                out.append({"id": nid, "title": title, "source": entry[:ITEM_MAX]})
-    out.sort(key=lambda n: (_sort_key(n["title"]), n["id"], n["source"]))
-    res = _limit(out)
-    res["off"] = False
-    return res
+                out.append({"id": nid, "title": titles[nid], "source": entry[:ITEM_MAX]})
+    return sorted(out, key=lambda n: (*_by_title(n), n["source"]))
 
 
-GRACE_SECONDS = 86_400  # Statusdatei darf einen Tag neuer sein, ohne gemeldet zu werden
-_ALNUM = re.compile(r"[\W_]+")
+def _stale(view: dict, today: date) -> list:
+    limit = (today - timedelta(days=STALE_DAYS) - _EPOCH).days
+    old = sorted((r[5], r[0], r[1]) for r in view["pages"] if 0 < r[5] < limit)
+    return [{"id": nid, "title": title, "date": (_EPOCH + timedelta(days=day)).isoformat()} for day, nid, title in old]
 
 
-def _loose(s: str) -> str:
-    return _ALNUM.sub("", _nfc(s).casefold())
-
-
-def flow(db, v, skip=frozenset()) -> dict:
-    """Projektwissen nicht nachgeführt (Stufe 8b): je Projektordner mit Statusdatei die Brain-Seiten außerhalb
-    der Projekte, die in den Ordner verweisen oder den Projektnamen im Titel tragen. Gemeldet wird, wenn es
-    keine solche Seite gibt oder die Statusdatei mehr als einen Tag neuer ist als die neueste davon."""
-    status = _nfc(getattr(v, "status_file", "") or "").casefold()
-    pdir = _nfc(getattr(v, "project_dir", "") or "").strip("/")
-    if not status or not pdir:
-        return {"count": 0, "items": [], "off": True}
-    notes = _rows(db, "SELECT id, path, title, mtime FROM notes")
-    prefix = pdir + "/"
-    by_id = {nid: (path, title, mtime or 0) for nid, path, title, mtime in notes}
-    outside = {nid for nid, (path, _, _) in by_id.items() if not _nfc(path).startswith(prefix) and nid not in skip}
-    edges = _rows(db, "SELECT source, target FROM edges")
-    out = []
-    for nid, (path, title, mtime) in sorted(by_id.items()):
-        p = _nfc(path)
-        if not p.startswith(prefix) or p.rsplit("/", 1)[-1].casefold() != status:
-            continue
-        folder = p.rsplit("/", 1)[0]
-        if folder == pdir:
-            continue  # Statusdatei direkt im Projekte-Ordner gehört zu keinem Projekt
-        name = folder.rsplit("/", 1)[-1]
-        inside = {i for i, (q, _, _) in by_id.items() if _nfc(q).startswith(folder + "/")}
-        pages = {s for s, t in edges if t in inside and s in outside}
-        key = _loose(name)
-        if len(key) >= 4:
-            pages |= {i for i in outside if key in _loose(by_id[i][1]) or (len(_loose(by_id[i][1])) >= 4
-                                                                         and _loose(by_id[i][1]) in key)}
-        plist = sorted(({"id": i, "title": by_id[i][1], "mtime": by_id[i][2]} for i in pages),
-                       key=lambda x: (-x["mtime"], x["id"]))
-        newest = plist[0]["mtime"] if plist else 0
-        if not plist:
-            kind = "no_page"
-        elif mtime - newest > GRACE_SECONDS:
-            kind = "older"
-        else:
-            continue
-        out.append({"id": nid, "title": name, "folder": folder, "status_mtime": mtime, "kind": kind,
-                    "days": int((mtime - newest) // 86_400) if plist else 0, "pages": plist[:ITEMS_MAX]})
-    out.sort(key=lambda x: (_sort_key(x["title"]), x["folder"]))
-    res = _limit(out)
-    res["off"] = False
-    return res
-
-
-def all_lists(db, v, today: date, root=None) -> dict:
-    """Alle Prüfungen für die Seite Pflege und die Kacheln. v: VaultConfig. root: Tresor-Ordner (für Quellen)."""
-    skip = skipped_ids(db, v)
-    return {
-        "duplicates": duplicates(db, skip),
-        "missing": missing_fields(db, v.care_required, skip),
-        "stale": stale(db, v.care_updated_field, v.care_stale_months, today, skip),
-        "empty": empty(db, skip),
-        "conflicts": conflicts(db, v.care_conflict_word, skip),
-        "thin": thin(db, v.care_thin_chars, v.care_thin_mentions, skip),
-        "sources": dead_sources(db, root, v.care_sources_field, skip),
-        "flow": flow(db, v, skip),
-    }
-
-
-# --- Ausgeblendete Funde (Stufe 8b, a) ---------------------------------------------------------
 def hide_key(kind: str, item: dict) -> str:
-    """Schlüssel eines Fundes für „Ausblenden“ (in ui-state.json als „Art|Schlüssel“)."""
+    """Womit ein Fund beim Ausblenden wiedererkannt wird, innerhalb seiner Art."""
     if kind == "duplicates":
-        return "t:" + _nfc(item.get("title", "")).casefold().strip()
+        return "t:" + _nfc(item["title"]).casefold().strip()
     if kind in ("broken", "ambiguous"):
-        return f"{item.get('id', '')}→{item.get('target', '')}"
+        return f"{item['id']}→{item['target']}"
     if kind == "missing_pages":
-        return _target_key(item.get("target", ""))
+        return _target_key(item["target"])
     if kind == "sources":
-        return f"{item.get('id', '')}→{item.get('source', '')}"
+        return f"{item['id']}→{item['source']}"
     if kind == "conflicts":
-        return f"{item.get('id', '')}#{item.get('heading', '')}"
-    if kind == "flow":
-        return item.get("folder", "")
-    return item.get("id", "")
+        return f"{item['id']}#{item['heading']}"
+    return item["id"]
 
 
-def apply_hidden(lists: dict, hidden) -> dict:
-    """Nimmt ausgeblendete Funde aus den Listen und zählt sie (Feld „hidden“). Ändert die Eingabe nicht."""
-    hidden = set(hidden or ())
+def findings(db, graph, view: dict, root, today: date, hidden=()) -> dict:
+    """{Art: {"label", "count", "items", "hidden"}} für ein Brain; Arten ohne Fund fehlen. view: Ansicht aus brains.py,
+    graph: Landkarte aus dem Einlesen, hidden: ausgeblendete Funde, wie sie in „hide“ standen."""
+    graph = graph or {}
+    rows = [r for r in (*view["pages"], *view["core"], *view["sources"]) if r[0].rsplit("/", 1)[-1].casefold() != "log"]
+    titles = {r[0]: r[1] for r in rows}
+    broken, missing = _broken(graph, titles)
+    empty, thin = _short(db, titles, {r[0] for r in view["pages"]})
+    lists = {"broken": broken, "missing_pages": missing, "conflicts": _conflicts(db, titles), "duplicates": _duplicates(titles),
+             "unlisted": _unlisted(graph, view), "sources": _dead_sources(db, root, titles),
+             "ambiguous": _ambiguous(graph, titles), "empty": empty, "thin": thin, "stale": _stale(view, today)}
+    hidden = set(hidden)
     out = {}
-    for kind, data in lists.items():
-        if not isinstance(data, dict) or "items" not in data:
-            out[kind] = data
-            continue
-        mine = {h.split("|", 1)[1] for h in hidden if h.startswith(kind + "|")}
-        keep = [it for it in data["items"] if hide_key(kind, it) not in mine]
-        n = len(data["items"]) - len(keep)
-        new = dict(data)
-        new["items"] = keep
-        new["count"] = max(0, data.get("count", 0) - n)
-        new["hidden"] = n
-        for it in keep:
-            it["hide"] = hide_key(kind, it)
-        out[kind] = new
+    for kind, label in KINDS.items():
+        items = [{**i, "hide": f"{kind}|{hide_key(kind, i)}"} for i in lists[kind]]
+        keep = [i for i in items if i["hide"] not in hidden]
+        if items:
+            out[kind] = {"label": label, "count": len(keep), "items": keep[:LIST_MAX], "hidden": len(items) - len(keep)}
     return out
+
+
+# --- Als Text für den Auftrag an Claude ---------------------------------------------------------------------------
+def _line(kind: str, i: dict, base: str) -> str:
+    page = lambda nid: f"`{nid.removeprefix(base)}.md`"
+    if kind == "duplicates":
+        return f"„{i['title']}“: " + ", ".join(page(n["id"]) for n in i["notes"])
+    if kind == "missing_pages":
+        return f"„{i['target']}“, genannt in " + ", ".join(page(n["id"]) for n in i["notes"][:5])
+    if kind == "broken":
+        return f"{page(i['id'])}: `[[{i['target']}]]`"
+    if kind == "ambiguous":
+        return f"{page(i['id'])}: `[[{i['target']}]]` passt auf " + ", ".join(page(c) for c in i["candidates"][:5])
+    if kind == "sources":
+        return f"{page(i['id'])}: `{i['source']}`"
+    if kind == "conflicts":
+        return f"{page(i['id'])}, Abschnitt „{i['heading']}“"
+    if kind == "stale":
+        return f"{page(i['id'])}, zuletzt {i['date']}"
+    return page(i["id"])
+
+
+def as_text(found: dict, limit: int = TEXT_ITEMS, brain: str = "") -> str:
+    """Pfade gelten ab dem Ordner des Brains, dort startet Claude."""
+    base, parts = f"{brain}/" if brain else "", []
+    for kind, label in KINDS.items():
+        items = found.get(kind, {}).get("items") or []
+        if not items:
+            continue
+        lines = ["- " + _line(kind, i, base) for i in items[:limit]]
+        if found[kind]["count"] > limit:
+            lines.append(f"- … und {found[kind]['count'] - limit} weitere")
+        parts.append(f"{label}:\n" + "\n".join(lines))
+    return "\n\n".join(parts)

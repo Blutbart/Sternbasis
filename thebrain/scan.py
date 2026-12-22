@@ -1,4 +1,4 @@
-"""Scanner: findet Notizen im Tresor. Liest nur Verzeichnisse, nie Inhalte."""
+"""Scanner: findet Seiten, Anhänge und Originale (alles in einem Ordner `raw`). Liest nur Verzeichnisse, nie Inhalte."""
 import fnmatch
 import os
 import stat
@@ -15,6 +15,7 @@ ASSET_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")
 class ScanResult:
     notes: list = field(default_factory=list)
     assets: list = field(default_factory=list)
+    originals: list = field(default_factory=list)  # alle Dateien unter einem Ordner „raw“, jede Art
     skipped: list = field(default_factory=list)
     # NFC-Pfad -> echter Pfad auf der Platte, nur wo beide verschieden sind (Linux; macOS liefert NFD)
     disk_paths: dict = field(default_factory=dict)
@@ -37,8 +38,8 @@ def _split_rules(exclude: Sequence[str]):
 
 
 def rule_matcher(rules: Sequence[str]):
-    """Prüffunktion für Pfade im Tresor nach der Schreibweise der Ausschlüsse (Stufe 8b, Pflege-Ausschlüsse):
-    „/pfad/“ = Ordner ab Tresor-Wurzel, „name/“ = Ordnername überall, sonst Muster für den Dateinamen."""
+    """Prüffunktion für Pfade im Ordner nach der Schreibweise der Ausschlüsse (auch für ausgeblendete Funde):
+    „/pfad/“ = ab dem eingebundenen Ordner, „name/“ = Ordnername überall, sonst Muster für den Dateinamen."""
     root_dirs, dir_names, patterns = _split_rules([_nfc(r.strip()) for r in rules if isinstance(r, str)])
 
     def match(rel: str) -> bool:
@@ -56,10 +57,10 @@ def rule_matcher(rules: Sequence[str]):
 def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence[str] = ()) -> ScanResult:
     root = Path(root)
     if not root.is_dir():
-        raise FileNotFoundError(f"Tresor-Ordner nicht gefunden: {root}")
+        raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
     root_dirs, dir_names, patterns = _split_rules(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
-    notes, assets, skipped, disk_paths = [], [], [], {}
+    notes, assets, originals, skipped, disk_paths = [], [], [], [], {}
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root)
@@ -76,6 +77,7 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
                 continue
             kept.append(d)
         dirnames[:] = kept
+        in_raw = "raw" in rel_dir.casefold().split("/")
         for f in sorted(filenames):
             nf = _nfc(f)
             rel = f"{rel_dir}/{nf}" if rel_dir else nf
@@ -86,7 +88,9 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
                 continue
             low = f.lower()
             is_note = low.endswith(".md")
-            if not is_note and not low.endswith(ASSET_EXT):
+            is_asset = low.endswith(ASSET_EXT)
+            is_original = in_raw and not nf.startswith(".")
+            if not (is_note or is_asset or is_original):
                 continue
             full = os.path.join(dirpath, f)
             if os.path.islink(full):
@@ -102,8 +106,12 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             if not os.access(full, os.R_OK):
                 skipped.append((rel, "unlesbar"))
                 continue
-            (notes if is_note else assets).append(rel)
+            if is_note or is_asset:
+                (notes if is_note else assets).append(rel)
+            if is_original:
+                originals.append(rel)
             real = f"{rel_dir_disk}/{f}" if rel_dir_disk else f
             if real != rel:
                 disk_paths[rel] = real
-    return ScanResult(notes=sorted(notes), assets=sorted(assets), skipped=sorted(skipped), disk_paths=disk_paths)
+    return ScanResult(notes=sorted(notes), assets=sorted(assets), originals=sorted(originals), skipped=sorted(skipped),
+                      disk_paths=disk_paths)

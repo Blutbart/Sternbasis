@@ -1,16 +1,16 @@
-"""Kommentare (Stufe 7, V7–V11): eine Markdown-Datei je Notiz im Kommentar-Ordner des Tresors.
+"""Korrekturen zu Seiten: eine Markdown-Datei je Seite im Ordner „Kommentare“ des eingebundenen Ordners.
 
-Die Notiz selbst wird nie verändert. Geschrieben wird nur über vaultwrite.write_comment_file (mit Fingerabdruck).
-Format je Kommentar:
+Die Seite selbst wird dabei nie verändert. Geschrieben wird nur über vaultwrite.write_comment_file (mit Fingerabdruck).
+Format je Korrektur:
 
     ## 2026-11-30 17:12 · offen · k-7f3a
     Stelle: Zeile 12–14
     > Zitat
     <!-- umfeld: {"vor": "…", "nach": "…"} -->
 
-    Text des Kommentars
+    Text der Korrektur
 
-Text vor dem ersten Kommentar und alles, was von Hand in einem Abschnitt steht, bleibt beim Schreiben erhalten:
+Text vor der ersten Korrektur und alles, was von Hand in einem Abschnitt steht, bleibt beim Schreiben erhalten:
 unveränderte Abschnitte werden Byte für Byte übernommen.
 """
 import hashlib
@@ -62,7 +62,7 @@ class Comment:
 
 @dataclass
 class CommentFile:
-    preamble: str = ""           # Kopf und Text vor dem ersten Kommentar, unverändert
+    preamble: str = ""           # Kopf und Text vor der ersten Korrektur, unverändert
     comments: list = field(default_factory=list)
 
 
@@ -118,7 +118,7 @@ def _parse_block(block: list, raw: str) -> Comment:
 
 
 def _escape_text(text: str) -> str:
-    """Zeilen, die wie eine Kommentar-Überschrift aussehen, bekommen einen Rückstrich (sonst zerfällt die Datei)."""
+    """Zeilen, die wie die Überschrift einer Korrektur aussehen, bekommen einen Rückstrich (sonst zerfällt die Datei)."""
     return "\n".join("\\" + ln if _HEAD.match(ln) else ln for ln in text.split("\n"))
 
 
@@ -150,7 +150,7 @@ def render_file(f: CommentFile) -> str:
     return out
 
 
-# --- Verankerung (V9) ------------------------------------------------------------------------
+# --- Verankerung ----------------------------------------------------------------------------------
 _PREFIX = re.compile(r"^[ \t]{0,3}(?:(?:#{1,6}|>)[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?")
 _LINK_TARGET = re.compile(r"\]\([^)\n]*\)")
 _DROP = set("*_~[]`|#>=")
@@ -176,7 +176,7 @@ def _body_start(lines: list) -> int:
 
 
 def _norm_map(note_text: str):
-    """Normalisierter Text der Notiz (ohne Kopf) und je Zeichen die Zeile (ab 1) und die Stelle im Original."""
+    """Normalisierter Text der Seite (ohne Kopf) und je Zeichen die Zeile (ab 1) und die Stelle im Original."""
     lines = unicodedata.normalize("NFC", note_text.lstrip("﻿")).splitlines()
     chars, where = [], []
     for i in range(_body_start(lines), len(lines)):
@@ -227,7 +227,7 @@ def _context(lines: list, line: int, col: int, direction: int) -> str:
 
 
 def anchor(note_text: str, c: Comment):
-    """Aktuelle Stelle (von, bis) eines Kommentars, ("ganze", None) für die ganze Notiz, None = losgelöst."""
+    """Aktuelle Stelle (von, bis) einer Korrektur, ("ganze", None) für die ganze Seite, None = losgelöst."""
     if c.line_from is None:
         return "ganze", None
     if not c.quote:
@@ -245,7 +245,7 @@ def comment_rel(comment_dir: str, note_rel: str) -> str:
 
 
 def _read(root: Path, rel: str):
-    """(Inhalt, Fingerabdruck) einer Kommentar-Datei oder (None, "") wenn es sie nicht gibt."""
+    """(Inhalt, Fingerabdruck) einer Datei mit Korrekturen oder (None, "") wenn es sie nicht gibt."""
     try:
         p = vaultwrite.target(root, rel)
     except (ValueError, OSError):
@@ -254,7 +254,7 @@ def _read(root: Path, rel: str):
         return None, ""
     data = p.read_bytes()
     if not vaultwrite.is_comment_file(data):
-        raise CommentError(f"„{rel}“ ist keine Kommentar-Datei (im Kopf fehlt „typ: kommentare“).")
+        raise CommentError(f"„{rel}“ ist keine Datei mit Korrekturen (im Kopf fehlt „typ: kommentare“).")
     return data.decode("utf-8", errors="replace"), vaultwrite.fingerprint(p)
 
 
@@ -274,18 +274,18 @@ def _save(root: Path, comment_dir: str, note_rel: str, f: CommentFile, expected:
 
 def _check_text(text, required: bool = True) -> str:
     if not isinstance(text, str):
-        raise CommentError("Bitte einen Kommentar schreiben.")
+        raise CommentError("Schreib zuerst, was nicht stimmt.")
     text = _CONTROL.sub("", unicodedata.normalize("NFC", text.replace("\r\n", "\n"))).strip()
     if required and not text:
-        raise CommentError("Bitte einen Kommentar schreiben.")
+        raise CommentError("Schreib zuerst, was nicht stimmt.")
     if len(text) > TEXT_MAX:
-        raise CommentError(f"Der Kommentar ist zu lang (höchstens {TEXT_MAX:,} Zeichen).".replace(",", "."))
+        raise CommentError(f"Die Korrektur ist zu lang (höchstens {TEXT_MAX:,} Zeichen).".replace(",", "."))
     return text
 
 
 def _check_expected(f_fp: str, expected) -> None:
     if (expected or "") != (f_fp or ""):
-        raise vaultwrite.WriteConflict("Die Kommentare wurden inzwischen geändert. Bitte neu laden.")
+        raise vaultwrite.WriteConflict("Die Korrekturen wurden inzwischen geändert. Öffne die Seite neu.")
 
 
 def new_id(note_rel: str, created: str, text: str, taken: set) -> str:
@@ -301,7 +301,7 @@ def new_id(note_rel: str, created: str, text: str, taken: set) -> str:
 
 def add(root: Path, comment_dir: str, note_rel: str, note_text: str, quote: str, line, line_end, text: str,
         now, expected) -> dict:
-    """Neuer Kommentar. quote leer und line None = ganze Notiz. Schreibt nur die Kommentar-Datei."""
+    """Neue Korrektur. quote leer und line None = ganze Seite. Schreibt nur die Datei mit den Korrekturen."""
     text = _check_text(text)
     quote = _CONTROL.sub("", unicodedata.normalize("NFC", (quote or "").replace("\r\n", "\n"))).strip()
     quote = "\n".join(" ".join(q.split()) for q in quote.split("\n") if q.strip())[:QUOTE_MAX]
@@ -338,7 +338,7 @@ def _find(f: CommentFile, kid: str) -> Comment:
     for c in f.comments:
         if c.id == kid:
             return c
-    raise CommentError("Diesen Kommentar gibt es nicht (mehr).")
+    raise CommentError("Diese Korrektur gibt es nicht (mehr).")
 
 
 def update_text(root: Path, comment_dir: str, note_rel: str, kid: str, text: str, expected) -> str:
@@ -377,8 +377,8 @@ def mark_done(root: Path, comment_dir: str, note_rel: str, kids, now) -> list:
 
 
 def dismiss_open(root: Path, comment_dir: str, note_rel: str, now) -> list:
-    """Stufe 8b (7): alle offenen Kommentare zu einer Notiz verwerfen (z. B. weil sie gelöscht wurde).
-    Nur die Überschriften ändern sich, die Datei bleibt. Rückgabe: verworfene Kennungen."""
+    """Alle offenen Korrekturen zu einer Seite verwerfen, weil sie gelöscht wurde. Nur die Überschriften ändern
+    sich, die Datei bleibt. Liefert die verworfenen Kennungen."""
     f, fp = load(root, comment_dir, note_rel)
     ids = [c.id for c in f.comments if c.status == "offen"]
     if ids:
@@ -387,13 +387,26 @@ def dismiss_open(root: Path, comment_dir: str, note_rel: str, now) -> list:
 
 
 def reopen(root: Path, comment_dir: str, note_rel: str, kids) -> list:
-    """Verworfene Kommentare wieder öffnen (Zurücknehmen nach dem Löschen). Rückgabe: geöffnete Kennungen."""
+    """Erledigte oder verworfene Korrekturen wieder öffnen (nach dem Zurücknehmen). Liefert die geöffneten Kennungen."""
     f, fp = load(root, comment_dir, note_rel)
     want = set(kids or ())
-    ids = [c.id for c in f.comments if c.id in want and c.status == "verworfen"]
+    ids = [c.id for c in f.comments if c.id in want and c.status != "offen"]
     if ids:
         set_status(root, comment_dir, note_rel, ids, "offen", None, fp)
     return ids
+
+
+def move(root: Path, comment_dir: str, note_rel: str, new_rel: str) -> bool:
+    """Die Seite heißt jetzt anders: Ihre Korrekturen ziehen mit um. False, wenn es keine gibt."""
+    old = comment_rel(comment_dir, note_rel)
+    text, fp = _read(Path(root), old)
+    if text is None:
+        return False
+    vaultwrite.move_file(root, old, comment_rel(comment_dir, new_rel), fp, comment_dir)
+    f, fp = load(root, comment_dir, new_rel)
+    f.preamble = re.sub(r"(?m)^notiz:.*$", lambda _: f"notiz: {new_rel}", f.preamble, count=1)
+    _save(root, comment_dir, new_rel, f, fp)
+    return True
 
 
 def comment_dict(c: Comment, note_text) -> dict:
@@ -414,7 +427,7 @@ def list_for(root: Path, comment_dir: str, note_rel: str, note_text: str) -> dic
 
 
 def _note_of(text: str, rel_in_dir: str) -> str:
-    """Pfad der Notiz: aus `notiz:` im Kopf, sonst aus dem Dateipfad im Kommentar-Ordner."""
+    """Pfad der Seite: aus `notiz:` im Kopf, sonst aus dem Dateipfad im Ordner der Korrekturen."""
     for ln in text.splitlines()[1:40]:
         if ln.strip() in ("---", "..."):
             break
@@ -425,7 +438,7 @@ def _note_of(text: str, rel_in_dir: str) -> str:
 
 
 def list_all(root: Path, comment_dir: str, status: str, note_text_for) -> dict:
-    """Alle Kommentare des Tresors, nach Notiz gruppiert. note_text_for(rel) liefert den Text oder None (fehlt)."""
+    """Alle Korrekturen im eingebundenen Ordner, nach Seite gruppiert. note_text_for(rel) liefert den Text oder None (fehlt)."""
     root = Path(root)
     try:
         base = vaultwrite.target(root, vaultwrite.check_folder(comment_dir))

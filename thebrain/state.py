@@ -1,150 +1,102 @@
-"""Zustand der Oberfläche (aktiver Tresor, zuletzt geöffnet) in app_home/ui-state.json.
+"""Merkzettel der Oberfläche in app_home/ui-state.json: was zuletzt offen war, Gemerktes, Darstellung.
 
-„Zuletzt geöffnet“ wird nur für eingebundene Tresore gemerkt, höchstens MAX_VAULTS Einträge.
-Dazu Darstellung (appearance) und die gewählte Ansicht des Überblicks; ungültige Werte werden zum Standard.
-
-Liegt serverseitig, weil der Port bei jedem Start wechselt und Browser-Speicher dadurch verloren ginge.
+Liegt im Kern und nicht im Browser, weil der Port bei jedem Start wechselt. Ungültige Werte werden zum Standard.
+Einträge älterer Versionen bleiben in der Datei stehen, damit 0.10.1 mit ihnen weiter startet.
 """
 import json
-import os
-import tempfile
+import threading
 from pathlib import Path
 
-from .config import load_registry
+from .config import load_registry, write_json
 
-MAX_RECENT = 20
-MAX_VAULTS = 50
-MAX_FAVORITES = 500
-MAX_TRASH_MARKS = 500  # „zum Löschen vorgemerkt“ je Tresor (Stufe 8a), wie die Favoriten
-MAX_OPEN_FOLDERS = 2000  # aufgeklappte Ordner je Tresor
-MAX_CARE_HIDDEN = 2000  # Stufe 8b: ausgeblendete Pflege-Funde je Tresor („Art|Schlüssel“)
-PROFILE_NAME_MAX = 40
-# Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
-APPEARANCE = {
-    "theme": ("system", "light", "dark"),
-    "figure": ("brain", "ship", "reaper", "core", "custom"),
-    "glow": ("orange", "blue"),
-    "style": ("nebula", "stars"),
-    "reading": ("medium", "small", "large"),  # Schriftgröße des Lesetexts
-    "stars": ("normal", "few", "many"),  # Sterndichte im dunklen Himmel der Wolke
-    "shape": ("ring", "band", "brain", "constellation"),  # Form der Wolke (Ring, Nebelband, Gehirn, Sternbilder)
-}
-OVERVIEW_MODES = ("cloud", "layers", "list")
-# Knöpfe in der Seitenleiste, die man in den Einstellungen ausblenden kann
-SIDEBAR_BUTTONS = ("capture", "daily", "review", "plans", "tasks", "recent", "orphans", "backups")
+VIEWS = ("gehirn", "liste")
+CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large")}  # der erste ist der Standard
+SWITCHES = {"motion": True, "names": True}
+GLASS_MAX = 100
+VAULTS_MAX = 50
+# Listen je Ordner {Kennung: [Eintrag, …]} mit Höchstzahl
+LISTS = {"recent": 20, "favorites": 500, "trash_marks": 500, "care_hidden": 2000}
+ENTRY_MAX = 1000
+
+_lock = threading.Lock()
 
 
-def _appearance(data) -> dict:
-    data = data if isinstance(data, dict) else {}
-    out = {k: (data.get(k) if data.get(k) in allowed else allowed[0]) for k, allowed in APPEARANCE.items()}
-    out["motion"] = data["motion"] if isinstance(data.get("motion"), bool) else True
-    out["counts"] = data["counts"] if isinstance(data.get("counts"), bool) else False  # Zahlen in der Wolke
-    out["random"] = data["random"] if isinstance(data.get("random"), bool) else False  # Knopf „Zufällig“
-    out["shooting"] = data["shooting"] if isinstance(data.get("shooting"), bool) else True  # Sternschnuppe
-    out["today"] = data["today"] if isinstance(data.get("today"), bool) else True  # Stufe 8b: Heutiges leuchtet
-    out["satellites"] = data["satellites"] if isinstance(data.get("satellites"), bool) else True  # Skills/MCP
-    hidden = data.get("hidden") if isinstance(data.get("hidden"), list) else []
-    out["hidden"] = sorted({h for h in hidden if isinstance(h, str) and h in SIDEBAR_BUTTONS})
-    return out
+def _file(home) -> Path:
+    return Path(home) / "ui-state.json"
 
 
-def _profile(data) -> dict:
-    """Profil unten in der Seitenleiste: Anzeigename und ob ein eigenes Bild (Avatar) da ist."""
-    data = data if isinstance(data, dict) else {}
-    name = data.get("name") if isinstance(data.get("name"), str) else ""
-    name = " ".join(name.split())[:PROFILE_NAME_MAX]
-    return {"name": name, "avatar": data["avatar"] if isinstance(data.get("avatar"), bool) else False}
+def _raw(home) -> dict:
+    try:
+        data = json.loads(_file(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def _known_vaults(home: Path):
-    """Kennungen der eingebundenen Tresore; None, wenn vaults.json fehlerhaft ist (dann nichts verwerfen)."""
+def _known_vaults(home):
+    """Kennungen der eingebundenen Ordner; None, wenn vaults.json fehlerhaft ist (dann nichts verwerfen)."""
     try:
         return {v.id for v in load_registry(home)}
     except ValueError:
         return None
 
 
-def _clean(data, known=None) -> dict:
-    out = {"active_vault": "", "recent": {}, "favorites": {}, "trash_marks": {}, "open_folders": {}, "care_hidden": {}, "appearance": _appearance(None),
-           "overview_mode": OVERVIEW_MODES[0], "profile": _profile(None)}
-    if not isinstance(data, dict):
-        return out
-    out["profile"] = _profile(data.get("profile"))
-    out["appearance"] = _appearance(data.get("appearance"))
-    if data.get("overview_mode") in OVERVIEW_MODES:
-        out["overview_mode"] = data["overview_mode"]
-    av = data.get("active_vault")
-    if isinstance(av, str):
-        out["active_vault"] = av[:200]
-    recent = data.get("recent")
-    if isinstance(recent, dict):
-        for vid, ids in recent.items():
-            if len(out["recent"]) >= MAX_VAULTS:
-                break
-            if not (isinstance(vid, str) and isinstance(ids, list)):
-                continue
-            if known is not None and vid not in known:
-                continue
-            out["recent"][vid[:200]] = [i for i in ids if isinstance(i, str)][:MAX_RECENT]
-    out["favorites"] = _id_lists(data.get("favorites"), known, MAX_FAVORITES)
-    out["trash_marks"] = _id_lists(data.get("trash_marks"), known, MAX_TRASH_MARKS)
-    out["open_folders"] = _id_lists(data.get("open_folders"), known, MAX_OPEN_FOLDERS)
-    out["care_hidden"] = _id_lists(data.get("care_hidden"), known, MAX_CARE_HIDDEN)
+def _appearance(data) -> dict:
+    data = data if isinstance(data, dict) else {}
+    out = {k: data[k] if data.get(k) in allowed else allowed[0] for k, allowed in CHOICES.items()}
+    for k, default in SWITCHES.items():
+        out[k] = data[k] if isinstance(data.get(k), bool) else default
+    g = data.get("glass")
+    out["glass"] = g if isinstance(g, int) and not isinstance(g, bool) and 0 <= g <= GLASS_MAX else 0
     return out
 
 
-def _id_lists(data, known, limit) -> dict:
-    """{Tresor: [Kennung, …]} ohne Doppelte, leere Einträge und unbekannte Tresore."""
+def _lists(data, known, limit: int) -> dict:
     out = {}
-    if not isinstance(data, dict):
-        return out
-    for vid, ids in data.items():
-        if len(out) >= MAX_VAULTS:
-            break
-        if not (isinstance(vid, str) and isinstance(ids, list)):
+    for vid, items in (data.items() if isinstance(data, dict) else ()):
+        if not isinstance(vid, str) or not isinstance(items, list) or (known is not None and vid not in known):
             continue
-        if known is not None and vid not in known:
-            continue
-        clean, seen = [], set()
-        for i in ids:
-            if isinstance(i, str) and i and i not in seen:
-                seen.add(i)
-                clean.append(i[:1000])
-                if len(clean) >= limit:
-                    break
-        out[vid[:200]] = clean
+        clean = list(dict.fromkeys(i[:ENTRY_MAX] for i in items if isinstance(i, str) and i))[:limit]
+        if clean and len(out) < VAULTS_MAX:
+            out[vid] = clean
     return out
 
 
-def load_state(home: Path) -> dict:
-    f = Path(home) / "ui-state.json"
-    try:
-        return _clean(json.loads(f.read_text(encoding="utf-8")), _known_vaults(home))
-    except (OSError, ValueError):
-        return _clean(None)
+def _clean(data: dict, known) -> dict:
+    text = lambda k: data[k][:ENTRY_MAX] if isinstance(data.get(k), str) else ""
+    out = {"active_vault": text("active_vault"), "active_brain": text("active_brain"),
+           "view": data["view"] if data.get("view") in VIEWS else VIEWS[0],
+           "appearance": _appearance(data.get("appearance"))}
+    for key, limit in LISTS.items():
+        out[key] = _lists(data.get(key), known, limit)
+    return out
 
 
-def save_state(home: Path, data: dict) -> dict:
-    home = Path(home)
-    home.mkdir(parents=True, exist_ok=True)
-    clean = _clean(data, _known_vaults(home))
-    fd, tmp = tempfile.mkstemp(dir=home, prefix=".ui-state-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(clean, f, ensure_ascii=False, sort_keys=True, indent=1)
-        os.replace(tmp, home / "ui-state.json")
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+def load(home) -> dict:
+    return _clean(_raw(home), _known_vaults(home))
+
+
+def save(home, changes: dict) -> dict:
+    """Übernimmt nur, was in `changes` steht; Darstellung und Listen je Ordner werden einzeln ersetzt."""
+    if not isinstance(changes, dict):
+        raise ValueError("Ungültige Anfrage.")
+    with _lock:
+        raw = _raw(home)
+        merged = dict(raw)
+        for key, value in changes.items():
+            if key in LISTS or key == "appearance":
+                old = raw.get(key) if isinstance(raw.get(key), dict) else {}
+                merged[key] = {**old, **value} if isinstance(value, dict) else {}
+            elif key in ("active_vault", "active_brain", "view"):
+                merged[key] = value
+        clean = _clean(merged, _known_vaults(home))
+        old_look = raw.get("appearance") if isinstance(raw.get("appearance"), dict) else {}
+        write_json(_file(home), {**raw, **clean, "appearance": {**old_look, **clean["appearance"]}})
     return clean
 
 
-def unmark_trash(home: Path, vid: str, rels) -> dict:
-    """Vormerkung „zum Löschen“ für diese Notizen aufheben (nach dem Löschen). Ändert nur ui-state.json."""
-    data = load_state(home)
+def unmark_trash(home, vid: str, rels) -> dict:
+    """Vormerkung „zum Löschen“ aufheben (nach dem Löschen)."""
     drop = set(rels)
-    marks = data["trash_marks"].get(vid)
-    if marks is not None:
-        data["trash_marks"][vid] = [r for r in marks if r not in drop]
-    return save_state(home, data)
+    marks = load(home)["trash_marks"].get(vid, [])
+    return save(home, {"trash_marks": {vid: [r for r in marks if r not in drop]}})

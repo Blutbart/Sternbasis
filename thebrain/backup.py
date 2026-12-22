@@ -1,10 +1,10 @@
-"""Sicherungen: Kopien der Markdown-Dateien eines Tresors, bevor sich etwas ändern kann.
+"""Sicherungen: Kopien der Markdown-Dateien eines Ordners, bevor sich etwas ändern kann.
 
 Regeln:
-- Sicherungen liegen in den App-Daten (app_home/sicherungen/<Tresor>/<Stand>/), nie im Tresor.
+- Sicherungen liegen in den App-Daten (app_home/sicherungen/<Kennung>/<Stand>/), nie im eingebundenen Ordner.
 - Gesichert werden nur .md-Dateien, mit denselben Ausschlussregeln wie beim Einlesen; Verknüpfungen nie.
 - Zurückholen schreibt nur über vaultwrite (Fingerabdruck), vorher wird der aktuelle Stand gesichert.
-- Gelöscht wird im Tresor nichts. Gelöscht werden nur alte Sicherungen über der eingestellten Anzahl.
+- Im eingebundenen Ordner wird nichts gelöscht, nur alte Sicherungen über der eingestellten Anzahl.
 """
 import difflib
 import hashlib
@@ -20,7 +20,7 @@ from . import vaultwrite as vw
 from .scan import scan_vault
 
 LIMITS = (300 * 1024 * 1024, 20_000)  # Bytes, Dateien: darüber fragt die App nach
-SINGLE_KEEP = 50   # Einzelsicherungen (z. B. vor dem Setzen einer Wiedervorlage)
+SINGLE_KEEP = 50   # Einzelsicherungen (z. B. vor dem Übernehmen eines Vorschlags)
 DIFF_MAX_BYTES = 2 * 1024 * 1024
 _ID = re.compile(r"^\d{4}-\d{2}-\d{2} \d{6}(?:-\d{1,3})?$")
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
@@ -39,7 +39,7 @@ def _nfc(s: str) -> str:
 
 def base_dir(home, vault_id: str) -> Path:
     if not isinstance(vault_id, str) or not _VAULT_ID.match(vault_id):
-        raise ValueError("Ungültiger Tresor.")
+        raise ValueError("Unbekannter Ordner.")
     return Path(home) / "sicherungen" / vault_id
 
 
@@ -56,7 +56,7 @@ def _check_outside(home, root) -> None:
     real_home = os.path.realpath(home)
     real_root = os.path.realpath(root)
     if real_home == real_root or real_home.startswith(real_root + os.sep):
-        raise ValueError("Die App-Daten liegen im Tresor. Sicherungen werden dort nicht angelegt.")
+        raise ValueError("Die App-Daten liegen im eingebundenen Ordner. Sicherungen werden dort nicht angelegt.")
 
 
 def _mkdir_private(p: Path) -> None:
@@ -157,7 +157,7 @@ def _prune(home, vault_id: str, keep: int, single: bool) -> None:
 
 def create(home, vault_id: str, root, folder_rel: str, reason: str, clock, *, exclude=(), limits=LIMITS,
            keep: int = 10, skip_files=()) -> dict:
-    """Sichert alle .md unter folder_rel ('' = ganzer Tresor). Über limits kommt BackupTooLarge."""
+    """Sichert alle .md unter folder_rel ('' = alles). Über limits kommt BackupTooLarge."""
     root = Path(root)
     _check_outside(home, root)
     folder = vw.check_folder(folder_rel) if folder_rel else ""
@@ -239,7 +239,7 @@ def info(home, vault_id: str, backup_id: str) -> dict:
 
 
 def _current(root: Path, rel: str):
-    """Aktuelle Datei im Tresor (Pfad) oder None, wenn sie fehlt oder eine Verknüpfung ist."""
+    """Aktuelle Datei (Pfad) oder None, wenn sie fehlt oder eine Verknüpfung ist."""
     try:
         p = vw.target(root, rel)
     except (ValueError, FileNotFoundError):
@@ -254,7 +254,7 @@ def _sha(p: Path) -> str:
 
 
 def compare(home, vault_id: str, backup_id: str, root, exclude=(), skip_files=()) -> dict:
-    """Vergleicht einen Stand mit dem Tresor: geändert (mit Fingerabdruck), neu, fehlend, gleich."""
+    """Vergleicht einen Stand mit dem Ordner: geändert (mit Fingerabdruck), neu, fehlend, gleich."""
     root = Path(root)
     data = info(home, vault_id, backup_id)
     changed, missing, same = [], [], 0
@@ -298,6 +298,11 @@ def _saved_bytes(home, vault_id: str, backup_id: str, entry: dict) -> bytes:
     return data
 
 
+def read_file(home, vault_id: str, backup_id: str, rel: str) -> bytes:
+    """Inhalt einer Datei aus einer Sicherung, geprüft gegen ihre Prüfsumme."""
+    return _saved_bytes(home, vault_id, backup_id, _entry(info(home, vault_id, backup_id), rel))
+
+
 def _text(data: bytes) -> list:
     return data.decode("utf-8", errors="replace").splitlines()
 
@@ -312,9 +317,7 @@ def diff(home, vault_id: str, backup_id: str, root, rel: str) -> dict:
     if len(old) > DIFF_MAX_BYTES or len(new) > DIFF_MAX_BYTES:
         return {"path": entry["path"], "lines": [], "too_large": True, "exists": p is not None}
     lines = []
-    for ln in difflib.unified_diff(_text(old), _text(new), lineterm="", n=3):
-        if ln.startswith(("---", "+++")):
-            continue
+    for ln in list(difflib.unified_diff(_text(old), _text(new), lineterm="", n=3))[2:]:  # ohne die zwei Kopfzeilen
         if ln.startswith("@@"):
             lines.append(["@", ln])
         else:
@@ -324,7 +327,7 @@ def diff(home, vault_id: str, backup_id: str, root, rel: str) -> dict:
 
 
 def undo(home, vault_id: str, backup_id: str, root, rel: str, expected: str, clock, keep: int = SINGLE_KEEP) -> dict:
-    """Zurücknehmen (Stufe 7, K5): holt die Datei aus einer Einzelsicherung zurück, aber nur, wenn sie seit dem
+    """Zurücknehmen: holt die Datei aus einer Einzelsicherung zurück, aber nur, wenn sie seit dem
     Schreiben unverändert ist (Fingerabdruck). Vorher wird der jetzige Stand gesichert."""
     root = Path(root)
     if not isinstance(expected, str) or not expected:

@@ -3,7 +3,7 @@
 Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“. Der Kern ruft sie auf
 (Pfad über THEBRAIN_PDF_HELPER). Ohne Hülle (Tests, Linux) passiert nichts, die Suche hat dann keine PDF-Treffer.
 
-Der Text liegt in den App-Daten (pdftext/<Tresor>.sqlite), nie im Tresor. Neu gelesen werden nur neue oder
+Der Text liegt in den App-Daten (pdftext/<Kennung>.sqlite), nie im eingebundenen Ordner. Neu gelesen werden nur neue oder
 geänderte PDFs (Pfad, Größe, Änderungszeit). Fehler (kaputt, verschlüsselt, zu groß) werden gemerkt, damit
 nicht jeder Lauf es neu versucht.
 
@@ -30,7 +30,6 @@ EMPTY_CHARS = 20                 # Seite mit weniger Zeichen gilt als leer (Scan
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
 IMAGE_MIN_BYTES = 30 * 1024      # kleiner: meist Symbole, wird übersprungen
 IMAGE_MAX_BYTES = 30 * 1024 * 1024
-MARK_START, MARK_END = "\x02", "\x03"
 SF_DATALESS = 0x40000000  # macOS: Datei liegt nur in iCloud, ist nicht geladen
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
 
@@ -41,7 +40,7 @@ class PdfError(Exception):
 
 def db_path(home, vault_id: str) -> Path:
     if not isinstance(vault_id, str) or not _VAULT_ID.match(vault_id):
-        raise ValueError("Ungültiger Tresor.")
+        raise ValueError("Ungültige Kennung des Ordners.")
     return Path(home) / "pdftext" / f"{vault_id}.sqlite"
 
 
@@ -135,8 +134,8 @@ def _empty_pages(pages: list) -> int:
 
 def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int = MAX_BYTES,
            max_pages: int = MAX_PAGES, ocr: bool = False, image_paths=()) -> dict:
-    """Bringt den Zwischenspeicher auf den Stand der PDFs (und mit ocr der Bilder) im Tresor.
-    Pfade relativ zum Tresor. runner(path) liest normal, runner(path, "ocr") und runner(path, "image") erkennen."""
+    """Bringt den Zwischenspeicher auf den Stand der PDFs (und mit ocr der Bilder) im Ordner.
+    Pfade ab dem eingebundenen Ordner. runner(path) liest normal, runner(path, "ocr") und runner(path, "image") erkennen."""
     out = {"read": 0, "errors": 0, "skipped": 0, "removed": 0, "ocr": 0, "images": 0}
     if runner is None:
         return out
@@ -247,7 +246,7 @@ def _fts_query(query: str) -> str:
 
 
 def search(home, vault_id: str, query: str, limit: int = 8) -> list:
-    """PDF-Seiten zur Suche: [{path, page, snippet}], beste zuerst. Ohne Zwischenspeicher leer."""
+    """PDF-Seiten zur Suche: [{path, page, text}], beste zuerst. Ohne Zwischenspeicher leer."""
     q = _fts_query(query)
     p = db_path(home, vault_id)
     if not q or not p.is_file():
@@ -258,8 +257,8 @@ def search(home, vault_id: str, query: str, limit: int = 8) -> list:
         return []
     try:
         rows = con.execute(
-            "SELECT path, page, snippet(pdf_fts, 2, ?, ?, '…', 12) FROM pdf_fts WHERE pdf_fts MATCH ? "
-            "ORDER BY bm25(pdf_fts), path, page LIMIT ?", (MARK_START, MARK_END, q, limit)).fetchall()
+            "SELECT path, page, body FROM pdf_fts WHERE pdf_fts MATCH ? ORDER BY bm25(pdf_fts), path, page LIMIT ?",
+            (q, limit)).fetchall()
         try:
             marked = {(r[0], r[1]) for r in con.execute("SELECT path, page FROM ocr_pages")}
         except sqlite3.Error:
@@ -268,7 +267,7 @@ def search(home, vault_id: str, query: str, limit: int = 8) -> list:
         return []
     finally:
         con.close()
-    return [{"path": r[0], "page": int(r[1]), "snippet": r[2], "kind": "image" if int(r[1]) == 0 else "pdf",
+    return [{"path": r[0], "page": int(r[1]), "text": r[2], "kind": "image" if int(r[1]) == 0 else "pdf",
              "ocr": int(r[1]) == 0 or (r[0], int(r[1])) in marked} for r in rows]
 
 

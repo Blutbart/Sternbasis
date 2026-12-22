@@ -5,7 +5,6 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from .config import VaultConfig
-from .note import Note
 
 
 @dataclass
@@ -29,7 +28,7 @@ def _common_prefix(a: str, b: str) -> int:
 
 
 class LinkIndex:
-    """Löst Verweisziele zu Notiz-ids und Anhang-Pfaden auf (gleiche Regeln wie der Indexer)."""
+    """Löst Verweisziele zu Kennungen von Seiten und Anhang-Pfaden auf (gleiche Regeln wie der Indexer)."""
 
     def __init__(self, note_ids=(), assets=()):
         self._by_base: dict = {}
@@ -46,6 +45,21 @@ class LinkIndex:
         src_dir = posixpath.dirname(source_id)
         return sorted(cands, key=lambda c: (-_common_prefix(src_dir, posixpath.dirname(c)), c))[0]
 
+    @staticmethod
+    def _own_wiki(source_id: str, cands: list) -> list:
+        """Nur die Seiten im Wiki des eigenen Brains, sonst alle: Jedes Brain hat einen Index, und ein Original in raw/
+        heißt oft wie seine Quellenseite. Beides ist keine Frage."""
+        best, own = -1, cands
+        for c in cands:
+            brain, wiki, _ = f"/{c}".partition("/wiki/")
+            if not wiki or not f"/{source_id}".startswith(brain + "/"):
+                continue
+            if len(brain) > best:
+                best, own = len(brain), []
+            if len(brain) == best:
+                own.append(c)
+        return own
+
     def resolve_note(self, source_id: str, target: str):
         if target.lower().endswith(".md"):
             target = target[:-3]
@@ -56,7 +70,7 @@ class LinkIndex:
         cands = self._by_base.get(base, [])
         if "/" in tkey:
             cands = [c for c in cands if _key(c) == tkey or _key(c).endswith("/" + tkey)]
-        cands = sorted(set(cands))
+        cands = self._own_wiki(source_id, sorted(set(cands)))
         if not cands:
             return None, []
         if len(cands) == 1:
@@ -112,7 +126,7 @@ def _parent(c: str) -> str:
 
 
 def cluster_map(notes: list, vault: VaultConfig) -> dict:
-    """Notiz-id -> Cluster-id. Ordner bis cluster_depth, zu kleine Cluster gehen im Oberordner auf."""
+    """Kennung der Seite -> Cluster-id. Ordner bis cluster_depth, zu kleine Cluster gehen im Oberordner auf."""
     if vault.cluster_mode == "tag":
         return {n.id: (sorted(n.tags, key=str.casefold)[0] if n.tags else "") for n in notes}
     depth = max(int(vault.cluster_depth), 1)

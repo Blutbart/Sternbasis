@@ -1,4 +1,4 @@
-"""Automatisches Neu-Einlesen: erkennt Dateiänderungen im Tresor ohne Inhalte zu lesen.
+"""Automatisches Neu-Einlesen: erkennt Dateiänderungen in den Ordnern, ohne Inhalte zu lesen.
 
 Der Kern fragt in festen Abständen nur Verzeichnisse und Dateiangaben (Größe, Änderungszeit) ab.
 Neu eingelesen wird erst, wenn sich etwas geändert hat und eine Prüfung lang Ruhe ist
@@ -8,6 +8,7 @@ import hashlib
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -15,17 +16,18 @@ from .config import effective_exclude, load_registry
 from .scan import scan_vault
 
 INTERVAL = 4.0
+PAUSE_MAX = 120.0  # auch über eine langsame Verbindung wird spätestens so oft nachgesehen
 log = logging.getLogger("thebrain")
 
 
 def signature(root: Path, exclude, extra=()) -> str:
-    """Fingerabdruck über Pfad, Größe und Änderungszeit aller Notizen und Anhänge."""
+    """Fingerabdruck über Pfad, Größe und Änderungszeit aller Seiten, Anhänge und Originale."""
     try:
         scan = scan_vault(Path(root), exclude, extra_exclude_files=extra)
     except OSError:
         return "fehlt"
     h = hashlib.sha256()
-    for rel in scan.notes + scan.assets:
+    for rel in sorted({*scan.notes, *scan.assets, *scan.originals}):
         disk = scan.disk_paths.get(rel, rel)
         try:
             st = os.stat(os.path.join(root, disk))
@@ -36,17 +38,17 @@ def signature(root: Path, exclude, extra=()) -> str:
 
 
 class Watcher:
-    """tick() prüft alle Tresore mit watch = True. reindex(vault_id) liefert True, wenn eingelesen wurde."""
+    """tick() prüft alle Ordner mit watch = True. reindex(vault_id) liefert True, wenn eingelesen wurde."""
 
     def __init__(self, home: Path, reindex: Callable[[str], bool], sig=signature):
         self.home = Path(home)
         self.reindex = reindex
         self.sig = sig
-        self.indexed: dict = {}  # Tresor -> Signatur beim letzten Einlesen
-        self.pending: dict = {}  # Tresor -> geänderte Signatur, wartet auf Ruhe
+        self.indexed: dict = {}  # Ordner -> Signatur beim letzten Einlesen
+        self.pending: dict = {}  # Ordner -> geänderte Signatur, wartet auf Ruhe
 
     def tick(self) -> list:
-        """Eine Prüfrunde. Liefert die Tresore, die neu eingelesen wurden."""
+        """Eine Prüfrunde. Liefert die Ordner, die neu eingelesen wurden."""
         done = []
         try:
             vaults = load_registry(self.home)
@@ -86,10 +88,18 @@ class Watcher:
         self.pending.pop(vault_id, None)
 
 
-def run(watcher: Watcher, stop: threading.Event, interval: float = INTERVAL) -> None:
-    while not stop.wait(interval):
+def pause(seconds: float) -> float:
+    """Wartezeit bis zum nächsten Blick: das Zehnfache dessen, was der letzte gedauert hat (schont eine NAS)."""
+    return min(PAUSE_MAX, max(INTERVAL, 10 * seconds))
+
+
+def run(watcher: Watcher, stop: threading.Event) -> None:
+    wait = INTERVAL
+    while not stop.wait(wait):
+        t0 = time.monotonic()
         try:
             for vid in watcher.tick():
-                log.info("Tresor %s nach Dateiänderung neu eingelesen", vid)
+                log.info("Ordner %s nach Dateiänderung neu eingelesen", vid)
         except Exception:  # der Wächter darf den Kern nie mitreißen
             log.exception("Fehler beim Prüfen auf Dateiänderungen")
+        wait = pause(time.monotonic() - t0)

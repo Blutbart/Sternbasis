@@ -1,21 +1,18 @@
-"""Wissenszuwachs (Stufe 8b, Punkt 3): was heute dazukam, abgeleitet aus den Einlese-Läufen.
+"""Wissenszuwachs: seit wann es jede Seite gibt, abgeleitet aus den Einlese-Läufen.
 
-Beim Einlesen merkt sich die App in den App-Daten (vaults/<Tresor>/growth.json), an welchem Tag sie eine Notiz
-zum ersten Mal sah, und die Tageszahlen (Notizen, Wörter, Verweise). Der erste Lauf ist der Ausgangsstand und
-zählt nicht als „neu“. Die Datei ist abgeleitet, wird nie von Hand bearbeitet und ändert nichts im Tresor.
+Beim Einlesen merkt sich die App in den App-Daten (vaults/<Kennung>/growth.json), an welchem Tag sie eine Seite
+zum ersten Mal sah, und die Tageszahlen (Seiten, Wörter, Verweise). Der erste Lauf ist der Ausgangsstand und
+zählt nicht als „neu“. Die Datei ist abgeleitet, wird nie von Hand bearbeitet und ändert nichts im eingebundenen Ordner.
 „Heute“ kommt immer als Parameter (Tests hängen nicht von der Uhr ab).
 """
 import json
 import os
-import sqlite3
 import tempfile
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 VERSION = 1
 KEEP_DAYS = 400
-HISTORY_DAYS = 14
-LIST_MAX = 200
 
 
 def _file(home, vid: str) -> Path:
@@ -73,52 +70,3 @@ def update(home, vid: str, notes, links: int, today: date) -> dict:
     data = {"version": VERSION, "baseline": old.get("baseline") or day, "first_seen": fs, "days": days}
     _save(home, vid, data)
     return data
-
-
-def _local_day(ts: float) -> date:
-    return datetime.fromtimestamp(ts).date()
-
-
-def view(home, vid: str, db: Path, today: date, day_of=_local_day, hour_of=None) -> dict:
-    """Zahlen für die Tafel „Heute“ und das Leuchten in der Wolke."""
-    hour_of = hour_of or (lambda ts: datetime.fromtimestamp(ts).hour)
-    data = load(home, vid)
-    day = today.isoformat()
-    rows = []
-    if Path(db).is_file():
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        try:
-            rows = con.execute("SELECT id, title, mtime FROM notes ORDER BY id").fetchall()
-        finally:
-            con.close()
-    fs = data.get("first_seen", {})
-    new, changed, hours = [], [], [0] * 24
-    for nid, title, mtime in rows:
-        is_new = fs.get(nid) == day
-        touched = bool(mtime) and day_of(mtime) == today
-        if is_new:
-            new.append({"id": nid, "title": title})
-        elif touched:
-            changed.append({"id": nid, "title": title})
-        if (is_new or touched) and mtime and day_of(mtime) == today:
-            hours[hour_of(mtime)] += 1
-    days = data.get("days", {})
-    cur = days.get(day)
-    new_by_day: dict = {}
-    for d in fs.values():
-        if d:
-            new_by_day[d] = new_by_day.get(d, 0) + 1
-    history = []
-    for k in range(HISTORY_DAYS - 1, -1, -1):
-        d = (today - timedelta(days=k)).isoformat()
-        e = days.get(d)
-        history.append({"date": d, "notes": e.get("notes") if e else None, "words": e.get("words") if e else None,
-                        "new": new_by_day.get(d, 0)})
-    return {
-        "today": day, "baseline": data.get("baseline", ""), "tracked": bool(data),
-        "new": new[:LIST_MAX], "changed": changed[:LIST_MAX], "new_count": len(new), "changed_count": len(changed),
-        "hours": hours,
-        "words_delta": (cur.get("words", 0) - cur.get("w0", cur.get("words", 0))) if cur else 0,
-        "notes_delta": (cur.get("notes", 0) - cur.get("n0", cur.get("notes", 0))) if cur else 0,
-        "days": history,
-    }

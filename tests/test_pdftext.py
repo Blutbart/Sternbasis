@@ -92,10 +92,9 @@ class PdfTextTests(unittest.TestCase):
         self.assertEqual(len(pdftext.search(self.home, "u", "Seite4")), 1)
         self.assertEqual(pdftext.search(self.home, "u", "Seite5"), [])
 
-    def test_search_snippet_marks(self):
+    def test_search_gives_the_text_of_the_page(self):
         self.update()
-        h = pdftext.search(self.home, "t", "haus")[0]
-        self.assertIn("\x02Haus\x03", h["snippet"])
+        self.assertIn("Haus", pdftext.search(self.home, "t", "haus")[0]["text"])
 
     def test_run_helper_parses_and_rejects(self):
         with self.assertRaises(pdftext.PdfError):

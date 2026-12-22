@@ -7,8 +7,7 @@ from pathlib import Path
 
 from .graph import LinkIndex
 
-SCHEMA = 5  # 1.0: Schlagwörter als Liste (JSON), damit Leerzeichen darin erhalten bleiben
-MARK_START, MARK_END = "\x02", "\x03"
+SCHEMA = 5  # Version der Tabellen; ist die Datei älter, wird neu eingelesen
 
 
 def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=()) -> None:
@@ -21,9 +20,8 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
     try:
         con.execute(
             "CREATE TABLE notes(id TEXT PRIMARY KEY, path TEXT, title TEXT, cluster TEXT, tags TEXT, "
-            "size INTEGER, words INTEGER, mtime REAL, review TEXT, chars INTEGER)"
+            "size INTEGER, words INTEGER, mtime REAL, chars INTEGER)"
         )
-        con.execute("CREATE TABLE tasks(note_id TEXT, line INTEGER, text TEXT, done INTEGER DEFAULT 0)")
         con.execute("CREATE TABLE props(note_id TEXT, key TEXT, value TEXT)")
         con.execute("CREATE INDEX props_key ON props(key)")
         con.execute("CREATE TABLE sections(note_id TEXT, level INTEGER, heading TEXT, line INTEGER, end_line INTEGER, "
@@ -39,12 +37,10 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
         for n in sorted(notes, key=lambda x: x.id):
             tags = " ".join(n.tags)
             con.execute(
-                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?)",
                 (n.id, n.path, n.title, clusters.get(n.id, ""), json.dumps(n.tags, ensure_ascii=False), n.size,
-                 n.words, n.mtime, n.review, n.chars),
+                 n.words, n.mtime, n.chars),
             )
-            con.executemany("INSERT INTO tasks VALUES (?,?,?,?)", [(n.id, line, text, 0) for line, text in n.tasks]
-                            + [(n.id, line, text, 1) for line, text in n.done_tasks])
             con.executemany("INSERT INTO props VALUES (?,?,?)", [(n.id, k, v) for k, v in sorted(n.props.items())])
             con.executemany("INSERT INTO sections VALUES (?,?,?,?,?,?)", [(n.id, *sec) for sec in n.sections])
             con.execute(
@@ -132,7 +128,7 @@ def outlinks(db_path: Path, note_id: str) -> list:
 
 
 def note_paths(db_path: Path) -> list:
-    """Dateipfade aller Notizen (relativ zum Tresor)."""
+    """Dateipfade aller Seiten (ab dem eingebundenen Ordner)."""
     con = _connect(db_path)
     if con is None:
         return []
@@ -143,7 +139,7 @@ def note_paths(db_path: Path) -> list:
 
 
 def asset_paths(db_path: Path, limit: int) -> list:
-    """Pfade der Anhänge (relativ zum Tresor), sortiert, höchstens limit."""
+    """Pfade der Anhänge (ab dem eingebundenen Ordner), sortiert, höchstens limit."""
     con = _connect(db_path)
     if con is None:
         return []
@@ -176,6 +172,21 @@ def note_meta(db_path: Path, note_id: str):
     return {"id": r[0], "path": r[1], "title": r[2], "cluster": r[3], "tags": json.loads(r[4] or "[]")}
 
 
+def note_copy(db_path: Path, note_id: str):
+    """Eine Seite, wie sie beim letzten Einlesen war: path, title, tags, words, body und props (Kopf-Felder)."""
+    con = _connect(db_path)
+    if con is None:
+        return None
+    try:
+        row = con.execute("SELECT n.path, n.title, n.tags, n.words, f.body FROM notes n JOIN notes_fts f ON f.id = n.id "
+                          "WHERE n.id = ?", (note_id,)).fetchone()
+        props = con.execute("SELECT key, value FROM props WHERE note_id = ? ORDER BY rowid", (note_id,)).fetchall()
+    finally:
+        con.close()
+    return row and {"path": row[0], "title": row[1], "tags": json.loads(row[2] or "[]"), "words": row[3],
+                    "body": row[4] or "", "props": dict(props)}
+
+
 def list_notes(db_path: Path) -> list:
     con = _connect(db_path)
     if con is None:
@@ -202,43 +213,32 @@ def _fts_query(query: str) -> str:
     return " ".join(f'"{w}"*' for w in words)
 
 
-def search(db_path: Path, query: str, limit: int = 20) -> list:
-    q = _fts_query(query)
+def search(db_path: Path, query: str, limit: int = 20, folder: str = "") -> list:
+    """Beste Treffer zuerst. folder: nur Seiten in diesem Ordner."""
+    q, prefix = _fts_query(query), f"{folder}/" if folder else ""
     if not q or not Path(db_path).exists():
         return []
     con = sqlite3.connect(db_path)
     try:
         rows = con.execute(
-            "SELECT id, title, snippet(notes_fts, 3, ?, ?, '…', 12) FROM notes_fts "
-            "WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts, 0, 5.0, 3.0, 1.0), id LIMIT ?",
-            (MARK_START, MARK_END, q, limit),
+            "SELECT id, title, body FROM notes_fts "
+            "WHERE notes_fts MATCH ? AND substr(id, 1, ?) = ? ORDER BY bm25(notes_fts, 0, 5.0, 3.0, 1.0), id LIMIT ?",
+            (q, len(prefix), prefix, limit),
         ).fetchall()
     except sqlite3.Error:
         return []
     finally:
         con.close()
-    return [{"id": r[0], "title": r[1], "snippet": r[2]} for r in rows]
-
-
-def open_tasks(db_path: Path, done: bool = False) -> list:
-    """Alle offenen (oder mit done=True alle erledigten) Aufgaben: [(Notiz-Kennung, Titel, Zeile, Text)]."""
-    con = _connect(db_path)
-    if con is None:
-        return []
-    try:
-        return con.execute("SELECT t.note_id, n.title, t.line, t.text FROM tasks t JOIN notes n ON n.id = t.note_id "
-                           "WHERE t.done = ? ORDER BY t.note_id, t.line", (1 if done else 0,)).fetchall()
-    finally:
-        con.close()
+    return [{"id": r[0], "title": r[1], "body": r[2]} for r in rows]
 
 
 def connect(db_path: Path):
-    """Nur lesende Verbindung (aktuelles Schema) oder None. Für Auswertungen in care.py und check.py."""
+    """Nur lesende Verbindung (aktuelles Schema) oder None. Für Auswertungen in care.py."""
     return _connect(db_path)
 
 
 def recent_notes(db_path: Path, since: float, limit: int = 500) -> list:
-    """Notizen mit Änderungszeit ab since, neueste zuerst: [(id, title, mtime)]."""
+    """Seiten mit Änderungszeit ab since, neueste zuerst: [(id, title, mtime)]."""
     con = _connect(db_path)
     if con is None:
         return []

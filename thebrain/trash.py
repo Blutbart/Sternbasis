@@ -1,15 +1,16 @@
-"""Löschliste (Stufe 8a): vorgemerkte Notizen nach Bestätigung in den Papierkorb von macOS.
+"""Löschliste: vorgemerkte Seiten nach Bestätigung in den Papierkorb von macOS.
 
 Regeln:
-- nur Notizen, die in den App-Daten zum Löschen vorgemerkt sind (ui-state.json, trash_marks)
+- nur Seiten, die zum Löschen vorgemerkt sind (ui-state.json, trash_marks)
 - nur Dateien mit dem Fingerabdruck aus der Vorschau (sonst „inzwischen geändert“, übersprungen)
-- Anhänge nur auf Wunsch und nur, wenn keine andere Notiz sie einbindet oder auf sie verweist; vorsichtig:
-  auch ausgeschlossene, noch nicht eingelesene Notizen, Canvas- und HTML-Dateien, die den Dateinamen nennen, zählen
+- Anhänge nur auf Wunsch und nur, wenn keine andere Seite sie einbindet oder auf sie verweist; vorsichtig:
+  auch ausgeschlossene, noch nicht eingelesene Seiten, Canvas- und HTML-Dateien, die den Dateinamen nennen, zählen
 - vorher eine Sicherung „Vor dem Löschen“; misslingt sie, wird nichts entfernt
 - entfernt wird nur über vaultwrite.move_to_trash (Papierkorb über die Hülle), nie endgültig
 - 5 Minuten lang lässt sich das Löschen zurücknehmen (Dateien werden exklusiv neu angelegt)
-- Stufe 8b: Gebrauchsdateien (CLAUDE.md, AGENTS.md, STATUS.md …) sind geschützt; offene Kommentare zu gelöschten
-  Notizen werden auf Wunsch verworfen und beim Zurücknehmen wieder geöffnet
+- geschützt sind Anweisungen und Überblicksdateien (CLAUDE.md, AGENTS.md, README.md …) und die Grundseiten eines
+  Brains (Startseite, Index, Log, meine Arbeitsregeln)
+- offene Korrekturen zu gelöschten Seiten werden verworfen und beim Zurücknehmen wieder geöffnet
 """
 import json
 import os
@@ -21,11 +22,13 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
-from . import backup, comments, config, state, vaultwrite
+from . import backup, comments, config, state, vaultwrite, vorlagen
 from .note import parse_note
 from .store import backlinks, load_link_index, note_meta
 
 REASON = "Vor dem Löschen"
+PROTECTED = {"claude.md", "agents.md", "gemini.md", "status.md", "readme.md", "uebergabe.md", "entscheidungen.md",
+             "ideen.md"}
 UNDO_SECONDS = 300
 HELPER_TIMEOUT = 30
 _MDLINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -79,13 +82,13 @@ def _all_notes(db: Path) -> list:
 
 
 def _asset_refs(root: Path, v, rel: str, nid: str, index) -> set:
-    """Anhänge, auf die eine Notiz verweist (eingebunden, als Wikilink oder Markdown-Verweis)."""
+    """Anhänge, auf die eine Seite verweist (eingebunden, als Wikilink oder Markdown-Verweis)."""
     p = root / rel
     try:
         raw = p.read_bytes()
     except OSError:
         return set()
-    note = parse_note(rel, raw, v.title_keys, v.tag_keys, review_key=v.review_field)
+    note = parse_note(rel, raw, v.title_keys, v.tag_keys)
     targets = list(note.embeds) + [link.target for link in note.links]
     text = raw.decode("utf-8", errors="replace")
     targets += [m.group(1) for m in _MDLINK.finditer(text) if "://" not in m.group(1)]
@@ -111,7 +114,7 @@ _REF_READ_MAX = 5 * 1024 * 1024
 
 
 def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
-    """Anhänge, deren Dateiname in einer anderen Datei (Notiz, Canvas, HTML) auf der Platte vorkommt, auch in
+    """Anhänge, deren Dateiname in einer anderen Datei (Seite, Canvas, HTML) auf der Platte vorkommt, auch in
     ausgeschlossenen oder noch nicht eingelesenen. Grob und deshalb vorsichtig: im Zweifel bleibt der Anhang."""
     names = {a: {os.path.basename(a), quote(os.path.basename(a))} for a in assets}
     used = set()
@@ -138,7 +141,7 @@ def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
 
 
 def _exclusive_assets(root: Path, v, db: Path, chosen: set, rows: list) -> list:
-    """Anhänge, die nur in den gewählten Notizen vorkommen (sonst in keiner Notiz und keiner anderen Datei)."""
+    """Anhänge, die nur in den gewählten Seiten vorkommen (sonst in keiner Seite und keiner anderen Datei)."""
     index = load_link_index(db)
     mine, others, skip = set(), set(), set()
     for nid, rel, *_ in rows:
@@ -163,8 +166,8 @@ def _open_comments(root: Path, v, rel: str) -> int:
 
 
 def candidates(home, vid: str, ids) -> dict:
-    """Spalten der Löschliste: Titel, Ordner, Größe, Änderungszeit, Zahl der Notizen, die hierher verweisen,
-    Fingerabdruck; dazu die Anhänge, die nur in diesen Notizen vorkommen."""
+    """Spalten der Löschliste: Titel, Ordner, Größe, Änderungszeit, Zahl der Seiten, die hierher verweisen,
+    Fingerabdruck; dazu die Anhänge, die nur in diesen Seiten vorkommen."""
     v = config.get_vault(home, vid)
     root, db = Path(v.path), _db(home, vid)
     rows = _all_notes(db)
@@ -179,7 +182,7 @@ def candidates(home, vid: str, ids) -> dict:
         dangling += len(outside)
         notes.append({"id": nid, "path": rel, "title": title, "folder": os.path.dirname(rel), "size": size or 0,
                       "mtime": mtime or 0, "incoming": len(refs), "incoming_outside": len(outside),
-                      "fp": _fp(root, rel), "protected": is_usage_file(v, rel), "comments_open": _open_comments(root, v, rel)})
+                      "fp": _fp(root, rel), "protected": is_protected(rel), "comments_open": _open_comments(root, v, rel)})
     attachments = []
     for a in (_exclusive_assets(root, v, db, chosen_set, rows) if chosen else []):
         fp = _fp(root, a)
@@ -195,21 +198,20 @@ def candidates(home, vid: str, ids) -> dict:
 
 
 # --- Löschen ----------------------------------------------------------------------------------
-def is_usage_file(v, rel: str) -> bool:
-    """Gebrauchsdatei laut Einstellung des Tresors (nur der Dateiname zählt, ohne Groß/Klein)."""
-    name = unicodedata.normalize("NFC", rel).rsplit("/", 1)[-1].casefold()
-    return name in {unicodedata.normalize("NFC", u).casefold() for u in (v.usage_files or [])}
+def is_protected(rel: str) -> bool:
+    """Anweisungen, Überblicksdateien und Grundseiten eines Brains (ohne Groß/Klein)."""
+    parts = unicodedata.normalize("NFC", rel).casefold().split("/")
+    return parts[-1] in PROTECTED or (parts[-2:-1] == ["wiki"] and parts[-1][:-3] in vorlagen.CORE_PAGES)
 
 
-def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, clock, now,
-           dismiss_comments: bool = False) -> dict:
-    """Legt die bestätigten Notizen (und auf Wunsch ihre Anhänge) in den Papierkorb. Ergebnis je Datei:
+def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, clock, now) -> dict:
+    """Legt die bestätigten Seiten (und auf Wunsch ihre Anhänge) in den Papierkorb. Ergebnis je Datei:
     deleted, changed, missing, unmarked, error. clock: Uhr für die Sicherung, now: Sekunden fürs Zurücknehmen."""
     if runner is None:
         raise TrashError("In den Papierkorb geht es nur in der Mac-App.")
     v = config.get_vault(home, vid)
     root, db = Path(v.path), _db(home, vid)
-    marks = set(state.load_state(home)["trash_marks"].get(vid, []))
+    marks = set(state.load(home)["trash_marks"].get(vid, []))
     expected = expected if isinstance(expected, dict) else {}
     results, todo, keep_ids = [], [], []
     for nid in dict.fromkeys(ids):
@@ -222,9 +224,9 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
         if meta is None or not _fp(root, rel):
             results.append({"id": nid, "path": rel, "kind": "note", "status": "missing", "message": "Gibt es nicht mehr."})
             continue
-        if is_usage_file(v, rel):
+        if is_protected(rel):
             results.append({"id": nid, "path": rel, "kind": "note", "status": "protected",
-                            "message": "Gebrauchsdatei (z. B. Anweisungen für Claude), wird nicht gelöscht."})
+                            "message": "Gehört zum Grundgerüst des Brains und wird nicht gelöscht."})
             continue
         if expected.get(rel) != _fp(root, rel):
             results.append({"id": nid, "path": rel, "kind": "note", "status": "changed",
@@ -274,15 +276,14 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
         except (OSError, ValueError) as e:
             warning = f"Gelöscht, aber die Vormerkung ließ sich nicht aufheben: {e}"[:300]
     dismissed = {}
-    if dismiss_comments and done_notes:
-        for rel in done_notes.values():
-            try:
-                kids = comments.dismiss_open(root, v.comment_dir, rel, clock())
-            except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError) as e:
-                warning = warning or f"Gelöscht, aber Kommentare zu {rel} ließen sich nicht verwerfen: {e}"[:300]
-                continue
-            if kids:
-                dismissed[rel] = kids
+    for rel in done_notes.values():
+        try:
+            kids = comments.dismiss_open(root, v.comment_dir, rel, clock())
+        except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError) as e:
+            warning = warning or f"Gelöscht, aber Korrekturen zu {rel} ließen sich nicht verwerfen: {e}"[:300]
+            continue
+        if kids:
+            dismissed[rel] = kids
     token = ""
     if done:
         token = secrets.token_urlsafe(16)
@@ -309,12 +310,11 @@ def undo(home, vid: str, token: str, now) -> dict:
         _UNDO.pop(token, None)
     v = config.get_vault(home, vid)
     root = Path(v.path)
-    data = backup.info(home, vid, entry["backup"])
+    backup.info(home, vid, entry["backup"])  # fehlt die Sicherung, geht gar nichts
     results = []
     for rel in entry["files"]:
         try:
-            raw = backup._saved_bytes(home, vid, entry["backup"], backup._entry(data, rel))
-            vaultwrite.create_file(root, rel, raw)
+            vaultwrite.create_file(root, rel, backup.read_file(home, vid, entry["backup"], rel))
         except FileExistsError:
             results.append({"path": rel, "status": "taken", "message": "Der Platz ist schon belegt, nicht angelegt."})
             continue
@@ -323,7 +323,7 @@ def undo(home, vid: str, token: str, now) -> dict:
             continue
         results.append({"path": rel, "status": "restored", "message": ""})
     restored = {r["path"] for r in results if r["status"] == "restored"}
-    back_ids = [nid for nid, rel in entry["notes"].items() if rel in restored]  # nur Notizen, die selbst zurückkamen
+    back_ids = [nid for nid, rel in entry["notes"].items() if rel in restored]  # nur Seiten, die selbst zurückkamen
     reopened = 0
     for rel, kids in (entry.get("comments") or {}).items():
         if rel in restored:
@@ -332,8 +332,6 @@ def undo(home, vid: str, token: str, now) -> dict:
             except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError):
                 pass
     if back_ids:
-        st = state.load_state(home)
-        marks = st["trash_marks"].get(vid, [])
-        st["trash_marks"][vid] = marks + [i for i in back_ids if i not in marks]
-        state.save_state(home, st)
+        marks = state.load(home)["trash_marks"].get(vid, [])
+        state.save(home, {"trash_marks": {vid: marks + [i for i in back_ids if i not in marks]}})
     return {"results": results, "restored": len(restored), "backup": entry["backup"], "comments_reopened": reopened}
