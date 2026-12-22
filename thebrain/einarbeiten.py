@@ -75,7 +75,7 @@ def _launch(home, clock, vault, brain: str, paths, reindex) -> dict:
     if not text.strip():
         raise ValueError("Es gibt nichts Neues zum Einarbeiten.")
     prompt = auftraege.inbox(clock().date().isoformat(), text)
-    return arbeit.start(home, clock, vault, brain, "eingang", prompt, reindex=reindex)
+    return arbeit.start(home, clock, vault, brain, "eingang", prompt, reindex=reindex, needs=paths)
 
 
 def request(home, clock, vault, brain: str, paths=None, *, reindex) -> dict:

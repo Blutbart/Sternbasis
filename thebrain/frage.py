@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from . import arbeit, auftraege, brains, claude_code, config, runs, settings
+from . import arbeit, auftraege, brains, claude_code, config, runs, settings, sperren
 from . import vaultwrite as vw
 from .render import RenderContext
 from .store import load_link_index, note_meta
@@ -81,7 +81,7 @@ def forget(home, vid: str) -> None:
 def _folder(vault, brain: str) -> tuple:
     """(Startordner, Pfad davor)."""
     root = Path(vault.path)
-    rel = "" if brain in ("", brains.FOLDER) else vw.check_folder(brain)
+    rel = "" if brain in ("", brains.FOLDER) else vw.check_folder(brain, known=True)
     folder = root / rel if rel else root
     if not folder.is_dir():
         raise FileNotFoundError("Den Ordner dieses Brains gibt es gerade nicht.")
@@ -106,6 +106,7 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=s
     else:
         prompt = auftraege.ask(today, question, whole)
     path, stored = claude_code.locate(home), settings.load(home)
+    hide = sperren.hidden(config.effective_exclude(vault), prefix.rstrip("/"))
 
     def keep(run):
         if run.status == "done" and run.result:
@@ -115,7 +116,7 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=s
 
     return runs.start(home, clock, path, vault=vault.id, brain=brain, folder=folder, title=question, prompt=prompt,
                       kind="frage", level="lesen", resume=resume, model=stored["model_ask"], max_turns=TURNS,
-                      minutes=MINUTES, after=keep, meta={"frage": question, "nach": previous}, popen=popen)
+                      minutes=MINUTES, hide=hide, after=keep, meta={"frage": question, "nach": previous}, popen=popen)
 
 
 def context(home, vid: str, brain: str) -> RenderContext:

@@ -5,9 +5,11 @@ Regeln:
 - Rechte je Stufe als feste Argumentliste (PERMISSIONS), nie mit Befehlen (Bash) oder Web-Werkzeugen, nie
   --dangerously-skip-permissions. Immer --permission-prompts none: Was eine Rückfrage bräuchte, wird abgelehnt.
   Bewusst ohne --allowedTools: Ein dort erlaubtes Werkzeug gilt auch außerhalb des Startordners. Ohne die Liste
-  bleiben Lesen und Ändern im Startordner. `protect` sperrt darin noch Dateien und Ordner gegen Änderungen.
-  Beides mit Claude Code 2.1.355 nachgeprüft.
+  bleiben Lesen und Ändern im Startordner. `protect` sperrt darin noch Dateien und Ordner gegen Änderungen, `hide`
+  auch gegen Lesen (Muster aus sperren.py). Beides mit Claude Code 2.1.355 nachgeprüft.
 - before() läuft vor dem Start (Sicherung), after(run) nach dem Ende und bevor die nächste Arbeit beginnen darf.
+- Endet die App mittendrin, gilt der Lauf danach als abgeschnitten („cut“). Was Claude bis dahin angefasst hat, steht
+  in den Ereignissen. Ist Claude schon fertig und nur after() nicht, bleibt sein Ergebnis stehen.
 - Höchstdauer über die Uhr (tick), Abbrechen beendet die ganze Prozessgruppe.
 - Protokoll in den App-Daten: laeufe/<id>.json (Zusammenfassung, schon beim Start) und laeufe/<id>.jsonl
   (Ereignisse), Ordner 0700, Dateien 0600, nie im Brain. Fragen haben die Endung „-f“.
@@ -19,9 +21,10 @@ import secrets
 import subprocess
 import threading
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 
-from . import claude_code
+from . import claude_code, config
 
 TOOLS_READ = "Read,Glob,Grep"
 PERMISSIONS = {
@@ -39,14 +42,14 @@ CUT = "Die App wurde beendet, bevor der Lauf fertig war."
 _ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}(-f)?$")
 _SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$")
 _MODEL = re.compile(r"^[a-z0-9][a-z0-9.\[\]-]{0,79}$")
-_PROTECT = re.compile(r"^[^()\x00-\x1f]{1,1000}$")
+_PATTERN = re.compile(r"/[^()\x00-\x1f]{1,1000}")
 
 
 class RunBusy(Exception):
     """Der Platz ist gerade belegt."""
 
 
-def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=None, protect=()) -> list:
+def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=()) -> list:
     if level not in PERMISSIONS:
         raise ValueError("Unbekannte Rechte-Stufe.")
     out = [*BASE_ARGS, *PERMISSIONS[level]]
@@ -62,10 +65,10 @@ def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=No
         out += ["--max-turns", str(int(max_turns))]
     if schema:
         out += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
-    if protect:
-        if not all(_PROTECT.match(p) for p in protect):
+    if protect or hide:
+        if not all(_PATTERN.fullmatch(p) for p in (*protect, *hide)):
             raise ValueError("Ungültiger Pfad in der Sperre.")
-        out += ["--disallowedTools", *(f"Edit(./{p})" for p in protect)]
+        out += ["--disallowedTools", *(f"Edit({p})" for p in protect), *(f"Read({p})" for p in hide)]
     return out
 
 
@@ -103,29 +106,37 @@ class Run:
             self.version += 1
             self.news.notify_all()
 
-    def add(self, ev: dict) -> None:
+    def add(self, ev: dict, seen: "list | None" = None) -> None:
+        """Erst auf die Platte, dann in den Speicher: Nach einem harten Ende fehlt nichts, was schon zu sehen war.
+        seen: die Liste (gelesen oder geändert), in die das Ziel gehört."""
         with self.news:
-            if len(self.events) >= EVENTS_MAX:
-                return
-            ev = dict(ev, n=len(self.events))
-            self.events.append(ev)
-        try:
-            _write_private(_dir(self.home) / f"{self.id}.jsonl", json.dumps(ev, ensure_ascii=False) + "\n", True)
-        except OSError:
-            pass
-        self.bump()
+            if len(self.events) < EVENTS_MAX:
+                ev = dict(ev, n=len(self.events))
+                try:
+                    _write_private(_dir(self.home) / f"{self.id}.jsonl", json.dumps(ev, ensure_ascii=False) + "\n", True)
+                except OSError:
+                    pass
+                self.events.append(ev)
+            if seen is not None and ev["target"] not in seen:
+                seen.append(ev["target"])
+            self.bump()
 
-    def summary(self) -> dict:
+    def record(self) -> dict:
+        """So steht der Lauf im Protokoll."""
         s = self.spec
         dur = max(0, int((self.ended - self.started).total_seconds())) if self.ended else None
         return {"id": self.id, "vault": s["vault"], "brain": s["brain"], "folder": s["folder"], "title": s["title"],
                 "kind": s["kind"], "level": s["level"], "resume_of": s["resume_of"],
                 "started": self.started.isoformat(timespec="seconds"),
                 "ended": self.ended.isoformat(timespec="seconds") if self.ended else "", "duration_s": dur,
-                "status": "running" if self.open else self.status, "checking": self.open and self.status != "running",
+                "status": self.status, "checking": self.open and self.status != "running",
                 "session": self.session, "backup": self.backup, "read": list(self.read), "changed": list(self.changed),
                 "denials": list(self.denials), "result": self.result, "answer": self.answer, "cost": self.cost,
                 "error": self.error, "reason": self.reason, "meta": dict(self.meta)}
+
+    def summary(self) -> dict:
+        """Für alle anderen ist er erst zu Ende, wenn auch die Nachprüfung fertig ist."""
+        return {**self.record(), **({"status": "running"} if self.open else {})}
 
 
 _lock = threading.Lock()
@@ -150,10 +161,15 @@ def _write_private(p: Path, text: str, append: bool = False) -> None:
 
 def _save(home, data: dict) -> None:
     try:
-        _write_private(_dir(home) / f"{data['id']}.json", json.dumps(data, ensure_ascii=False, indent=1))
+        config.write_json(_dir(home) / f"{data['id']}.json", data, private=True)
     except OSError:
         return
     _prune(home)
+
+
+def _remove(home, run_id: str) -> None:
+    for ext in (".json", ".jsonl"):
+        (_dir(home) / f"{run_id}{ext}").unlink(missing_ok=True)
 
 
 def _load(p: Path):
@@ -165,8 +181,29 @@ def _load(p: Path):
     if not isinstance(data, dict):
         return None
     if data.get("status") == "running":
-        data.update(status="cut", error=CUT, checking=False)
+        data.update(status="cut", error=CUT, **_from_events(p.with_suffix(".jsonl"), data.get("started", "")))
+    data["checking"] = False
     return data
+
+
+def _from_events(p: Path, started: str) -> dict:
+    """Was ein abgeschnittener Lauf gelesen und geändert hat und wann das letzte Lebenszeichen kam."""
+    try:
+        lines, ended = p.read_text(encoding="utf-8").splitlines(), datetime.fromtimestamp(int(p.stat().st_mtime))
+        seconds = int((ended - datetime.fromisoformat(started)).total_seconds())
+    except (OSError, ValueError):
+        return {}
+    lists = {"read": [], "changed": []}
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue   # die letzte Zeile kann halb sein
+        target, seen = ev.get("target", ""), lists.get(_list_of(ev.get("name", "")))
+        inside = target and not os.path.isabs(target) and ".." not in target.split("/")   # siehe _take
+        if ev.get("kind") == "tool" and seen is not None and inside and target not in seen:
+            seen.append(target)
+    return {**lists, "ended": ended.isoformat(timespec="seconds"), "duration_s": max(0, seconds)}
 
 
 def _prune(home) -> None:
@@ -178,8 +215,7 @@ def _prune(home) -> None:
                 if rid in _active.values():
                     continue
                 _runs.pop(rid, None)
-            for ext in (".json", ".jsonl"):
-                (d / f"{rid}{ext}").unlink(missing_ok=True)
+            _remove(home, rid)
 
 
 # --- Mitlesen -------------------------------------------------------------------------------------
@@ -195,6 +231,11 @@ def _rel_to(folder: str, target: str) -> str:
     return ""
 
 
+def _list_of(tool: str) -> str:
+    """In welche Liste des Laufs gehört, was dieses Werkzeug anfasst?"""
+    return "read" if tool == "Read" else "changed" if tool in CHANGE_TOOLS else ""
+
+
 def _drain(stream, tail: list) -> None:
     """Leert die Fehlerausgabe nebenher und behält nur das Ende. Ohne das füllt sich die Röhre: Claude Code
     wartet dann auf uns und wir auf Claude Code, der Lauf bleibt hängen."""
@@ -207,7 +248,7 @@ def _drain(stream, tail: list) -> None:
 
 def _take(run: Run, ev: dict) -> bool:
     """Verarbeitet ein Ereignis. True beim Ergebnis."""
-    kind, folder = ev["kind"], run.spec["folder"]
+    kind, folder, seen = ev["kind"], run.spec["folder"], None
     if kind in ("partial_start", "partial"):
         run.partial = "" if kind == "partial_start" else run.partial + ev["text"]
         run.bump()
@@ -221,11 +262,8 @@ def _take(run: Run, ev: dict) -> bool:
     if kind == "tool":
         run.partial = ""  # der Text davor war nur eine Bemerkung
         rel = _rel_to(folder, ev["target"]) if ev["target"] else ""
-        seen = run.read if ev["name"] == "Read" else run.changed if ev["name"] in CHANGE_TOOLS else None
-        if rel and seen is not None:
-            if rel not in seen:
-                seen.append(rel)
-            ev = dict(ev, target=rel)
+        if rel and _list_of(ev["name"]):
+            seen, ev = {"read": run.read, "changed": run.changed}[_list_of(ev["name"])], dict(ev, target=rel)
     if kind == "result":
         run.session = ev["session"] or run.session
         run.denials, run.cost, run.answer = ev["denials"], ev["cost"], ev["answer"]
@@ -234,7 +272,7 @@ def _take(run: Run, ev: dict) -> bool:
         else:
             run.result = ev["text"]
         ev = {k: ev[k] for k in ("kind", "subtype", "error")}
-    run.add(ev)
+    run.add(ev, seen)
     return kind == "result"
 
 
@@ -261,12 +299,13 @@ def _follow(run: Run, after) -> None:
     run.status = run.stop_reason or ("error" if run.error else "done")
     run.bump()
     if after:
+        _save(run.home, run.record())   # Endet die App während der Nachprüfung, ist Claudes Antwort nicht verloren.
         try:
             after(run)
         except Exception as e:  # noqa: BLE001 – auch dann muss der Platz frei werden
             run.status, run.error = "error", f"Fehler beim Nachprüfen: {e}"
     run.open = False
-    _save(run.home, run.summary())
+    _save(run.home, run.record())
     with _lock:
         if _active.get(run.slot) == run.id:
             del _active[run.slot]
@@ -275,13 +314,14 @@ def _follow(run: Run, after) -> None:
 
 # --- Starten und Beenden --------------------------------------------------------------------------
 def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str, kind: str, level: str,
-          brain: str = "", resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(),
+          brain: str = "", resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(),
           minutes: int = 30, before=None, after=None, meta=None, popen=subprocess.Popen) -> dict:
     """Startet einen Lauf. before() sichert vorher und liefert die Kennung der Sicherung; scheitert es, startet
-    nichts. after(run) läuft nach dem Ende und darf status, error und meta ändern. Liefert die Zusammenfassung."""
+    nichts. after(run) läuft nach dem Ende und darf status, error und meta ändern. Liefert die Zusammenfassung.
+    Von einem Start, der nicht gelingt, bleibt nichts zurück."""
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("Der Auftrag ist leer.")
-    run_args = args(level, resume, model, max_turns, schema, protect)
+    run_args = args(level, resume, model, max_turns, schema, protect, hide)
     folder = Path(folder).absolute()
     if not folder.is_dir():
         raise FileNotFoundError("Ordner nicht gefunden.")
@@ -291,6 +331,7 @@ def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str
             raise RunBusy("Claude beantwortet gerade eine Frage." if slot == "frage" else
                           "Claude arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
         _active[slot] = ""
+    run = None
     try:
         backup = before() if before else ""
         now = clock()
@@ -299,16 +340,19 @@ def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str
                    "title": " ".join(str(title or "Auftrag").split())[:200], "resume_of": resume or "",
                    "minutes": minutes, "meta": dict(meta or {})})
         run.backup = str(backup or "")
-        _save(home, run.summary())
+        with _lock:
+            _runs[run.id] = run
+            _active[slot] = run.id
+        _save(home, run.record())
         run.proc = claude_code.start_stream(path, folder, prompt, run_args, popen)
         claude_code.keep_awake(run.proc.pid)
     except BaseException:
         with _lock:
             _active.pop(slot, None)
+            _runs.pop(run.id if run else "", None)
+        if run:
+            _remove(home, run.id)
         raise
-    with _lock:
-        _runs[run.id] = run
-        _active[slot] = run.id
     run.thread = threading.Thread(target=_follow, args=(run, after), daemon=True)
     run.thread.start()
     return run.summary()
@@ -418,22 +462,22 @@ def step(events: list) -> str:
     return ""
 
 
-def set_meta(home, run_id: str, key: str, value) -> dict:
-    """Ändert einen Eintrag in meta, im Speicher und im Protokoll. Liefert meta."""
+def set_meta(home, run_id: str, **changes) -> dict:
+    """Ändert Einträge in meta, im Speicher und im Protokoll. Liefert meta."""
     run = get(home, run_id)
-    data = run.summary() if isinstance(run, Run) else run
-    data["meta"] = {**(data.get("meta") or {}), key: value}
     if isinstance(run, Run):
-        run.meta[key] = value
+        run.meta.update(changes)
+        data = run.record()
+    else:
+        data = {**run, "meta": {**(run.get("meta") or {}), **changes}}
     _save(home, data)
     return data["meta"]
 
 
 def list_runs(home) -> list:
     """Die aufgehobenen Läufe, neueste zuerst, ohne Ereignisse und Ergebnistext."""
-    out = {p.stem: _load(p) for p in _dir(home).glob("*.json") if _ID.match(p.stem)}
-    for run in active():
-        out[run.id] = run.summary()
+    out = {run.id: run.summary() for run in active()}
+    out.update({p.stem: _load(p) for p in _dir(home).glob("*.json") if _ID.match(p.stem) and p.stem not in out})
     rows = [out[k] for k in sorted(out, reverse=True) if out[k]]
     for r in rows:
         r.pop("result", None)

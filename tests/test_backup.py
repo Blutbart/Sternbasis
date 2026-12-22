@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import stat
@@ -6,7 +7,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tests.helpers import make_vault
+from tests.helpers import Drive, make_vault
 from thebrain import backup, vaultwrite
 
 
@@ -74,6 +75,62 @@ class BackupTests(unittest.TestCase):
         listed = [b["id"] for b in backup.list_backups(self.home, "t")]
         self.assertEqual(listed, list(reversed(ids[-3:])))  # neueste zuerst
         self.assertEqual(len(list((self.home / "sicherungen" / "t").iterdir())), 3)
+
+    def test_the_new_one_is_never_removed(self):
+        """Ging die Uhr einmal vor, heißen alte Sicherungen jünger als die von eben."""
+        for _ in range(3):
+            self.make(keep=3)
+        self.clock.t = datetime(2020, 1, 1)
+        made = self.make(keep=3)["id"]
+        self.assertIn(made, [b["id"] for b in backup.list_backups(self.home, "t")])
+
+    def test_removing_and_extra_data(self):
+        a, b = self.make(keep=None)["id"], self.make(keep=None)["id"]
+        for _ in range(12):
+            self.make(keep=None)
+        self.assertEqual(len(backup.list_backups(self.home, "t")), 14, "ohne keep wird nichts aufgeräumt")
+        backup.save_extra(self.home, "t", b, {"dateien": {"x.pdf": [1, 2]}})
+        self.assertEqual(backup.load_extra(self.home, "t", b), {"dateien": {"x.pdf": [1, 2]}})
+        self.assertEqual(backup.load_extra(self.home, "t", a), {})
+        d = backup.backup_dir(self.home, "t", b)
+        self.assertEqual(stat.S_IMODE(os.stat(d / backup.EXTRA).st_mode), 0o600)
+        backup.remove(self.home, "t", b)
+        self.assertFalse(d.exists())
+        backup.remove(self.home, "t", b)   # schon weg: kein Fehler
+        backup.prune(self.home, "t", 2, spare=a)
+        left = [x["id"] for x in backup.list_backups(self.home, "t")]
+        self.assertEqual((len(left), a in left), (3, True))
+
+    def test_only_the_wanted_folder_is_read(self):
+        """Auf einem Netzlaufwerk kostet jede Datei Zeit. Ein Brain ist oft nur ein kleiner Teil des Ordners."""
+        drive = Drive(self, self.root)
+        self.make("Projekt")
+        self.assertEqual([p for _, p in drive.calls if p.endswith("a.md") or "Archiv" in p], [])
+
+    def test_never_half_a_backup(self):
+        """Fällt das Laufwerk weg oder ist eine Seite unlesbar, gibt es keine Sicherung statt einer mit Lücken."""
+        drive = Drive(self, self.root)
+        self.make(keep=None)
+        steps = len(drive.calls)
+        for error in (errno.EIO, errno.ENOENT):
+            for k in range(steps):
+                drive.drop(k, error)
+                with self.subTest(error=error, after=k), self.assertRaises(OSError):
+                    self.make(keep=None)
+        drive.drop(error=errno.EACCES, only=lambda p: p.endswith("b.md"), call="open")
+        with self.assertRaisesRegex(OSError, "„Projekt/b.md“ ließ sich nicht sichern: Der Zugriff ist nicht erlaubt."):
+            self.make(keep=None)
+        self.assertEqual(len(backup.list_backups(self.home, "t")), 1)
+
+    def test_names_with_a_space_at_the_edge(self):
+        make_vault(self.root, {"Rezepte /brot.md": "alt"})
+        b = self.make()
+        self.assertEqual(backup.read_file(self.home, "t", b["id"], "Rezepte /brot.md"), b"alt")
+        (self.root / "Rezepte /brot.md").write_text("neu")
+        c = backup.compare(self.home, "t", b["id"], self.root, exclude=self.exclude)
+        self.assertEqual([x["path"] for x in c["changed"]], ["Rezepte /brot.md"])
+        got = backup.restore(self.home, "t", b["id"], self.root, {"Rezepte /brot.md": c["changed"][0]["fp"]}, self.clock)
+        self.assertEqual(([r["status"] for r in got["results"]], (self.root / "Rezepte /brot.md").read_text()), (["ok"], "alt"))
 
     def test_same_second_gets_own_id(self):
         fixed = datetime(2030, 5, 6, 7, 8, 9)

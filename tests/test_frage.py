@@ -62,6 +62,15 @@ class AskTests(unittest.TestCase):
             "zeit": "2030-01-06T09:00:00", "session": "sitzung-1", "nach": "", "uebernommen": ""}])
         self.assertEqual((self.home / "fragen.json").stat().st_mode & 0o777, 0o600)
 
+    def test_what_is_not_read_in_stays_hidden_from_claude(self):
+        """Wer einen Ordner unter „Nicht einlesen“ stellt, will ihn auch nicht in einer Antwort wiederfinden."""
+        config.update_vault(self.home, "ablage", {"exclude": ["/Haus/wiki/Privat/", "Tagebuch/"]})
+        self.ask("Was?")
+        self.ask("Was?", brain="*")
+        first, second = [c["argv"][c["argv"].index("--disallowedTools") + 1:] for c in self.calls()]
+        self.assertEqual(first, ["Read(/wiki/Privat/**)", "Read(/**/Tagebuch/**)"])
+        self.assertEqual(second, ["Read(/Haus/wiki/Privat/**)", "Read(/**/Tagebuch/**)", "Read(/Kommentare/**)"])
+
     def test_failed_questions_are_not_kept(self):
         run = self.ask("Was?", {"fail": ["success", "Not logged in · Please run /login"]})
         self.assertEqual((run["status"], run["reason"]), ("error", "login"))

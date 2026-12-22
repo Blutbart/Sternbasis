@@ -4,13 +4,16 @@ Regeln:
 - nur Pfade innerhalb des Ordners, ohne „..“, ohne Symlinks auf dem Weg
 - neue Dateien werden exklusiv angelegt (eine vorhandene Datei wird nie überschrieben)
 - Ersetzen nur mit Fingerabdruck: die Datei muss seit dem Lesen unverändert sein
+- unter dem richtigen Namen steht immer eine ganze Datei, auch wenn beim Schreiben die Verbindung abreißt
 - gelöscht wird nur, was in der Löschliste bestätigt ist, und nur in den Papierkorb von macOS (über die Hülle),
   vorher legt die App eine Sicherung an. Endgültig gelöscht wird nie etwas.
 """
+import functools
 import hashlib
 import os
 import re
 import tempfile
+import threading
 import unicodedata
 from pathlib import Path
 
@@ -20,15 +23,33 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _UNSAFE_NAME = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f\x7f]')
 
 
+_guard = threading.Lock()
+_locks: dict = {}        # eingebundener Ordner → Sperre
+_left: dict = {}         # was beim Abreißen der Verbindung liegen blieb → nur wegräumen, wenn es leer ist?
+
+
 class WriteConflict(Exception):
     """Die Datei wurde seit dem Lesen verändert (oder es gibt sie nicht mehr)."""
 
 
-def check_rel(rel: str) -> str:
-    """Prüft einen Pfad relativ zum eingebundenen Ordner und liefert ihn in NFC. Wirft ValueError."""
+def _alone(fn):
+    """In jedem eingebundenen Ordner schreibt immer nur ein Faden der App. Sonst könnte zwischen Prüfen und Schreiben ein
+    anderer dazwischenkommen, und seine Änderung wäre weg, ohne dass es jemand erfährt."""
+    @functools.wraps(fn)
+    def wrapped(root, *args, **kw):
+        with _guard:
+            lock = _locks.setdefault(os.fspath(root), threading.RLock())
+        with lock:
+            return fn(root, *args, **kw)
+    return wrapped
+
+
+def check_rel(rel: str, known: bool = False) -> str:
+    """Prüft einen Pfad relativ zum eingebundenen Ordner und liefert ihn in NFC. Wirft ValueError.
+    known: Den Namen gibt es schon oder gab es. Dann sind Leerzeichen am Rand erlaubt, neu vergibt die App keine."""
     if not isinstance(rel, str):
         raise ValueError("Ungültiger Pfad.")
-    rel = unicodedata.normalize("NFC", rel.strip())
+    rel = unicodedata.normalize("NFC", rel if known else rel.strip())
     if not rel or rel.startswith("/") or "\\" in rel or _CONTROL.search(rel):
         raise ValueError(f"Ungültiger Pfad „{rel}“.")
     for part in rel.split("/"):
@@ -36,16 +57,16 @@ def check_rel(rel: str) -> str:
             raise ValueError(f"Ungültiger Pfad „{rel}“.")
         if part.startswith(".") and part not in ALLOWED_DOT_PARTS:
             raise ValueError(f"Ungültiger Pfad „{rel}“: versteckte Ordner sind nicht erlaubt.")
-        if part != part.strip() or len(part.encode("utf-8")) > MAX_PART_BYTES:
+        if (part != part.strip() and not known) or len(part.encode("utf-8")) > MAX_PART_BYTES:
             raise ValueError(f"Ungültiger Pfad „{rel}“.")
     return rel
 
 
-def check_folder(rel: str) -> str:
+def check_folder(rel: str, known: bool = False) -> str:
     """Wie check_rel, für Ordner; Schrägstriche am Ende sind erlaubt."""
     if not isinstance(rel, str):
         raise ValueError("Ungültiger Ordner.")
-    return check_rel(rel.strip().rstrip("/"))
+    return check_rel((rel if known else rel.strip()).rstrip("/"), known)
 
 
 def safe_stem(text: str, limit: int = 80, fallback: str = "Ohne Titel") -> str:
@@ -90,7 +111,7 @@ def _walk(root: Path, rel: str, create: bool) -> Path:
 
 def target(root: Path, rel: str) -> Path:
     """Geprüfter Pfad im Ordner (legt nichts an)."""
-    return _walk(root, check_rel(rel), create=False)
+    return _walk(root, check_rel(rel, known=True), create=False)
 
 
 def make_dirs(root: Path, rel: str) -> Path:
@@ -121,9 +142,27 @@ def _tmp_in(folder: Path, data: bytes) -> str:
             f.flush()
             os.fsync(f.fileno())
     except BaseException:
-        os.unlink(tmp)
+        _drop(tmp)
         raise
     return tmp
+
+
+def _drop(path: str, empty: bool = False) -> None:
+    """Räumt eine Zwischendatei weg (empty: nur wenn sie leer ist). Geht das gerade nicht, holt tidy es nach."""
+    _left.pop(path, None)
+    try:
+        if not empty or os.stat(path).st_size == 0:
+            os.unlink(path)
+    except OSError as e:
+        if not isinstance(e, FileNotFoundError) or not os.path.isdir(os.path.dirname(path)):
+            _left[path] = empty
+
+
+def tidy(reachable) -> None:
+    """Räumt weg, was beim Abreißen der Verbindung liegen blieb. reachable(Ordner): Kommt man gerade dran?"""
+    for path, empty in list(_left.items()):
+        if reachable(os.path.dirname(path)):
+            _drop(path, empty)
 
 
 def _default_mode() -> int:
@@ -133,10 +172,13 @@ def _default_mode() -> int:
     return 0o666 & ~mask
 
 
-def create_file(root: Path, rel: str, data: bytes) -> Path:
-    """Legt eine neue Datei an. Gibt es sie schon, kommt FileExistsError und nichts wird verändert."""
-    rel = check_rel(rel)
+@_alone
+def create_file(root: Path, rel: str, data: bytes, known: bool = False) -> Path:
+    """Legt eine neue Datei an. Gibt es sie schon, kommt FileExistsError und nichts wird verändert.
+    known: Sie war schon einmal da und kommt aus einer Sicherung zurück."""
+    rel = check_rel(rel, known)
     p = _walk(root, rel, create=True)
+    tidy(lambda folder: folder == os.fspath(p.parent))
     if p.exists() or p.is_symlink():
         raise FileExistsError(f"„{rel}“ gibt es schon.")
     mode = _default_mode()
@@ -151,18 +193,29 @@ def create_file(root: Path, rel: str, data: bytes) -> Path:
         except FileExistsError:
             raise FileExistsError(f"„{rel}“ gibt es schon.") from None
         except OSError:
-            # Dateisystem ohne harte Verknüpfungen: exklusiv anlegen und direkt schreiben
-            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
+            _take_place(tmp, p, rel, mode)
     finally:
-        os.unlink(tmp)
+        _drop(tmp)
     return p
 
 
+def _take_place(tmp: str, p: Path, rel: str, mode: int) -> None:
+    """Dateisystem ohne harte Verknüpfungen (Netzlaufwerke): erst den Namen belegen, dann in einem Zug die fertige Datei."""
+    try:
+        os.close(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode))
+    except FileExistsError:
+        raise FileExistsError(f"„{rel}“ gibt es schon.") from None
+    try:
+        os.replace(tmp, p)
+    except BaseException:
+        _drop(os.fspath(p), empty=True)
+        raise
+
+
+@_alone
 def replace_file(root: Path, rel: str, data: bytes, expected: str) -> str:
     """Ersetzt eine vorhandene Datei atomar, wenn ihr Fingerabdruck noch `expected` ist. Liefert den neuen."""
-    rel = check_rel(rel)
+    rel = check_rel(rel, known=True)
     p = _walk(root, rel, create=False)
     if not p.is_file() or p.is_symlink():
         raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
@@ -173,15 +226,16 @@ def replace_file(root: Path, rel: str, data: bytes, expected: str) -> str:
         os.chmod(tmp, os.stat(p).st_mode & 0o777)
         os.replace(tmp, p)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        _drop(tmp)
         raise
     return fingerprint(p)
 
 
-def move_file(root: Path, rel: str, new_rel: str, expected: str, inside: str) -> Path:
-    """Verschiebt eine Seite innerhalb von `inside` (umbenennen, ins Archiv legen). Das Ziel muss frei sein."""
-    rel, new_rel, inside = check_rel(rel), check_rel(new_rel), check_folder(inside)
+@_alone
+def move_file(root: Path, rel: str, new_rel: str, expected: str, inside: str, known: bool = False) -> Path:
+    """Verschiebt eine Seite innerhalb von `inside` (umbenennen, ins Archiv legen). Das Ziel muss frei sein.
+    known: Dort lag sie früher schon einmal."""
+    rel, new_rel, inside = check_rel(rel, known=True), check_rel(new_rel, known), check_folder(inside, known=True)
     for r in (rel, new_rel):
         if not r.startswith(inside + "/") or not r.lower().endswith(".md"):
             raise ValueError(f"„{r}“: Verschoben werden nur Seiten innerhalb von „{inside}“.")
@@ -194,6 +248,9 @@ def move_file(root: Path, rel: str, new_rel: str, expected: str, inside: str) ->
     if dst.is_symlink() or dst.exists():
         if rel.casefold() == new_rel.casefold() and os.path.samefile(src, dst):
             os.rename(src, dst)  # nur Groß- und Kleinschreibung, auf dem Mac dieselbe Datei
+            return dst
+        if os.path.samefile(src, dst) and os.stat(src).st_nlink > 1 and fingerprint(dst) == expected:
+            os.unlink(src)       # ein früherer Versuch kam nur bis zur Hälfte
             return dst
         raise FileExistsError(f"„{new_rel}“ gibt es schon.")
     try:
@@ -241,18 +298,19 @@ def is_comment_file(data: bytes) -> bool:
     return False
 
 
+@_alone
 def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expected) -> str:
     """Schreibt eine Datei mit Korrekturen: nur in deren Ordner, nur mit `typ: kommentare`, immer mit Fingerabdruck.
     expected None oder "" = neu anlegen (nie überschreiben). Liefert den neuen Fingerabdruck."""
     folder = check_folder(comment_dir)
-    rel = check_rel(rel)
+    rel = check_rel(rel, known=True)     # heißt wie die Seite, die es schon gibt
     if not rel.startswith(folder + "/") or not rel.lower().endswith(".md"):
         raise ValueError("Korrekturen dürfen nur in ihren Ordner geschrieben werden.")
     if not is_comment_file(data):
         raise ValueError("Eine Datei mit Korrekturen braucht im Kopf „typ: kommentare“.")
     if not expected:
         try:
-            p = create_file(root, rel, data)
+            p = create_file(root, rel, data, known=True)
         except FileExistsError:
             raise WriteConflict("Die Datei mit den Korrekturen wurde inzwischen angelegt.") from None
         return fingerprint(p)
@@ -267,6 +325,7 @@ def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expe
 TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Seiten und Anhänge
 
 
+@_alone
 def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> None:
     """Legt eine Datei in den Papierkorb von macOS. Nur nach Bestätigung.
 
@@ -274,7 +333,7 @@ def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> 
     nur Seiten und Anhänge, nichts in versteckten Ordnern oder in protected (Ordner der Korrekturen, Katalog).
     Die Datei muss den erwarteten Fingerabdruck haben. Endgültig gelöscht wird hier nie etwas.
     """
-    rel = check_rel(rel)
+    rel = check_rel(rel, known=True)
     if any(part.startswith(".") for part in rel.split("/")):
         raise ValueError(f"„{rel}“ liegt in einem versteckten Ordner und wird nicht gelöscht.")
     for prot in protected:

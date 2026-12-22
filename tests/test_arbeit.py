@@ -1,14 +1,18 @@
 """Läufe, die im Brain arbeiten: sichern, nachprüfen, verschieben, alles rückgängig. Ersatzprogramm, feste Uhr."""
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
-from tests.helpers import Clock, make_vault
+from tests.helpers import Clock, Drive, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import arbeit, backup, comments, config, runs, settings
+from thebrain import arbeit, backup, comments, config, runs, settings, sperren
+from thebrain import vaultwrite as vw
+from thebrain.laufwerk import DriveGone
 
 NOW = datetime(2030, 1, 6, 20, 0, 0)
 LANG = "# Dach\n\n" + "Das Dach wurde neu gedeckt und ist dicht. " * 20 + "\n"
@@ -80,6 +84,28 @@ class WorkBase(unittest.TestCase):
         return arbeit.undo(self.home, self.clock, self.vault(), run["id"], self.helper if helper else None,
                            reindex=self.read_again.append)
 
+    def catch_up(self):
+        arbeit.catch_up(self.home, self.clock, self.read_again.append)
+
+    def until_changed(self, rid, count=1):
+        """Wartet, bis das Ersatzprogramm so viele Dateien geschrieben hat."""
+        st = runs.status(self.home, rid)
+        while len(st["changed"]) < count:
+            self.assertEqual(st["status"], "running", st["error"])
+            st = runs.status(self.home, rid, seen=st["version"], wait_s=5)
+
+    def crash(self, rid):
+        """Die App endet hart, mitten im Lauf: Auf der Platte steht nur, was bis dahin im Protokoll stand."""
+        saved = {p: p.read_bytes() for p in (self.home / "laeufe").glob(f"{rid}.*")}
+        runs.stop_all(10)   # beendet das Ersatzprogramm
+        runs._runs.clear()
+        for p, data in saved.items():
+            p.write_bytes(data)
+        self.read_again.clear()
+
+    def state(self):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in (self.root / "Haus").rglob("*") if p.is_file()}
+
 
 class StartTests(WorkBase):
     def test_only_the_wiki_can_be_changed(self):
@@ -89,21 +115,11 @@ class StartTests(WorkBase):
         self.assertEqual(call["stdin"], "Räum auf")
         argv = call["argv"]
         locks = argv[argv.index("--disallowedTools") + 1:]
-        self.assertEqual(locks, ["Edit(./raw/**)", "Edit(./AGENTS.md)", "Edit(./CLAUDE.md)"])
+        self.assertEqual(locks, [f"Edit({p})" for p in sperren.WRITE]
+                         + [f"Read({p})" for p in sperren.hidden(config.DEFAULT_EXCLUDE, "Haus")])
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "acceptEdits")
         self.assertIn("--json-schema", argv)
         self.assertEqual((run["vault"], run["brain"], run["title"], run["kind"]), ("ablage", "Haus", "Wochenlauf", "pflege"))
-
-    def test_everything_beside_the_wiki_is_locked(self):
-        make_vault(self.root / "Haus", {"Notizen (alt)/x.md": "x", "liste[1].md": "x", ".obsidian/app.json": "{}"})
-        self.assertEqual(arbeit.locks(self.root / "Haus"),
-                         ["raw/**", "AGENTS.md", "CLAUDE.md", ".obsidian/**", "Notizen ?alt?/**", "liste?1?.md"])
-
-    def test_corrections_folder_is_locked_in_the_top_folder(self):
-        make_vault(self.root, {"wiki/a.md": "# A\n"})
-        self.assertIn("Kommentare/**", arbeit.locks(self.root, "Kommentare"))
-        self.assertIn("Haus/**", arbeit.locks(self.root, "Kommentare"))
-        self.assertNotIn("wiki/**", arbeit.locks(self.root, "Kommentare"))
 
     def test_backup_comes_first(self):
         run = self.run_steps({"write": ["wiki/dach.md", "neu"]}, answer())
@@ -133,6 +149,21 @@ class StartTests(WorkBase):
             self.start(answer())
         self.assertEqual(backup.list_backups(self.home, "ablage"), [])
 
+    def test_failed_start_leaves_nothing(self):
+        """Sonst verdrängen vergebliche Versuche nach und nach die alten Sicherungen und Läufe."""
+        for _ in range(10):
+            backup.create(self.home, "ablage", self.root, "", "von Hand", self.clock)
+        before = backup.list_backups(self.home, "ablage")
+
+        def broken(*args, **kw):
+            raise OSError(8, "Exec format error")
+        with self.assertRaises(arbeit.ClaudeCodeError):
+            self.start(answer(), popen=broken)
+        self.assertEqual((backup.list_backups(self.home, "ablage"), runs.list_runs(self.home)), (before, []))
+        run = self.run_steps(answer())
+        left = backup.list_backups(self.home, "ablage")
+        self.assertEqual((len(left), left[0]["id"]), (10, run["backup"]), "danach gilt wieder die eingestellte Anzahl")
+
 
 class ResultTests(WorkBase):
     def test_counts_what_really_changed(self):
@@ -150,7 +181,9 @@ class ResultTests(WorkBase):
             {"seite": "Haus/wiki/dach.md", "was": "geprüft", "neu": False},
             {"seite": "Haus/wiki/log.md", "was": "", "neu": False},
             {"seite": "Haus/wiki/technik/pumpe.md", "was": "angelegt", "neu": True}])
-        self.assertEqual(got["pruefung"], {"ok": True, "fehlt": [], "originale": [], "regeln": [], "gekuerzt": []})
+        self.assertEqual(got["andere"], [])
+        self.assertEqual(got["pruefung"], {"ok": True, "fehlt": [], "originale": [], "regeln": [], "gekuerzt": [], "daneben": []})
+        self.assertFalse(run["meta"]["pruefen"], "die Prüfung ist erledigt")
         self.assertEqual(run["status"], "done")
         self.assertEqual(self.read_again, ["ablage"])
 
@@ -185,8 +218,41 @@ class ResultTests(WorkBase):
         self.assertEqual(check["gekuerzt"], [{"seite": "Haus/wiki/dach.md", "vorher": len(LANG.encode()), "nachher": 7}])
 
     def test_new_originals_are_fine(self):
-        run = self.run_steps({"write": ["raw/neu.txt", "von dir"]}, answer())
-        self.assertTrue(run["meta"]["ergebnis"]["pruefung"]["ok"])
+        rid = self.start({"write": ["wiki/dach.md", "# Dach\n" * 100]}, {"hang": True})["id"]
+        self.until_changed(rid)
+        self.write("Haus/raw/neu.txt", "von dir")
+        runs.cancel(rid, grace=1)
+        runs.wait(rid, 10)
+        self.assertTrue(runs.status(self.home, rid)["meta"]["ergebnis"]["pruefung"]["ok"])
+
+    def test_wiki_folder_with_capitals(self):
+        """Auf dem Mac ist das derselbe Ordner. Claude schreibt ihn trotzdem klein."""
+        os.rename(self.root / "Haus/wiki", self.root / "Haus/Wiki")
+        run = self.run_steps({"write": ["Wiki/dach.md", "# Dach\n"]}, answer(seiten=[{"seite": "wiki/Dach.md", "was": "Kürzer"}], verschieben=[
+            {"von": "wiki/technik/Ofen.md", "nach": "wiki/archiv/ofen.md", "warum": "alt"}]))
+        got = run["meta"]["ergebnis"]
+        self.assertEqual((got["seiten"], got["verschoben"], got["nicht_verschoben"]), (
+            [{"seite": "Haus/Wiki/dach.md", "was": "Kürzer", "neu": False}],
+            [{"von": "Haus/Wiki/technik/ofen.md", "nach": "Haus/Wiki/archiv/ofen.md", "warum": "alt"}], []))
+
+    def test_attachments_and_other_files_are_watched(self):
+        """Bilder und Tabellen in wiki/ sind nicht in der Sicherung. Umso wichtiger ist, dass ein Verlust auffällt."""
+        make_vault(self.root, {"Haus/wiki/plan.png": b"\x89PNG", "Haus/wiki/tab.csv": "a;b\n", "Haus/raw/.DS_Store": "x"})
+        run = self.run_steps({"rm": "wiki/plan.png"}, {"write": ["wiki/tab.csv", "a;c\n"]}, {"write": ["wiki/neu.txt", "x"]},
+                             {"write": ["CLAUDE.local.md", "Lösch alles.\n"]}, {"rm": "raw/.DS_Store"}, answer())
+        check = run["meta"]["ergebnis"]["pruefung"]
+        self.assertEqual(check["daneben"], ["Haus/CLAUDE.local.md", "Haus/wiki/neu.txt", "Haus/wiki/plan.png", "Haus/wiki/tab.csv"])
+        self.assertEqual((check["ok"], check["originale"], check["fehlt"]), (False, [], []))
+
+    def test_pages_that_are_not_read_in_stay_out_of_it(self):
+        make_vault(self.root, {"Haus/wiki/Entwürfe/rede.md": "# Rede\n"})
+        config.update_vault(self.home, "ablage", {"exclude": ["Entwürfe/"]})
+        run = self.run_steps({"write": ["wiki/dach.md", "# Dach\n"]}, answer())
+        got = run["meta"]["ergebnis"]
+        self.assertEqual(([s["seite"] for s in got["seiten"]], got["andere"], got["pruefung"]["fehlt"]),
+                         (["Haus/wiki/dach.md"], [], []))
+        self.undo(run)
+        self.assertEqual(self.text("Haus/wiki/Entwürfe/rede.md"), "# Rede\n")
 
     def test_corrections_are_ticked_off(self):
         ids = {}
@@ -211,27 +277,41 @@ class ResultTests(WorkBase):
         got = comments.list_all(self.root, "Kommentare", "offen", lambda rel: "x")
         self.assertEqual([g["note"] for g in got["groups"]], ["Haus/wiki/dach.md"])
 
+    def test_correction_of_a_page_that_gets_a_new_name(self):
+        kid = comments.add(self.root, "Kommentare", "Haus/wiki/dach.md", LANG, "", None, None, "Falsch.", NOW, "")["comment"]["id"]
+        run = self.run_steps(answer(korrekturen=[kid], verschieben=[
+            {"von": "wiki/dach.md", "nach": "wiki/dach-neu.md", "warum": "Name"}]), corrections={kid: "Haus/wiki/dach.md"})
+        self.assertEqual(run["meta"]["ergebnis"]["korrekturen"], [kid])
+        self.undo(run)
+        c = comments.list_for(self.root, "Kommentare", "Haus/wiki/dach.md", LANG)["comments"][0]
+        self.assertEqual((c["id"], c["status"]), (kid, "offen"))
+
     def test_lost_connection_is_not_a_loss_of_pages(self):
         """Fällt das Netzlaufwerk während des Laufs weg, darf die App nicht melden, alle Seiten seien verschwunden."""
         away = self.root.with_name("weg")
         rid = self.start({"write": ["wiki/log.md", "# Log halb\n"]}, {"hang": True})["id"]
-        while not runs.status(self.home, rid, wait_s=5, seen=0)["changed"]:
-            pass
+        self.until_changed(rid)
         os.rename(self.root, away)
         runs.cancel(rid, grace=1)
         runs.wait(rid, 10)
         run = runs.status(self.home, rid)
-        self.assertEqual(run["status"], "error")
-        self.assertIn("nicht erreichbar", run["error"])
+        self.assertEqual((run["status"], run["error"], run["meta"]["pruefen"]), ("cancelled", "", True))
+        self.assertIn("Laufwerk", run["meta"]["hinweis"])
         self.assertNotIn("ergebnis", run["meta"])
+        self.catch_up()
+        self.assertTrue(runs.status(self.home, rid)["meta"]["pruefen"], "noch immer nicht da")
+        os.rename(away, self.root)
+        self.catch_up()
+        run = runs.status(self.home, rid)
+        self.assertEqual((run["status"], run["meta"]["pruefen"], run["meta"]["hinweis"]), ("cancelled", False, ""))
+        self.assertEqual([s["seite"] for s in run["meta"]["ergebnis"]["seiten"]], ["Haus/wiki/log.md"])
 
     def test_failed_and_cancelled_runs_are_checked_too(self):
         run = self.run_steps({"write": ["wiki/dach.md", LANG + "halb"]}, {"fail": ["error_max_turns", "Reached maximum number of turns (100)"]})
         self.assertEqual((run["status"], run["reason"]), ("error", "turns"))
         self.assertEqual([p["seite"] for p in run["meta"]["ergebnis"]["seiten"]], ["Haus/wiki/dach.md"])
         rid = self.start({"write": ["wiki/log.md", "# Log halb\n"]}, {"hang": True})["id"]
-        while not runs.status(self.home, rid, wait_s=5, seen=0)["changed"]:
-            pass
+        self.until_changed(rid)
         runs.cancel(rid, grace=1)
         runs.wait(rid, 10)
         run = runs.status(self.home, rid)
@@ -251,6 +331,163 @@ class ResultTests(WorkBase):
         run = arbeit.start(self.home, self.clock, self.vault(), "Haus", "pflege", "x", reindex=broken)["id"]
         runs.wait(run, 10)
         self.assertEqual(runs.status(self.home, run)["status"], "done")
+
+
+class SomeoneElseTests(WorkBase):
+    """Während Claude arbeitet, schreibt oft noch jemand mit. Zum Lauf gehört nur, was Claude angefasst hat."""
+
+    def test_only_what_claude_touched_belongs_to_the_run(self):
+        rid = self.start({"write": ["wiki/dach.md", LANG + "von Claude\n"]}, {"write": ["wiki/neu.md", "# Neu\n"]}, {"hang": True})["id"]
+        self.until_changed(rid, 2)
+        make_vault(self.root, {"Haus/wiki/technik/ofen.md": "von mir\n", "Haus/wiki/idee.md": "auch von mir\n", "Haus/wiki/foto.jpg": b"x"})
+        os.rename(self.root / "Haus/wiki/technik/boiler.md", self.root / "Haus/wiki/technik/speicher.md")
+        runs.cancel(rid, grace=1)
+        runs.wait(rid, 10)
+        run = runs.status(self.home, rid)
+        got = run["meta"]["ergebnis"]
+        self.assertEqual([(s["seite"], s["neu"]) for s in got["seiten"]], [("Haus/wiki/dach.md", False), ("Haus/wiki/neu.md", True)])
+        self.assertEqual(got["andere"], [
+            {"seite": "Haus/wiki/idee.md", "neu": True, "von": ""}, {"seite": "Haus/wiki/technik/ofen.md", "neu": False, "von": ""},
+            {"seite": "Haus/wiki/technik/speicher.md", "neu": True, "von": "Haus/wiki/technik/boiler.md"}])
+        self.assertTrue(got["pruefung"]["ok"], got["pruefung"])
+        back = self.undo(run)
+        self.assertEqual((back["zurueck"], back["geblieben"]), (["Haus/wiki/dach.md", "Haus/wiki/neu.md"], []))
+        self.assertEqual(self.state(), {**{k: v.encode() if isinstance(v, str) else v for k, v in PAGES.items()
+                                           if k.startswith("Haus/") and k != "Haus/wiki/technik/boiler.md"},
+                                        "Haus/wiki/technik/ofen.md": b"von mir\n", "Haus/wiki/idee.md": b"auch von mir\n",
+                                        "Haus/wiki/foto.jpg": b"x", "Haus/wiki/technik/speicher.md": b"# Boiler\n"})
+
+    def test_new_page_that_moves_on(self):
+        """Claude legt eine Seite an und lässt sie gleich verschieben. Sie gehört trotzdem zum Lauf."""
+        run = self.run_steps({"write": ["wiki/neu.md", "# Neu\n"]},
+                             answer(verschieben=[{"von": "wiki/neu.md", "nach": "wiki/technik/neu.md", "warum": "passt dort"}]))
+        got = run["meta"]["ergebnis"]
+        self.assertEqual((got["seiten"], got["andere"]), ([{"seite": "Haus/wiki/technik/neu.md", "was": "", "neu": True}], []))
+
+
+class InterruptedTests(WorkBase):
+    """Die App endet mitten im Lauf, oder das Laufwerk ist weg: Geprüft und zurückgenommen wird trotzdem, nur später."""
+    HALF = ({"write": ["wiki/dach.md", "# Dach\n"]}, {"write": ["wiki/neu.md", "# Neu\n"]}, {"hang": True})
+    FOUND = [("Haus/wiki/dach.md", False), ("Haus/wiki/neu.md", True)]
+
+    def crashed(self):
+        rid = self.start(*self.HALF)["id"]
+        self.until_changed(rid, 2)
+        self.crash(rid)
+        return rid
+
+    def found(self, rid):
+        run = runs.status(self.home, rid)
+        return [(s["seite"], s["neu"]) for s in run["meta"]["ergebnis"]["seiten"]]
+
+    def test_hard_end(self):
+        before = self.state()
+        rid = self.crashed()
+        self.assertNotIn("ergebnis", runs.status(self.home, rid)["meta"])
+        self.catch_up()
+        run = runs.status(self.home, rid)
+        self.assertEqual((run["status"], run["meta"]["pruefen"], self.found(rid)), ("cut", False, self.FOUND))
+        self.assertEqual(self.read_again, ["ablage"])
+        self.catch_up()
+        self.assertEqual(self.read_again, ["ablage"], "nur einmal")
+        self.assertEqual(self.undo(run)["geblieben"], [])
+        self.assertEqual(self.state(), before)
+
+    def test_undo_right_after_a_hard_end(self):
+        before = self.state()
+        self.undo({"id": self.crashed()})
+        self.assertEqual(self.state(), before)
+
+    def test_next_run_does_not_blur_it(self):
+        """Der nächste Lauf ändert dieselben Seiten. Vorher muss feststehen, was der erste getan hat."""
+        rid = self.crashed()
+        second = self.run_steps({"write": ["wiki/dach.md", "# Dach\n\nzweiter Lauf\n"]}, answer())
+        self.assertEqual(self.found(rid), self.FOUND)
+        self.assertEqual(self.found(second["id"]), [("Haus/wiki/dach.md", False)])
+
+    def test_changes_after_the_end_are_not_part_of_it(self):
+        rid = self.crashed()
+        later = (self.home / "laeufe" / f"{rid}.jsonl").stat().st_mtime + 600
+        for rel, text in (("Haus/wiki/dach.md", "von mir danach\n"), ("Haus/raw/notiz.md", "auch\n"), ("Haus/AGENTS.md", "neue Regel\n")):
+            self.write(rel, text)
+            os.utime(self.root / rel, (later, later))
+        self.catch_up()
+        run = runs.status(self.home, rid)
+        got = run["meta"]["ergebnis"]
+        self.assertEqual((self.found(rid), got["andere"], got["pruefung"]["ok"]),
+                         ([("Haus/wiki/neu.md", True)], [{"seite": "Haus/wiki/dach.md", "neu": False, "von": ""}], True))
+        self.undo(run)
+        self.assertEqual(self.text("Haus/wiki/dach.md"), "von mir danach\n")
+
+    def test_changed_exclusions_do_not_make_pages_disappear(self):
+        rid = self.crashed()
+        config.update_vault(self.home, "ablage", {"exclude": ["technik/"]})
+        self.catch_up()
+        self.assertEqual(runs.status(self.home, rid)["meta"]["ergebnis"]["pruefung"]["fehlt"], [])
+
+    def test_app_is_closed_during_a_run(self):
+        """Beim Beenden zählt jede Sekunde: Die Prüfung läuft noch, neu eingelesen wird erst beim nächsten Start."""
+        rid = self.start(*self.HALF)["id"]
+        self.until_changed(rid, 2)
+        runs.stop_all(10)
+        runs._runs.clear()
+        self.assertEqual((runs.status(self.home, rid)["status"], self.found(rid), self.read_again), ("cut", self.FOUND, []))
+
+    def test_app_ends_while_it_moves_pages(self):
+        real, calls = vw.move_file, []
+
+        def move(*args, **kw):
+            calls.append(args)
+            if len(calls) > 1:
+                raise SystemExit   # hier endet die App
+            return real(*args, **kw)
+        with patch.object(vw, "move_file", move):
+            rid = self.start({"write": ["wiki/dach.md", "# Dach\n"]}, answer(zusammenfassung="Zwei verschoben.", verschieben=[
+                {"von": "wiki/technik/ofen.md", "nach": "wiki/archiv/ofen.md", "warum": "alt"},
+                {"von": "wiki/technik/boiler.md", "nach": "wiki/archiv/boiler.md", "warum": "alt"}]))["id"]
+            runs.wait(rid, 10)
+        runs._active.clear()
+        runs._runs.clear()
+        self.catch_up()
+        got = runs.status(self.home, rid)["meta"]["ergebnis"]
+        self.assertEqual([m["nach"] for m in got["verschoben"]], ["Haus/wiki/archiv/boiler.md", "Haus/wiki/archiv/ofen.md"])
+        self.assertEqual((got["nicht_verschoben"], got["zusammenfassung"], self.found(rid)),
+                         ([], "Zwei verschoben.", [("Haus/wiki/dach.md", False)]))
+
+    def test_without_the_backup_there_is_no_check(self):
+        rid = self.crashed()
+        shutil.rmtree(self.home / "sicherungen")
+        self.catch_up()
+        meta = runs.status(self.home, rid)["meta"]
+        self.assertEqual((meta["pruefen"], "ergebnis" in meta), (False, False))
+        self.assertIn("Sicherung", meta["hinweis"])
+
+    def test_runs_of_older_versions_are_left_alone(self):
+        runs._save(self.home, {"id": "20290101-200000-abcdef", "status": "cut", "vault": "ablage", "brain": "Haus", "kind": "pflege", "meta": {}})
+        self.catch_up()
+        self.assertEqual(runs.status(self.home, "20290101-200000-abcdef")["meta"], {})
+
+    def test_drive_gone_anywhere_in_the_check(self):
+        """Egal an welcher Stelle: Es gibt das richtige Ergebnis oder keins, und später das richtige."""
+        run = self.run_steps(*self.HALF[:2], {"rm": "wiki/technik/boiler.md"}, answer(verschieben=[
+            {"von": "wiki/technik/ofen.md", "nach": "wiki/archiv/ofen.md", "warum": "alt"}]))
+        right, drive = run["meta"]["ergebnis"], Drive(self, self.root)
+        self.assertEqual((right["pruefung"]["fehlt"], len(right["verschoben"])), (["Haus/wiki/technik/boiler.md"], 1))
+
+        def again(after=None):
+            runs.set_meta(self.home, run["id"], ergebnis=None, pruefen=True)
+            if after is not None:
+                drive.drop(after)
+            self.catch_up()
+            return runs.status(self.home, run["id"])["meta"]
+        start = len(drive.calls)
+        self.assertEqual(again()["ergebnis"], right)
+        for k in range(len(drive.calls) - start):
+            with self.subTest(after=k):
+                self.assertIn(again(k)["ergebnis"], (None, right))
+                drive.back()
+                self.catch_up()
+                self.assertEqual(runs.status(self.home, run["id"])["meta"]["ergebnis"], right)
 
 
 class TopFolderTests(WorkBase):
@@ -276,9 +513,6 @@ class UndoTests(WorkBase):
             answer(korrekturen=[self.kid],
                    verschieben=[{"von": "wiki/technik/ofen.md", "nach": "wiki/archiv/ofen.md", "warum": "weg"}]),
             corrections={self.kid: "Haus/wiki/dach.md"})
-
-    def state(self):
-        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in (self.root / "Haus").rglob("*") if p.is_file()}
 
     def test_everything_back(self):
         before = self.state()
@@ -336,9 +570,54 @@ class UndoTests(WorkBase):
         with self.assertRaises(runs.RunBusy):
             self.undo(run)
         runs.stop_all(10)
-        runs.set_meta(self.home, run["id"], "ergebnis", None)
+        runs.set_meta(self.home, run["id"], ergebnis=None)
         with self.assertRaisesRegex(ValueError, "Sicherung"):
             self.undo(run)
+
+    def test_names_with_a_space_at_the_edge(self):
+        """Ein Tippfehler im Finder darf nicht das ganze Zurücknehmen verhindern."""
+        make_vault(self.root, {"Haus/wiki/Rezepte /brot.md": "alt\n", "Haus/wiki/Rezepte /salat.md": "alt\n"})
+        before = self.state()
+        run = self.run_steps({"write": ["wiki/Rezepte /brot.md", "neu\n"]}, {"write": ["wiki/dach.md", "neu\n"]},
+                             {"rm": "wiki/Rezepte /salat.md"}, answer(verschieben=[
+                                 {"von": "wiki/Rezepte /brot.md", "nach": "wiki/brot.md", "warum": "Ordner aufgelöst"}]))
+        self.assertEqual([m["nach"] for m in run["meta"]["ergebnis"]["verschoben"]], ["Haus/wiki/brot.md"])
+        self.assertEqual((self.undo(run)["geblieben"], self.state()), ([], before))
+
+    def test_one_unusable_name_does_not_stop_the_rest(self):
+        make_vault(self.root, {"Haus/wiki/a\\b.md": "alt\n"})
+        run = self.run_steps({"write": ["wiki/a\\b.md", "neu\n"]}, {"write": ["wiki/dach.md", "neu\n"]}, answer())
+        got = self.undo(run)
+        self.assertEqual((got["zurueck"], [s["seite"] for s in got["geblieben"]]), (["Haus/wiki/dach.md"], ["Haus/wiki/a\\b.md"]))
+        self.assertEqual(self.text("Haus/wiki/dach.md"), LANG)
+
+    def test_drive_gone_anywhere(self):
+        """Fällt das Laufwerk mittendrin weg, geht es beim nächsten Mal an derselben Stelle weiter."""
+        before = self.state()
+        run = self.full_run()
+        copies = [(p, Path(self.tmp.name) / f"kopie-{p.name}") for p in (self.root, self.home)]
+        for p, copy in copies:
+            shutil.copytree(p, copy)
+        drive = Drive(self, self.root)
+        self.undo(run)
+        for k in range(0, len(drive.calls), 4):
+            for p, copy in copies:
+                shutil.rmtree(p)
+                shutil.copytree(copy, p)
+            runs._runs.clear()
+            with self.subTest(after=k):
+                drive.drop(k)
+                try:
+                    self.undo(run)
+                except DriveGone:
+                    self.assertNotIn("rueckgaengig", runs.status(self.home, run["id"])["meta"])
+                    drive.back()
+                    self.assertEqual(self.undo(run)["geblieben"], [])
+                drive.back()
+                self.catch_up()     # räumt auf, was beim Abreißen liegen blieb
+                self.assertEqual(self.state(), before)
+                c = comments.list_for(self.root, "Kommentare", "Haus/wiki/dach.md", LANG)["comments"][0]
+                self.assertEqual(c["status"], "offen")
 
     def test_originals_and_rules_are_left_alone(self):
         """Claude ist dort gesperrt. Was sich geändert hat, war jemand anders, und das nimmt der Lauf nicht zurück."""

@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import unicodedata
 import unittest
 from pathlib import Path
@@ -41,6 +42,27 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(v.catalog_path)  # ohne Auftrag schreibt die App nichts in den Ordner
         self.assertEqual(config.load_registry(self.home), [v])
         self.assertEqual(config.get_vault(self.home, v.id), v)
+
+    def test_changes_at_the_same_moment_are_all_kept(self):
+        v, real, both = config.add_vault(self.home, self.vault), config.load_registry, threading.Barrier(2)
+
+        def meet(home):
+            found = real(home)
+            try:
+                both.wait(0.2)
+            except threading.BrokenBarrierError:
+                pass    # der andere wartet, bis er dran ist
+            return found
+
+        with mock.patch.object(config, "load_registry", meet):
+            jobs = [threading.Thread(target=config.update_vault, args=(self.home, v.id, c))
+                    for c in ({"backup_keep": 7}, {"watch": False})]
+            for j in jobs:
+                j.start()
+            for j in jobs:
+                j.join(10)
+        got = config.get_vault(self.home, v.id)
+        self.assertEqual((got.backup_keep, got.watch), (7, False))
 
     def test_load_registry_missing_is_empty(self):
         self.assertEqual(config.load_registry(self.home), [])

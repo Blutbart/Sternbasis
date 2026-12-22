@@ -300,6 +300,17 @@ class BackgroundTests(ApiBase):
         self.assertIn("erreichbar", pflege.plan(self.home, "ablage", "Haus", self.clock())["warten"])
         self.assertIn("erreichbar", einarbeiten.waiting(self.home)[0]["grund"])
 
+    def test_catches_up_on_checks(self):
+        """Gleich beim ersten Mal und dann jede Minute: Ein Laufwerk kommt irgendwann wieder."""
+        background = server.Background(self.home, self.services)
+        with mock.patch.object(server.arbeit, "catch_up") as late:
+            background.tick()
+            background.tick()
+            self.assertEqual(late.call_count, 1)
+            self.clock.forward(minutes=1)
+            background.tick()
+            self.assertEqual(late.call_count, 2)
+
     def test_one_failure_does_not_stop_the_rest(self):
         (self.home / "vaults.json").write_text("{", encoding="utf-8")
         einarbeiten.remember(self.home, "ablage", "Haus", ["Haus/raw/notiz.md"])

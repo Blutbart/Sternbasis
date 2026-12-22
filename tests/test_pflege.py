@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import claude_code, comments, config, pflege, runs, settings
+from thebrain import claude_code, comments, config, laufwerk, pflege, runs, settings
 from thebrain.indexer import run_index
 
 SUNDAY = datetime(2030, 1, 6, 20, 0)      # ein Sonntag
@@ -190,6 +190,18 @@ class ScheduleTests(Base):
         self.clock.forward(minutes=30)
         self.tick()
         self.assertEqual(pflege.plan(self.home, "ablage", "Haus", self.clock())["versuche"], 1)
+
+    def test_lost_drive_is_no_attempt(self):
+        """Fällt das Laufwerk beim Einlesen davor weg, wartet der Termin, so wie bei einem getrennten Laufwerk."""
+        self.plan(an=True)
+        self.clock.t = SUNDAY + timedelta(minutes=1)
+        self.problem = laufwerk.DriveGone()
+        self.assertEqual(self.tick(), [])
+        got = pflege.plan(self.home, "ablage", "Haus", self.clock())
+        self.assertEqual((got["warten"], got["fehler"], got["versuche"]), (laufwerk.AWAY, "", 0))
+        self.problem = None
+        self.clock.forward(minutes=11)
+        self.assertEqual(self.tick(), ["lauf-1"])
 
     def test_removed_folder_is_forgotten(self):
         self.plan(an=True)

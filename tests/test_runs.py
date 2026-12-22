@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import runs
+from thebrain import claude_code, runs
 
 NOW = datetime(2030, 1, 2, 9, 5, 0)
 SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
@@ -29,21 +29,21 @@ class CommandTests(unittest.TestCase):
 
     def test_options(self):
         got = runs.args("bearbeiten", resume="abc-123", model="haiku", max_turns=40, schema=SCHEMA,
-                        protect=["raw/**", "AGENTS.md"])
+                        protect=["/raw/**", "/AGENTS.md"], hide=["/**/Privat/**"])
         self.assertEqual(got[len(runs.args("bearbeiten")):],
                          ["--resume", "abc-123", "--model", "haiku", "--max-turns", "40",
                           "--json-schema", json.dumps(SCHEMA, separators=(",", ":")),
-                          "--disallowedTools", "Edit(./raw/**)", "Edit(./AGENTS.md)"])
+                          "--disallowedTools", "Edit(/raw/**)", "Edit(/AGENTS.md)", "Read(/**/Privat/**)"])
 
     def test_bad_values_are_refused(self):
         for kw in ({"level": "befehle"}, {"level": "lesen", "resume": "--dangerously-skip-permissions"},
-                   {"level": "lesen", "model": "--x"}, {"level": "lesen", "protect": ["a)b"]}):
+                   {"level": "lesen", "model": "--x"}, {"level": "lesen", "protect": ["/a)b"]}, {"level": "lesen", "hide": ["raw/**"]}):
             with self.assertRaises(ValueError, msg=kw):
                 runs.args(**kw)
 
     def test_never_skips_permissions(self):
         for level in runs.PERMISSIONS:
-            cmd = runs.args(level, resume="s-1", model="sonnet", max_turns=3, schema=SCHEMA, protect=["raw/**"])
+            cmd = runs.args(level, resume="s-1", model="sonnet", max_turns=3, schema=SCHEMA, protect=["/raw/**"])
             joined = " ".join(cmd)
             for bad in ("--dangerously-skip-permissions", "bypassPermissions", "--allowedTools", "--bare", "Bash",
                         "WebFetch", "WebSearch"):
@@ -216,6 +216,21 @@ class SlotTests(RunBase):
         self.assertEqual((st["status"], st["meta"]), ("done", {"geprüft": True}))
         self.assertFalse(runs.busy("arbeit"))
 
+    def test_result_survives_the_end_of_the_app_during_after(self):
+        """Claude ist fertig, die App prüft noch. Endet sie dabei, ist der Lauf nicht „abgebrochen“."""
+        seen = []
+
+        def after(run):
+            seen.append(json.loads((self.home / "laeufe" / f"{run.id}.json").read_text(encoding="utf-8")))
+            seen.append(runs._load(self.home / "laeufe" / f"{run.id}.json"))
+            raise SystemExit   # hier ist Schluss: Der Faden endet, und nichts wird mehr gespeichert
+        self.script({"write": ["wiki/dach.md", "# Dach\n"]}, {"say": "Fertig."})
+        run = self.start(after=after)["id"]
+        self.addCleanup(runs._active.clear)
+        runs.wait(run, 10)
+        self.assertEqual([(s["status"], s["checking"], s["result"], s["changed"]) for s in seen],
+                         [("done", True, "Fertig.", ["wiki/dach.md"]), ("done", False, "Fertig.", ["wiki/dach.md"])])
+
     def test_failure_in_after_is_reported(self):
         def after(run):
             raise OSError("Ordner weg")
@@ -269,6 +284,20 @@ class StopTests(RunBase):
 
 
 class HistoryTests(RunBase):
+    def test_nothing_is_visible_before_it_is_in_the_log(self):
+        """Sonst fehlt nach einem harten Ende etwas, was schon zu sehen war."""
+        real, early = runs._write_private, []
+
+        def write(path, text, append=False):
+            if append and json.loads(text)["kind"] == "tool":
+                early.extend(r["changed"] for r in runs.list_runs(self.home))
+            return real(path, text, append)
+
+        self.script({"write": ["neu.md", "x"]}, {"say": "Fertig."})
+        with patch.object(runs, "_write_private", write):
+            run = self.finished()
+        self.assertEqual((early, run["changed"]), ([[]], ["neu.md"]))
+
     def test_log_is_private_and_outside_the_folder(self):
         st = self.finished()
         d = self.home / "laeufe"
@@ -296,6 +325,31 @@ class HistoryTests(RunBase):
         self.assertIn("beendet", st["error"])
         self.assertEqual(runs.list_runs(self.home)[0]["status"], "cut")
 
+    def test_cut_run_still_knows_what_claude_touched(self):
+        """Die Zusammenfassung stammt vom Start. Was danach geschah, steht im Protokoll der Ereignisse."""
+        self.script({"read": "wiki/haus/ofen.md"}, {"write": ["wiki/dach.md", "# Dach\n"]}, {"write": ["wiki/neu.md", "# Neu\n"]}, {"hang": True})
+        run = self.start()["id"]
+        while len(runs.status(self.home, run, seen=0, wait_s=5)["changed"]) < 2:
+            pass
+        d = self.home / "laeufe"
+        saved = {p: p.read_bytes() for p in d.glob(f"{run}.*")}
+        self.restart()
+        for p, data in saved.items():
+            p.write_bytes(data)
+        end = NOW + timedelta(minutes=7)
+        os.utime(d / f"{run}.jsonl", (end.timestamp(), end.timestamp()))
+        st = runs.status(self.home, run)
+        self.assertEqual((st["status"], st["read"], st["changed"]), ("cut", ["wiki/haus/ofen.md"], ["wiki/dach.md", "wiki/neu.md"]))
+        self.assertEqual((st["ended"], st["duration_s"]), (end.isoformat(timespec="seconds"), 420))
+
+    def test_failed_start_leaves_no_trace(self):
+        def broken(*args, **kw):
+            raise OSError(8, "Exec format error")
+        with self.assertRaisesRegex(claude_code.ClaudeCodeError, "ließ sich nicht starten"):
+            self.start(popen=broken)
+        self.assertEqual(runs.list_runs(self.home), [])
+        self.assertFalse(runs.busy("arbeit"))
+
     def test_keeps_the_newest_of_each_kind(self):
         for k in range(35):
             t = NOW + timedelta(minutes=k)
@@ -311,9 +365,11 @@ class HistoryTests(RunBase):
 
     def test_meta_can_change_later(self):
         st = self.finished(meta={"a": 1})
-        runs.set_meta(self.home, st["id"], "rückgängig", True)
+        runs.set_meta(self.home, st["id"], rückgängig=True)
         self.restart()
         self.assertEqual(runs.status(self.home, st["id"])["meta"], {"a": 1, "rückgängig": True})
+        runs.set_meta(self.home, st["id"], b=2, a=None)
+        self.assertEqual(runs.status(self.home, st["id"])["meta"], {"a": None, "b": 2, "rückgängig": True})
 
 
 if __name__ == "__main__":

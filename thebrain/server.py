@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 import traceback
+from datetime import timedelta
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,13 +21,14 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
 
 # api_app und api_arbeit melden ihre Adressen beim Laden an.
-from . import __version__, api, api_app, api_arbeit, config, einarbeiten, einlesen, geraete, pflege, runs, trash, watch
+from . import __version__, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, pflege, runs, trash, watch
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
 FILE_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"   # Dateien aus dem Ordner führen nichts aus
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
+CATCH_UP_EVERY = timedelta(minutes=1)
 START_PLACES = {"eingang": "/#/eingang?klein"}   # wohin die App nach der Anmeldung springen darf
 JSON_MAX = 1024 * 1024
 SKIP_MAX = 400 * 1024 * 1024   # Ein zu großer Rumpf wird bis hierhin verworfen, damit die Meldung noch ankommt
@@ -294,10 +296,11 @@ def device_opener(home, services: api.Services):
 
 # --- Von allein ---------------------------------------------------------------------------------------------------
 class Background:
-    """Zeitgrenzen der Läufe, der Wochenlauf und Dateien, die auf Claude warten."""
+    """Zeitgrenzen der Läufe, offene Prüfungen, der Wochenlauf und Dateien, die auf Claude warten."""
 
     def __init__(self, home, services: api.Services):
         self.home, self.clock, self.opened = Path(home), services.clock, services.clock()
+        self.late = self.opened     # ab dann wird wieder geschaut, ob etwas nachzuholen ist
 
     def _folder(self, vid: str) -> config.VaultConfig:
         v = config.get_vault(self.home, vid)
@@ -312,8 +315,14 @@ class Background:
         return einarbeiten.request(self.home, self.clock, self._folder(vid), brain, paths,
                                    reindex=lambda i: einlesen.reindex(self.home, i))["run"]
 
+    def _catch_up(self) -> None:
+        if self.clock() >= self.late:
+            self.late = self.clock() + CATCH_UP_EVERY
+            arbeit.catch_up(self.home, self.clock, lambda i: einlesen.reindex(self.home, i))
+
     def tick(self) -> None:
-        for job in (lambda: runs.tick(self.clock), lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
+        for job in (lambda: runs.tick(self.clock), self._catch_up,
+                    lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
                     lambda: pflege.tick(self.home, self.clock, self._care, self.opened)):
             try:
                 job()

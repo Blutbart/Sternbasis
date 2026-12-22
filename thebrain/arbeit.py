@@ -1,107 +1,93 @@
 """Läufe, die im Brain arbeiten: vorher sichern, danach nachprüfen, alles zurücknehmen können.
 
-- Claude kann nur in `wiki/` schreiben, alles daneben ist gesperrt (locks).
+- Claude kann nur Seiten in `wiki/` schreiben, alles daneben ist gesperrt (sperren.py).
 - Umbenennen und ins Archiv legen erledigt die App nach dem Lauf, ohne etwas zu überschreiben.
-- Das Ergebnis kommt aus dem Vergleich der Dateien mit der Sicherung, nicht aus dem, was Claude meldet. Von Claude
-  stammen nur die Worte dazu.
-- „Alles rückgängig“ lässt stehen, was nach dem Lauf jemand geändert hat.
+- Das Ergebnis kommt aus dem Vergleich der Dateien mit der Sicherung (pruefung.py), nicht aus dem, was Claude meldet.
+  Von Claude stammen nur die Worte dazu.
+- „Alles rückgängig“ lässt stehen, was außer Claude jemand geändert hat, während des Laufs oder danach.
+- Wird die App mittendrin beendet oder fällt das Laufwerk weg, bleibt die Prüfung offen und wird nachgeholt: beim
+  nächsten Start der App (catch_up), vor dem nächsten Lauf oder vor dem Zurücknehmen. Prüfen und Zurücknehmen lassen
+  sich jederzeit wiederholen und machen dort weiter, wo der letzte Versuch aufgehört hat.
 
 In den Angaben zum Lauf (meta) stehen danach „ergebnis“ (für die Oberfläche) und „stand“ (Fingerabdrücke der
-berührten Seiten, fürs Zurücknehmen). Alle Pfade gelten dort ab dem eingebundenen Ordner.
+berührten Seiten, fürs Zurücknehmen), davor „pruefen“, solange die Prüfung aussteht, mit dem Grund in „hinweis“. Alle
+Pfade gelten dort ab dem eingebundenen Ordner.
 """
 import hashlib
 import os
 import posixpath
-import re
 import subprocess
 import threading
 import unicodedata
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import auftraege, backup, claude_code, comments, config, runs, settings, trash
+from . import auftraege, backup, claude_code, comments, config, einlesen, laufwerk, pruefung, runs, settings, sperren, trash
 from . import vaultwrite as vw
 from .claude_code import ClaudeCodeError  # noqa: F401 – gehört zur Schnittstelle
+from .pruefung import join, key
+from .scan import rule_matcher
 
 TITLES = {"pflege": "Wochenlauf", "eingang": "Neues einarbeiten", "antwort": "Antwort eintragen",
           "uebernehmen": "Ins Brain übernehmen"}
 TURNS = {"pflege": 200}
 TURNS_OTHER = 100
-RULE_FILES = ("AGENTS.md", "CLAUDE.md")
-SHORT_MIN = 400         # Bytes: Kleinere Seiten gelten nie als „stark gekürzt“
 QUESTIONS_MAX = 3
+CLOCKS_APART = timedelta(minutes=5)    # So weit dürfen die Uhren von Mac und Laufwerk auseinandergehen.
+NO_FOLDER = "Den Ordner dieses Brains gibt es gerade nicht."
+CHECK_LATER = "Nach dem Lauf war das Laufwerk nicht erreichbar. Die App prüft nach, sobald es wieder da ist."
 CHANGED_SINCE = "Seitdem geändert."
 PLACE_TAKEN = "Der alte Platz ist belegt."
 TRASH_ONLY_IN_APP = "Neue Seite. In den Papierkorb geht es nur in der Mac-App."
 
-_PATTERN = re.compile(r"[()\[\]*?!#\\\x00-\x1f]")
-_files = threading.Lock()   # Sicherung vor einem Lauf und Zurücknehmen nie gleichzeitig
+_files = threading.Lock()   # Sicherung vor einem Lauf, Nachholen und Zurücknehmen nie gleichzeitig
 
 
 # --- Starten ------------------------------------------------------------------------------------------------
-def _join(rel: str, tail: str) -> str:
-    return f"{rel}/{tail}" if rel else tail
-
-
-def _wiki(folder: Path) -> str:
-    """Wie der Ordner wiki wirklich heißt (Groß- und Kleinschreibung)."""
-    return next((n for n in sorted(os.listdir(folder)) if n.casefold() == "wiki"), "wiki")
-
-
-def locks(folder, comment_dir: str = "") -> list:
-    """Alles neben `wiki/`, als Muster für die Sperre. Sonderzeichen werden zu „?“ (ein beliebiges Zeichen)."""
-    out = ["raw/**", *RULE_FILES] + ([f"{comment_dir}/**"] if comment_dir else [])
-    for name in sorted(os.listdir(folder)):
-        if name.casefold() in ("wiki", "raw") or name in RULE_FILES or name == comment_dir:
-            continue
-        out.append(_PATTERN.sub("?", name) + ("/**" if (Path(folder) / name).is_dir() else ""))
-    return out
-
-
-def _originals(root: Path, brain: str) -> dict:
-    """{Pfad: (Größe, Änderungszeit)} aller Dateien in raw/. Große Originale werden so nicht ganz gelesen."""
-    out = {}
-    for dirpath, _, names in os.walk(root / _join(brain, "raw")):
-        for n in names:
-            p = os.path.join(dirpath, n)
-            try:
-                st = os.lstat(p)
-            except OSError:
-                continue
-            out[unicodedata.normalize("NFC", Path(os.path.relpath(p, root)).as_posix())] = (st.st_size, st.st_mtime_ns)
-    return out
-
-
-def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, corrections=None, meta=None,
+def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, corrections=None, meta=None, needs=(),
           popen=subprocess.Popen) -> dict:
     """Startet eine Arbeit in einem Brain und liefert die Zusammenfassung des Laufs.
-    reindex(Kennung) liest den Ordner danach neu ein, corrections: {Kennung: Seite} offener Korrekturen im Auftrag."""
+    reindex(Kennung) liest den Ordner danach neu ein, corrections: {Kennung: Seite} offener Korrekturen im Auftrag,
+    needs: Dateien, die Claude lesen soll, auch wenn sie unter „Nicht einlesen“ fallen."""
     root = Path(vault.path)
-    folder = root / vw.check_folder(brain) if brain else root
+    folder = root / vw.check_folder(brain, known=True) if brain else root
     if not folder.is_dir():
-        raise FileNotFoundError("Den Ordner dieses Brains gibt es gerade nicht.")
+        raise FileNotFoundError(NO_FOLDER)
     path, stored = claude_code.locate(home), settings.load(home)
-    before: dict = {}
+    exclude, made = config.effective_exclude(vault), []
+    shown = [rule for rule in exclude if not any(map(rule_matcher([rule]), needs))]
 
     def save_first():
         with _files:
-            info = backup.create(home, vault.id, root, brain, f"vor: {TITLES[kind]}", clock,
-                                 exclude=config.effective_exclude(vault), keep=vault.backup_keep,
-                                 skip_files=[vault.catalog_path or ""])
-            before["pages"] = {f["path"]: (f["sha256"], f["size"]) for f in info["files"]}
-            before["originals"] = _originals(root, brain)
-        return info["id"]
+            _check_open(home, clock, vault)
+            made.append(backup.create(home, vault.id, root, brain, f"vor: {TITLES[kind]}", clock, exclude=exclude, keep=None,
+                                      skip_files=[vault.catalog_path or ""])["id"])
+            backup.save_extra(home, vault.id, made[0], {
+                "ausschluss": exclude, "dateien": pruefung.survey(laufwerk.Reading(root), brain, exclude)})
+        return made[0]
 
     def check(run):
         try:
-            _check(run, vault, root, brain, clock, before, corrections or {})
+            _check(home, clock, vault, run.record())
+        except laufwerk.DriveGone:
+            run.meta["hinweis"] = CHECK_LATER
         finally:
-            _again(reindex, vault.id)
+            if run.status != "cut":      # sonst endet gerade die App und liest beim nächsten Start ohnehin alles ein
+                _again(reindex, vault.id)
 
-    return runs.start(home, clock, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
-                      kind=kind, level="bearbeiten", model=stored["model_care"], minutes=stored["run_minutes"],
-                      max_turns=TURNS.get(kind, TURNS_OTHER), schema=auftraege.WORK_SCHEMA,
-                      protect=locks(folder, "" if brain else vault.comment_dir), before=save_first, after=check,
-                      meta={**(meta or {}), **({"korrekturen": corrections} if corrections else {})}, popen=popen)
+    try:
+        run = runs.start(home, clock, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
+                         kind=kind, level="bearbeiten", model=stored["model_care"], minutes=stored["run_minutes"],
+                         max_turns=TURNS.get(kind, TURNS_OTHER), schema=auftraege.WORK_SCHEMA, protect=sperren.WRITE,
+                         hide=sperren.hidden(shown, brain), before=save_first, after=check,
+                         meta={**(meta or {}), "pruefen": True, **({"korrekturen": corrections} if corrections else {})},
+                         popen=popen)
+    except BaseException:
+        for backup_id in made:
+            backup.remove(home, vault.id, backup_id)
+        raise
+    backup.prune(home, vault.id, vault.backup_keep, run["backup"])
+    return run
 
 
 def _again(reindex, vault_id: str) -> None:
@@ -121,7 +107,7 @@ def _line(value, limit: int) -> str:
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
-def _page(brain: str, value) -> str:
+def _page(brain: str, wiki: str, value) -> str:
     """Pfad einer Seite aus der Antwort, ab dem eingebundenen Ordner. Unbrauchbares ergibt ""."""
     text = unicodedata.normalize("NFC", _line(value, 500)).strip("`").replace("\\", "/")
     if not text:
@@ -129,204 +115,281 @@ def _page(brain: str, value) -> str:
     if not text.lower().endswith(".md"):
         text += ".md"
     if not (brain and text.startswith(brain + "/")):
-        text = _join(brain, text)
-    return posixpath.normpath(text)
+        text = join(brain, text)
+    text = posixpath.normpath(text)
+    in_wiki = key(text[:len(wiki) + 1]) == key(wiki + "/")
+    return wiki + text[len(wiki):] if in_wiki else text      # der Ordner kann auch „Wiki“ heißen
 
 
 # --- Nachprüfen ----------------------------------------------------------------------------------------------
-def _pages(root: Path, rels) -> dict:
-    """{Pfad: (Prüfsumme, Größe)} der vorhandenen Dateien."""
-    out = {}
-    for rel in rels:
-        p = root / rel
-        if p.is_file() and not p.is_symlink():
-            data = p.read_bytes()
-            out[rel] = (hashlib.sha256(data).hexdigest(), len(data))
-    return out
+def catch_up(home, clock, reindex) -> None:
+    """Holt nach, was beim Abreißen der Verbindung oder beim Ende der App liegen blieb, sobald das Laufwerk da ist und
+    Claude nicht arbeitet."""
+    vw.tidy(einlesen.reachable)
+    for data in _open_checks(home):
+        try:
+            vault = config.get_vault(home, data["vault"])
+        except KeyError:
+            continue     # nicht mehr eingebunden
+        if not einlesen.reachable(vault.path):
+            continue
+        with _files:
+            if runs.busy("arbeit"):
+                return
+            data = runs.status(home, data["id"])
+            if not data["meta"].get("pruefen"):
+                continue
+            try:
+                _check_late(home, clock, vault, data)
+            except laufwerk.DriveGone:
+                continue
+        _again(reindex, vault.id)
 
 
-def _md_in(root: Path, folder: str) -> list:
-    out = []
-    for dirpath, dirnames, names in os.walk(root / folder):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        out += [unicodedata.normalize("NFC", Path(os.path.relpath(os.path.join(dirpath, n), root)).as_posix())
-                for n in names if n.lower().endswith(".md") and not n.startswith(".")]
-    return out
+def _open_checks(home, vault_id=None) -> list:
+    """Beendete Läufe, deren Prüfung noch aussteht, älteste zuerst."""
+    return [r for r in reversed(runs.list_runs(home)) if (r.get("meta") or {}).get("pruefen") and r["status"] != "running"
+            and vault_id in (None, r["vault"])]
 
 
-def _move(root: Path, vault, brain: str, wiki: str, wanted) -> tuple:
-    """Verschiebt, was Claude nennt. Liefert (erledigt, abgelehnt)."""
-    done, refused = [], []
+def _check_open(home, clock, vault) -> None:
+    """Vor einem neuen Lauf muss feststehen, was die früheren getan haben. Danach ließe es sich nicht mehr trennen."""
+    for data in _open_checks(home, vault.id):
+        try:
+            _check_late(home, clock, vault, data)
+        except laufwerk.DriveGone:
+            laufwerk.Reading(vault.path).still_there(os.path.join(vault.path, "."))   # sonst fehlt nur der Ordner dieses Brains
+
+
+def _check_late(home, clock, vault, data: dict) -> dict:
+    """Prüft nachträglich und liefert den neuen Stand des Laufs. Kommt DriveGone, bleibt die Prüfung offen."""
+    until = datetime.fromisoformat(data["ended"] or data["started"]) + CLOCKS_APART
+    try:
+        _check(home, clock, vault, data, until.timestamp())
+    except laufwerk.DriveGone:
+        raise
+    except Exception as e:  # noqa: BLE001 – sonst scheitert dieselbe Prüfung jede Minute aufs Neue
+        runs.set_meta(home, data["id"], pruefen=False,
+                      hinweis=f"Dieser Lauf ließ sich nicht mehr nachprüfen: {laufwerk.sentence(e)}")
+    return runs.status(home, data["id"])
+
+
+def _check(home, clock, vault, data: dict, until: "float | None" = None) -> None:
+    """Prüft einen beendeten Lauf. Lag ein Fehler am Laufwerk, kommt DriveGone. until: siehe pruefung.compare."""
+    try:
+        _check_now(home, clock, vault, data, until)
+    except Exception:
+        laufwerk.Reading(vault.path).still_there(os.path.join(vault.path, "."))
+        raise
+
+
+def _check_now(home, clock, vault, data: dict, until) -> None:
+    """Verschiebt, was Claude verschieben will, vergleicht das Brain mit der Sicherung und trägt das Ergebnis beim Lauf ein."""
+    brain, corrections = data["brain"], data["meta"].get("korrekturen") or {}
+    saved = {f["path"]: f for f in backup.info(home, vault.id, data["backup"])["files"]}
+    extra = backup.load_extra(home, vault.id, data["backup"])
+    since = (backup.backup_dir(home, vault.id, data["backup"]) / backup.EXTRA).stat().st_mtime
+    reading = laufwerk.Reading(vault.path)
+    wiki, touched = _wiki(reading, brain), [join(brain, p) for p in data["changed"]]
+    answer = data["answer"] if data["status"] == "done" else None
+    came, why, refused = _move(reading, vault, brain, wiki, _items(answer, "verschieben", dict), saved, touched)
+    found = pruefung.compare(reading, brain, wiki, saved, extra["dateien"], extra["ausschluss"], touched, came, since, until,
+                             vault.catalog_path or "")
+    told = {key(_page(brain, wiki, i.get("seite"))): _line(i.get("was"), 300) for i in _items(answer, "seiten", dict)}
+    went = {old: new for new, old in came.items()}
+    check = {k: found[k] for k in ("fehlt", "originale", "regeln", "gekuerzt", "daneben")}
+    summary = answer.get("zusammenfassung") if isinstance(answer, dict) else ""
+    runs.set_meta(home, data["id"], pruefen=False, hinweis="", stand=found["stand"], ergebnis={
+        "zusammenfassung": summary.strip()[:4000] if isinstance(summary, str) else "",
+        "seiten": [{"seite": r["seite"], "was": told.get(key(r["seite"])) or told.get(key(r["vorher"])) or "", "neu": r["neu"]}
+                   for r in found["seiten"]],
+        "andere": found["andere"],
+        "verschoben": [{"von": old, "nach": new, "warum": why[new]} for old, new in sorted(went.items())
+                       if old != new and old in saved],
+        "nicht_verschoben": refused,
+        "korrekturen": _tick(reading, vault, clock, _items(answer, "korrekturen", str), corrections, went),
+        "fragen": [q for q in (_line(f, 500) for f in _items(answer, "fragen", str)) if q][:QUESTIONS_MAX],
+        "pruefung": {"ok": not any(check.values()), **check}})
+
+
+def _wiki(reading: laufwerk.Reading, brain: str) -> str:
+    wiki = pruefung.area(reading, brain, "wiki")
+    if wiki is None:
+        raise laufwerk.DriveGone(NO_FOLDER)
+    return wiki
+
+
+def _there(reading: laufwerk.Reading, rel: str) -> bool:
+    path = os.path.join(reading.root, rel)
+    return reading.attempt(path, lambda: os.lstat(path)) is not None
+
+
+def _asked(reading: laufwerk.Reading, rel: str, e: Exception) -> str:
+    """Der Fehler als Satz. Lag es am Laufwerk, kommt DriveGone."""
+    reading.still_there(os.path.join(reading.root, rel), e if isinstance(e, OSError) else None)
+    return CHANGED_SINCE if isinstance(e, vw.WriteConflict) else laufwerk.sentence(e)[:300]
+
+
+def _move(reading: laufwerk.Reading, vault, brain: str, wiki: str, wanted, saved, touched) -> tuple:
+    """Verschiebt, was Claude nennt. Liefert ({Pfad jetzt: Pfad vorher}, {Pfad jetzt: warum}, abgelehnt). Was ein früherer
+    Versuch schon verschoben hat, zählt mit."""
+    root, came, why, refused = Path(vault.path), {}, {}, []
+    names = {key(p): p for p in [*touched, *saved]}      # so heißen die Seiten wirklich, Claude schreibt sie manchmal anders
     for item in wanted:
-        old, new, why = _page(brain, item.get("von")), _page(brain, item.get("nach")), _line(item.get("warum"), 300)
+        old, new = (_page(brain, wiki, item.get(k)) for k in ("von", "nach"))
+        old = names.get(key(old), old)
         try:
             if not (old.startswith(wiki + "/") and new.startswith(wiki + "/")):
                 raise ValueError("Verschoben wird nur innerhalb von wiki.")
             if trash.is_protected(old) or trash.is_protected(new):
                 raise ValueError("Die Grundseiten bleiben, wo sie sind.")
-            if not (root / old).is_file():
+            if _there(reading, old):
+                vw.move_file(root, old, new, vw.fingerprint(root / old), wiki)
+            elif key(old) not in names or new in saved or not _there(reading, new):
                 raise ValueError("Diese Seite gibt es nicht.")
-            vw.move_file(root, old, new, vw.fingerprint(root / old), wiki)
         except (ValueError, OSError, vw.WriteConflict) as e:
-            refused.append({"von": _line(item.get("von"), 300), "nach": _line(item.get("nach"), 300), "grund": str(e)[:300]})
+            refused.append({"von": _line(item.get("von"), 300), "nach": _line(item.get("nach"), 300), "grund": _asked(reading, old, e)})
             continue
-        _move_corrections(root, vault, old, new)
-        done.append({"von": old, "nach": new, "warum": why})
-    return done, refused
+        _correct(reading, lambda: comments.move(root, vault.comment_dir, old, new))
+        names.pop(key(old), None)
+        names[key(new)] = new
+        came[new], why[new] = came.pop(old, old), _line(item.get("warum"), 300)
+    return came, why, refused
 
 
-def _move_corrections(root: Path, vault, old: str, new: str) -> None:
+def _correct(reading: laufwerk.Reading, change):
+    """Ändert Korrekturen zu einer Seite. Klappt das nicht, bleiben sie, wie sie sind. Lag es am Laufwerk, kommt DriveGone."""
     try:
-        comments.move(root, vault.comment_dir, old, new)
+        done = change()
     except (comments.CommentError, vw.WriteConflict, ValueError, OSError):
-        pass  # sie bleiben unter dem alten Namen stehen
+        done = None
+    if not done:
+        reading.still_there(os.path.join(reading.root, "."))
+    return done
 
 
-def _check(run, vault, root: Path, brain: str, clock, before: dict, corrections: dict) -> None:
-    """Vergleicht das Brain mit dem Stand davor und trägt das Ergebnis in den Lauf ein."""
-    folder = root / brain if brain else root
-    if not (folder.is_dir() and (folder / _wiki(folder)).is_dir()):
-        run.status, run.error, run.reason = "error", ("Der Ordner war nach dem Lauf nicht erreichbar, deshalb fehlt die "
-                                                      "Prüfung. Die Sicherung von vorher ist da."), ""
-        return
-    wiki = _join(brain, _wiki(folder))
-    pages = {p: v for p, v in before["pages"].items() if p.startswith(wiki + "/")}
-    answer = run.answer if run.status == "done" else None
-    moved, refused = _move(root, vault, brain, wiki, _items(answer, "verschieben", dict))
-    where = {p: p for p in pages}             # Pfad vorher → Pfad jetzt, auch nach mehreren Schritten
-    for m in moved:
-        for p, q in where.items():
-            if q == m["von"]:
-                where[p] = m["nach"]
-                break
-    now = _pages(root, [*_md_in(root, wiki), *(p for p in pages)])
-    told = {_page(brain, i.get("seite")): _line(i.get("was"), 300) for i in _items(answer, "seiten", dict)}
-    rows, missing, shorter = [], [], []
-    for old, new in where.items():
-        if new not in now:
-            missing.append(old)
-        elif now[new][0] != pages[old][0]:
-            rows.append({"seite": new, "was": told.get(new) or told.get(old) or "", "neu": False})
-            size, size_now = pages[old][1], now[new][1]
-            if size > SHORT_MIN and size_now * 2 < size and posixpath.basename(new).casefold() != "start.md":
-                shorter.append({"seite": new, "vorher": size, "nachher": size_now})
-    known = set(where.values())
-    rows += [{"seite": p, "was": told.get(p, ""), "neu": True} for p in now if p not in known]
-    originals = _originals(root, brain)
-    rules = [_join(brain, n) for n in RULE_FILES if _join(brain, n) in before["pages"]]
-    rules_now = _pages(root, rules)
-    check = {"fehlt": sorted(missing), "originale": sorted(p for p, v in before["originals"].items() if originals.get(p) != v),
-             "regeln": [r for r in rules if rules_now.get(r) != before["pages"][r]],
-             "gekuerzt": sorted(shorter, key=lambda s: s["seite"])}
-    summary = answer.get("zusammenfassung") if isinstance(answer, dict) else ""
-    run.meta["ergebnis"] = {
-        "zusammenfassung": summary.strip()[:4000] if isinstance(summary, str) else "",
-        "seiten": sorted(rows, key=lambda r: r["seite"]),
-        "verschoben": [{"von": old, "nach": new, "warum": next((m["warum"] for m in reversed(moved) if m["nach"] == new), "")}
-                       for old, new in where.items() if old != new],
-        "nicht_verschoben": refused,
-        "korrekturen": _tick(root, vault, clock, _items(answer, "korrekturen", str), corrections),
-        "fragen": [q for q in (_line(f, 500) for f in _items(answer, "fragen", str)) if q][:QUESTIONS_MAX],
-        "pruefung": {"ok": not any(check.values()), **check}}
-    touched = {r["seite"] for r in rows} | {new for old, new in where.items() if old != new}
-    run.meta["stand"] = {p: vw.fingerprint(root / p) for p in sorted(touched) if p in now}
-
-
-def _tick(root: Path, vault, clock, ids, corrections: dict) -> list:
+def _tick(reading: laufwerk.Reading, vault, clock, ids, corrections: dict, went: dict) -> list:
     """Hakt die umgesetzten Korrekturen ab. Nur solche, die im Auftrag standen."""
-    done = []
+    root, done = Path(vault.path), []
+
+    def tick(page: str, kid: str) -> bool:
+        return bool(comments.mark_done(root, vault.comment_dir, page, [kid], clock())) or any(
+            c.id == kid and c.status == "erledigt" for c in comments.load(root, vault.comment_dir, page)[0].comments)
+
     for kid in dict.fromkeys(i for i in ids if i in corrections):
-        try:
-            done += comments.mark_done(root, vault.comment_dir, corrections[kid], [kid], clock())
-        except (comments.CommentError, vw.WriteConflict, ValueError, OSError):
-            pass
+        if _correct(reading, lambda: tick(went.get(corrections[kid], corrections[kid]), kid)):
+            done.append(kid)
     return done
 
 
 # --- Zurücknehmen ----------------------------------------------------------------------------------------------
 def undo(home, clock, vault, run_id: str, helper, *, reindex) -> dict:
-    """„Alles rückgängig“: {"zurueck": [Seiten], "geblieben": [{"seite", "grund"}]}.
-    helper: Papierkorb des Macs für neue Seiten oder None."""
-    data = runs.status(home, run_id)
-    if data["vault"] != vault.id:
+    """„Alles rückgängig“: {"zurueck": [Seiten], "geblieben": [{"seite", "grund"}]}. Fällt das Laufwerk dabei weg, kommt
+    DriveGone, und der nächste Versuch macht den Rest. helper: Papierkorb des Macs für neue Seiten oder None."""
+    if runs.status(home, run_id)["vault"] != vault.id:
         raise LookupError("Diesen Lauf gibt es hier nicht.")
-    meta = data["meta"]
-    result, stand = meta.get("ergebnis"), meta.get("stand") or {}
-    if meta.get("rueckgaengig"):
-        raise ValueError("Dieser Lauf ist schon zurückgenommen.")
-    if not result:
-        raise ValueError("Für diesen Lauf gibt es kein geprüftes Ergebnis. Vergleich ihn mit der Sicherung.")
-    root = Path(vault.path)
+    root, reading = Path(vault.path), laufwerk.Reading(vault.path)
     with _files:
+        data = runs.status(home, run_id)
+        if data["meta"].get("rueckgaengig"):
+            raise ValueError("Dieser Lauf ist schon zurückgenommen.")
         if runs.busy("arbeit"):
             raise runs.RunBusy("Claude arbeitet gerade. Zurücknehmen geht danach.")
+        if data["meta"].get("pruefen"):
+            data = _check_late(home, clock, vault, data)
+        result, stand = data["meta"].get("ergebnis"), data["meta"].get("stand") or {}
+        if not result:
+            raise ValueError("Für diesen Lauf gibt es kein geprüftes Ergebnis. Vergleich ihn mit der Sicherung.")
         backup.info(home, vault.id, data["backup"])  # fehlt die Sicherung, geht gar nichts
-        backup.create_files(home, vault.id, root, [p for p in stand if (root / p).is_file()], "vor dem Zurücknehmen", clock)
-        back, stayed = _take_back(home, vault, root, data, result, stand, helper)
-        _reopen(root, vault, result, meta.get("korrekturen") or {}, {s["seite"] for s in stayed})
+        here = [p for p in stand if _usable(p) and _there(reading, p)]
+        try:
+            backup.create_files(home, vault.id, root, here, "vor dem Zurücknehmen", clock)
+        except OSError as e:
+            _asked(reading, ".", e)
+            raise
+        back, stayed = _take_back(home, vault, reading, data, result, stand, helper)
+        _reopen(reading, vault, result, data["meta"].get("korrekturen") or {}, {s["seite"] for s in stayed})
+        reading.still_there(root / ".")
     out = {"zurueck": sorted(back), "geblieben": sorted(stayed, key=lambda s: s["seite"])}
-    runs.set_meta(home, run_id, "rueckgaengig", {"zeit": clock().isoformat(timespec="seconds"), **out})
+    runs.set_meta(home, run_id, rueckgaengig={"zeit": clock().isoformat(timespec="seconds"), **out})
     _again(reindex, vault.id)
     return out
 
 
-def _take_back(home, vault, root: Path, data: dict, result: dict, stand: dict, helper) -> tuple:
-    """Erst die verschobenen Seiten, dann die Inhalte, dann neue und fehlende Seiten."""
-    wiki = _join(data["brain"], _wiki(root / data["brain"]))
-    back, stayed = [], []
+def _usable(rel: str) -> bool:
+    try:
+        return bool(vw.check_rel(rel, known=True))
+    except ValueError:
+        return False
+
+
+def _take_back(home, vault, reading: laufwerk.Reading, data: dict, result: dict, stand: dict, helper) -> tuple:
+    """Erst die verschobenen Seiten, dann die Inhalte, dann neue und fehlende Seiten. Was schon wieder so ist wie vorher,
+    gilt als erledigt."""
+    root, wiki, back, stayed = Path(vault.path), _wiki(reading, data["brain"]), [], []
+    hashes = {f["path"]: f["sha256"] for f in backup.info(home, vault.id, data["backup"])["files"]}
     saved = lambda rel: backup.read_file(home, vault.id, data["backup"], rel)
+
+    def as_before(rel: str) -> bool:
+        content = reading.attempt(root / rel, (root / rel).read_bytes)
+        return content is not None and hashlib.sha256(content).hexdigest() == hashes.get(rel)
 
     def attempt(rel: str, fn) -> bool:
         try:
             fn()
-        except vw.WriteConflict:
-            stayed.append({"seite": rel, "grund": CHANGED_SINCE})
-        except (ValueError, KeyError, OSError) as e:
-            stayed.append({"seite": rel, "grund": str(e)[:300]})
-        else:
-            return True
-        return False
+        except (vw.WriteConflict, ValueError, KeyError, OSError) as e:
+            stayed.append({"seite": rel, "grund": _asked(reading, rel, e)})
+            return False
+        return True
 
     todo, place = [(m["nach"], m["von"]) for m in result["verschoben"]], {}
     while todo:                     # mehrere Durchgänge: Ein Platz kann erst durch den vorigen Schritt frei werden
-        wait = [(new, old) for new, old in todo if (root / old).exists()]
+        wait = []
+        for new, old in todo:
+            taken = _there(reading, old) and key(old) != key(new)
+            there = taken and (as_before(old) or reading.attempt(root / old, lambda: vw.fingerprint(root / old)) == stand.get(new))
+            if there and _there(reading, new):      # vielleicht kam ein früherer Versuch nur bis zur Hälfte
+                try:
+                    vw.move_file(root, new, old, stand.get(new, ""), wiki, known=True)
+                except (vw.WriteConflict, ValueError, OSError) as e:
+                    _asked(reading, new, e)
+            if taken and not there:
+                wait.append((new, old))
+            elif there or attempt(new, lambda: vw.move_file(root, new, old, stand.get(new, ""), wiki, known=True)):
+                _correct(reading, lambda: comments.move(root, vault.comment_dir, new, old))
+                place[new] = old
         if len(wait) == len(todo):
             stayed += [{"seite": new, "grund": PLACE_TAKEN} for new, _ in wait]
             break
-        for new, old in todo:
-            if (new, old) not in wait and attempt(new, lambda: vw.move_file(root, new, old, stand[new], wiki)):
-                _move_corrections(root, vault, new, old)
-                place[new] = old
         todo = wait
     left = {s["seite"] for s in stayed}
     for row in result["seiten"]:
         rel = row["seite"]
         old = place.get(rel, rel)
-        if rel in left or (row["neu"] and not (root / rel).exists()):
+        if rel in left:
             continue
         if not row["neu"]:
-            ok = attempt(rel, lambda: vw.replace_file(root, old, saved(old), stand[rel]))
+            ok = as_before(old) or attempt(old, lambda: vw.replace_file(root, old, saved(old), stand.get(rel, "")))
+        elif not _there(reading, rel):
+            ok = True
         elif helper is None:
             stayed.append({"seite": rel, "grund": TRASH_ONLY_IN_APP})
             continue
         else:
-            ok = attempt(rel, lambda: vw.move_to_trash(root, rel, stand[rel], helper))
+            ok = attempt(rel, lambda: vw.move_to_trash(root, rel, stand.get(rel, ""), helper))
         if ok:
             back.append(old)
     back += [old for old in place.values() if old not in back and old not in {s["seite"] for s in stayed}]
     for rel in result["pruefung"]["fehlt"]:
-        if not (root / rel).exists() and attempt(rel, lambda: vw.create_file(root, rel, saved(rel))):
+        if as_before(rel) or attempt(rel, lambda: vw.create_file(root, rel, saved(rel), known=True)):
             back.append(rel)
     return back, stayed
 
 
-def _reopen(root: Path, vault, result: dict, corrections: dict, stayed: set) -> None:
+def _reopen(reading: laufwerk.Reading, vault, result: dict, corrections: dict, stayed: set) -> None:
     """Öffnet die abgehakten Korrekturen wieder, außer die Seite ist geblieben, wie sie nach dem Lauf war."""
     moved = {m["von"]: m["nach"] for m in result["verschoben"]}
     for kid in result["korrekturen"]:
         page = corrections.get(kid)
         if page and page not in stayed and moved.get(page) not in stayed:
-            try:
-                comments.reopen(root, vault.comment_dir, page, [kid])
-            except (comments.CommentError, vw.WriteConflict, ValueError, OSError):
-                pass
+            _correct(reading, lambda: comments.reopen(Path(vault.path), vault.comment_dir, page, [kid]))

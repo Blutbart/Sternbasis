@@ -1,4 +1,5 @@
 import hashlib
+import os
 import tempfile
 import unittest
 from datetime import datetime
@@ -193,6 +194,14 @@ class CommentTests(unittest.TestCase):
         got = comments.list_for(self.root, self.cdir, "wiki/archiv/Haus.md", NOTE)["comments"]
         self.assertEqual([(c["id"], c["line_from"]) for c in got], [(kid, 6)])
         self.assertFalse(comments.move(self.root, self.cdir, "Andere.md", "Neu.md"), "ohne Korrekturen passiert nichts")
+
+    def test_interrupted_move_is_finished(self):
+        """Die Datei liegt schon am neuen Platz, im Kopf steht noch die alte Seite."""
+        self.add("drei Zimmer", 6, "a")
+        make_vault(self.root, {"Kommentare/Neu.md": (self.root / "Kommentare/wiki/Haus.md").read_text(encoding="utf-8")})
+        os.unlink(self.root / "Kommentare/wiki/Haus.md")
+        self.assertTrue(comments.move(self.root, self.cdir, "wiki/Haus.md", "Neu.md"))
+        self.assertIn("\nnotiz: Neu.md\n", (self.root / "Kommentare/Neu.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

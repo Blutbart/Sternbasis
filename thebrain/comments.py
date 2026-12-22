@@ -241,7 +241,7 @@ def anchor(note_text: str, c: Comment):
 
 # --- Ablage ----------------------------------------------------------------------------------
 def comment_rel(comment_dir: str, note_rel: str) -> str:
-    return f"{vaultwrite.check_folder(comment_dir)}/{vaultwrite.check_rel(note_rel)}"
+    return f"{vaultwrite.check_folder(comment_dir)}/{vaultwrite.check_rel(note_rel, known=True)}"
 
 
 def _read(root: Path, rel: str):
@@ -397,15 +397,19 @@ def reopen(root: Path, comment_dir: str, note_rel: str, kids) -> list:
 
 
 def move(root: Path, comment_dir: str, note_rel: str, new_rel: str) -> bool:
-    """Die Seite heißt jetzt anders: Ihre Korrekturen ziehen mit um. False, wenn es keine gibt."""
+    """Die Seite heißt jetzt anders: Ihre Korrekturen ziehen mit um. False, wenn es keine gibt.
+    Kam ein früherer Versuch nur bis zur Hälfte, macht dieser den Rest."""
     old = comment_rel(comment_dir, note_rel)
     text, fp = _read(Path(root), old)
-    if text is None:
-        return False
-    vaultwrite.move_file(root, old, comment_rel(comment_dir, new_rel), fp, comment_dir)
+    if text is not None:
+        vaultwrite.move_file(root, old, comment_rel(comment_dir, new_rel), fp, comment_dir, known=True)
     f, fp = load(root, comment_dir, new_rel)
-    f.preamble = re.sub(r"(?m)^notiz:.*$", lambda _: f"notiz: {new_rel}", f.preamble, count=1)
-    _save(root, comment_dir, new_rel, f, fp)
+    if not fp:
+        return False
+    preamble = re.sub(r"(?m)^notiz:.*$", lambda _: f"notiz: {new_rel}", f.preamble, count=1)
+    if preamble != f.preamble:
+        f.preamble = preamble
+        _save(root, comment_dir, new_rel, f, fp)
     return True
 
 

@@ -67,16 +67,39 @@ def rule_matcher(rules: Sequence[str]):
     return match
 
 
-def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence[str] = ()) -> ScanResult:
+def disk_name(reading: Reading, folder: str, name: str, same=_nfc) -> "str | None":
+    """Wie ein Eintrag in diesem Ordner auf der Platte heißt, None, wenn es ihn nicht gibt. same macht aus einem Namen das,
+    was verglichen wird, sonst zählt nur „ü“ als ein Zeichen und als zwei gleich."""
+    names = reading.attempt(folder, lambda: os.listdir(folder)) or []
+    return name if name in names else next((n for n in sorted(names) if same(n) == same(name)), None)
+
+
+def _inner_folder(reading: Reading, rel: str) -> "str | None":
+    """Ein Unterordner auf der Platte. None, wenn es ihn nicht gibt oder ein Teil davon eine Verknüpfung ist."""
+    cur = reading.root
+    for part in rel.split("/"):
+        name = disk_name(reading, cur, _nfc(part))
+        if name is None or os.path.islink(os.path.join(cur, name)):
+            return None
+        cur = os.path.join(cur, name)
+    return cur
+
+
+def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence[str] = (), top: str = "") -> ScanResult:
+    """top: nur dieser Unterordner, mit denselben Regeln und Pfaden wie beim ganzen Ordner."""
     root = Path(root)
     if not root.is_dir():
         raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
     root_dirs, dir_names, patterns = _split_rules(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
     notes, assets, originals, skipped, disk_paths, stats = [], [], [], [], {}, {}
-    reading = Reading(root)
+    reading, start = Reading(root), None
+    if top:
+        start = None if rule_matcher(exclude)(f"{top}/") else _inner_folder(reading, top)
+        if start is None:
+            return ScanResult()
 
-    for dirpath, dirnames, filenames in reading.walk():
+    for dirpath, dirnames, filenames in reading.walk(start):
         rel_dir = os.path.relpath(dirpath, root)
         rel_dir_disk = "" if rel_dir == "." else Path(rel_dir).as_posix()
         rel_dir = _nfc(rel_dir_disk)

@@ -4,12 +4,14 @@ vaults.json behält das Format der Vorgänger. Felder, die diese Version nicht m
 unverändert stehen (VaultConfig.rest): So startet auch eine ältere Version weiter mit derselben Datei.
 Neue Einstellungen kommen deshalb nie hier hinein, sondern in eigene Dateien.
 """
+import functools
 import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import threading
 import unicodedata
 from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
@@ -17,6 +19,7 @@ from pathlib import Path
 from .vaultwrite import check_folder
 
 CLUSTER_MODES = ("folder", "tag")
+_changing = threading.RLock()
 DEFAULT_EXCLUDE = (".git/", ".obsidian/", ".claude/", ".trash/", "node_modules/", ".thebrain/")
 
 
@@ -128,7 +131,17 @@ def _save_registry(home: Path, vaults: list) -> None:
     write_json(_registry_file(home), {"vaults": items})
 
 
+def _alone(fn):
+    """Lesen, ändern und speichern am Stück, sonst geht eine von zwei gleichzeitigen Änderungen verloren."""
+    @functools.wraps(fn)
+    def wrapped(*args, **kw):
+        with _changing:
+            return fn(*args, **kw)
+    return wrapped
+
+
 # --- Eingebundene Ordner ------------------------------------------------------------------------------------------
+@_alone
 def add_vault(home: Path, path: Path, name: "str | None" = None, catalog: bool = False) -> VaultConfig:
     folder = Path(path).expanduser()
     if not folder.is_dir():
@@ -244,6 +257,7 @@ CHECKS = {
 SETTING_KEYS = tuple(k for k in CHECKS if k != "name")
 
 
+@_alone
 def update_vault(home: Path, vault_id: str, changes: dict) -> VaultConfig:
     """Ändert Einstellungen. Alles wird zuerst geprüft; bei einem Fehler (ValueError) bleibt alles, wie es war."""
     vaults = load_registry(home)
@@ -259,6 +273,7 @@ def update_vault(home: Path, vault_id: str, changes: dict) -> VaultConfig:
     return v
 
 
+@_alone
 def remove_vault(home: Path, vault_id: str) -> VaultConfig:
     """Trägt den Ordner aus und löscht nur die abgeleiteten App-Daten, nie etwas im Ordner selbst."""
     vaults = load_registry(home)

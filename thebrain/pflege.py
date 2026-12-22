@@ -14,7 +14,7 @@ import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import arbeit, auftraege, brains, care, claude_code, comments, config, eingang, runs, state
+from . import arbeit, auftraege, brains, care, claude_code, comments, config, eingang, laufwerk, runs, state
 
 DEFAULTS = {"an": False, "tag": 6, "zeit": "20:00"}   # tag: 0 = Montag … 6 = Sonntag
 GRACE = timedelta(minutes=2)       # nach dem Start der App
@@ -177,7 +177,7 @@ def tick(home, clock, launch, opened: datetime, lookup=None, busy=None) -> list:
         vid, brain = key.split("|", 1)
         try:
             run = launch(vid, brain)
-        except (FileNotFoundError, LookupError, claude_code.ClaudeCodeError, runs.RunBusy) as e:
+        except (FileNotFoundError, laufwerk.DriveGone, LookupError, claude_code.ClaudeCodeError, runs.RunBusy) as e:
             _look[key] = now + LOOK_AGAIN
             _change(home, vid, brain, warten=str(e.args[0] if e.args else e)[:300])
         except Exception as e:  # noqa: BLE001 – der Grund steht auf der Seite „Pflege“, die App läuft weiter

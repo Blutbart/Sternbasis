@@ -3,7 +3,9 @@
 Regeln:
 - Sicherungen liegen in den App-Daten (app_home/sicherungen/<Kennung>/<Stand>/), nie im eingebundenen Ordner.
 - Gesichert werden nur .md-Dateien, mit denselben Ausschlussregeln wie beim Einlesen; Verknüpfungen nie.
+- Lässt sich eine Seite nicht lesen, gibt es keine Sicherung: Eine unvollständige wäre schlimmer als keine.
 - Zurückholen schreibt nur über vaultwrite (Fingerabdruck), vorher wird der aktuelle Stand gesichert.
+- Neben den Seiten kann ein Stand Angaben für die Nachprüfung tragen (EXTRA). Ältere Versionen übergehen sie.
 - Im eingebundenen Ordner wird nichts gelöscht, nur alte Sicherungen über der eingestellten Anzahl.
 """
 import difflib
@@ -16,12 +18,15 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+from . import config
 from . import vaultwrite as vw
-from .scan import scan_vault
+from .laufwerk import Reading, sentence
+from .scan import ScanResult, scan_vault
 
 LIMITS = (300 * 1024 * 1024, 20_000)  # Bytes, Dateien: darüber fragt die App nach
 SINGLE_KEEP = 50   # Einzelsicherungen (z. B. vor dem Übernehmen eines Vorschlags)
 DIFF_MAX_BYTES = 2 * 1024 * 1024
+EXTRA = "daneben.json"
 _ID = re.compile(r"^\d{4}-\d{2}-\d{2} \d{6}(?:-\d{1,3})?$")
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
 
@@ -81,24 +86,20 @@ def _new_dir(home, vault_id: str, now: datetime) -> Path:
     raise OSError("Kein freier Name für die Sicherung.")
 
 
-def _md_files(root: Path, folder: str, exclude, skip_files=()) -> list:
-    """[(Pfad NFC, Pfad auf der Platte)] aller .md unter folder, ohne Ausgeschlossenes und Verknüpfungen.
+def _find(root: Path, folder: str, exclude, skip_files=()) -> ScanResult:
+    """Alle Seiten unter folder, ohne Ausgeschlossenes und Verknüpfungen.
     skip_files: einzelne Pfade, die nie gesichert werden (z. B. der abgeleitete Katalog INDEX.md)."""
-    scan = scan_vault(root, exclude or (), extra_exclude_files=[f for f in skip_files if f])
-    prefix = folder.rstrip("/") + "/" if folder else ""
-    out = []
-    for rel in scan.notes:
-        if prefix and not rel.startswith(prefix):
-            continue
-        out.append((rel, scan.disk_paths.get(rel, rel)))
-    return out
+    return scan_vault(root, exclude or (), extra_exclude_files=[f for f in skip_files if f], top=folder.rstrip("/"))
 
 
-def _has_symlink(root: Path, rel: str) -> bool:
+def _has_symlink(root: Path, rel: str, known: dict) -> bool:
+    """Führt der Weg über eine Verknüpfung? known merkt sich die Antwort je Ordner, auf einem Netzlaufwerk lohnt das."""
     cur = root
     for part in rel.split("/"):
         cur = cur / part
-        if cur.is_symlink():
+        if cur not in known:
+            known[cur] = cur.is_symlink()
+        if known[cur]:
             return True
     return False
 
@@ -127,16 +128,20 @@ def _write_info(d: Path, info: dict) -> None:
 def _store(home, vault_id: str, root: Path, files: list, folder: str, reason: str, clock, single: bool) -> dict:
     now = clock()
     d = _new_dir(home, vault_id, now)
+    reading, links = Reading(root), {}
     try:
         entries = []
         for rel, disk in files:
             src = root / disk
-            if _has_symlink(root, disk):
-                continue
             try:
+                if _has_symlink(root, disk, links):
+                    continue
                 meta = _copy(src, d / "dateien" / rel)
-            except FileNotFoundError:
-                continue  # inzwischen verschwunden
+            except OSError as e:
+                reading.still_there(src, e)
+                if isinstance(e, FileNotFoundError):
+                    continue  # inzwischen verschwunden
+                raise OSError(f"„{rel}“ ließ sich nicht sichern: {sentence(e)}") from e
             entries.append({"path": rel, **meta})
         info = {"id": d.name, "created": now.isoformat(timespec="seconds"), "reason": str(reason)[:200],
                 "folder": folder, "single": single, "files": entries}
@@ -147,32 +152,51 @@ def _store(home, vault_id: str, root: Path, files: list, folder: str, reason: st
     return info
 
 
-def _prune(home, vault_id: str, keep: int, single: bool) -> None:
+def prune(home, vault_id: str, keep: int, spare: str = "", single: bool = False) -> None:
+    """Behält die neuesten `keep` Stände. spare bleibt in jedem Fall: Ging die Uhr einmal vor, heißt der neueste Stand
+    älter als die anderen."""
     infos = [i for i in list_backups(home, vault_id) if bool(i.get("single")) == single]
     for info in infos[keep:]:
-        d = base_dir(home, vault_id) / info["id"]
-        if d.is_dir() and not d.is_symlink():
-            shutil.rmtree(d, ignore_errors=True)
+        if info["id"] != spare:
+            remove(home, vault_id, info["id"])
+
+
+def remove(home, vault_id: str, backup_id: str) -> None:
+    try:
+        d = backup_dir(home, vault_id, backup_id)
+    except FileNotFoundError:
+        return
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def save_extra(home, vault_id: str, backup_id: str, data: dict) -> None:
+    config.write_json(backup_dir(home, vault_id, backup_id) / EXTRA, data, private=True)
+
+
+def load_extra(home, vault_id: str, backup_id: str) -> dict:
+    try:
+        data = json.loads((backup_dir(home, vault_id, backup_id) / EXTRA).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def create(home, vault_id: str, root, folder_rel: str, reason: str, clock, *, exclude=(), limits=LIMITS,
-           keep: int = 10, skip_files=()) -> dict:
-    """Sichert alle .md unter folder_rel ('' = alles). Über limits kommt BackupTooLarge."""
+           keep: "int | None" = 10, skip_files=()) -> dict:
+    """Sichert alle .md unter folder_rel ('' = alles). Über limits kommt BackupTooLarge. Danach räumt sie ältere Stände
+    weg, außer keep ist None: Dann ruft später jemand prune() auf."""
     root = Path(root)
     _check_outside(home, root)
-    folder = vw.check_folder(folder_rel) if folder_rel else ""
-    files = _md_files(root, folder, exclude, skip_files)
-    size = 0
-    for _, disk in files:
-        try:
-            size += os.lstat(root / disk).st_size
-        except OSError:
-            pass
+    folder = vw.check_folder(folder_rel, known=True) if folder_rel else ""
+    found = _find(root, folder, exclude, skip_files)
+    size = sum(found.stats[rel].st_size for rel in found.notes)
     max_bytes, max_files = limits
-    if size > max_bytes or len(files) > max_files:
-        raise BackupTooLarge(size, len(files))
+    if size > max_bytes or len(found.notes) > max_files:
+        raise BackupTooLarge(size, len(found.notes))
+    files = [(rel, found.disk_paths.get(rel, rel)) for rel in found.notes]
     info = _store(home, vault_id, root, files, folder, reason, clock, single=False)
-    _prune(home, vault_id, keep, single=False)
+    if keep is not None:
+        prune(home, vault_id, keep, info["id"])
     return info
 
 
@@ -182,12 +206,12 @@ def create_files(home, vault_id: str, root, rels, reason: str, clock, keep: int 
     _check_outside(home, root)
     files = []
     for rel in rels:
-        rel = vw.check_rel(rel)
+        rel = vw.check_rel(rel, known=True)
         p = root / rel
         if p.is_file() and not p.is_symlink():
             files.append((rel, rel))
     info = _store(home, vault_id, root, files, "", reason, clock, single=True)
-    _prune(home, vault_id, keep, single=True)
+    prune(home, vault_id, keep, info["id"], single=True)
     return info
 
 
@@ -272,7 +296,7 @@ def compare(home, vault_id: str, backup_id: str, root, exclude=(), skip_files=()
             changed.append({"path": rel, "fp": vw.fingerprint(p)})
     new = []
     if not data.get("single"):
-        new = [rel for rel, _ in _md_files(root, data.get("folder", ""), exclude, skip_files) if rel not in saved]
+        new = [rel for rel in _find(root, data.get("folder", ""), exclude, skip_files).notes if rel not in saved]
     return {"id": data["id"], "created": data.get("created", ""), "reason": data.get("reason", ""),
             "folder": data.get("folder", ""), "single": bool(data.get("single")),
             "changed": changed, "new": sorted(new), "missing": sorted(missing), "same": same}
@@ -288,7 +312,7 @@ def _entry(data: dict, rel: str) -> dict:
 
 def _saved_bytes(home, vault_id: str, backup_id: str, entry: dict) -> bytes:
     d = backup_dir(home, vault_id, backup_id)
-    rel = vw.check_rel(entry["path"])
+    rel = vw.check_rel(entry["path"], known=True)
     p = d / "dateien" / rel
     if p.is_symlink() or not p.is_file():
         raise FileNotFoundError("Die gesicherte Datei fehlt.")
@@ -365,7 +389,7 @@ def restore(home, vault_id: str, backup_id: str, root, expected: dict, clock, ke
         try:
             content = _saved_bytes(home, vault_id, backup_id, entry)
             if fp is None:
-                vw.create_file(root, rel, content)
+                vw.create_file(root, rel, content, known=True)
             else:
                 vw.replace_file(root, rel, content, fp)
             results.append({"path": rel, "status": "ok"})
@@ -373,5 +397,5 @@ def restore(home, vault_id: str, backup_id: str, root, expected: dict, clock, ke
             results.append({"path": rel, "status": "konflikt",
                             "message": "Die Datei wurde inzwischen geändert. Nichts überschrieben."})
         except (ValueError, OSError) as e:
-            results.append({"path": rel, "status": "fehler", "message": str(e)})
+            results.append({"path": rel, "status": "fehler", "message": sentence(e)})
     return {"backup": before["id"], "results": results}

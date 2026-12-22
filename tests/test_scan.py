@@ -68,6 +68,14 @@ class ScanTests(unittest.TestCase):
                                        "raw/ganz oben.eml"])
         self.assertEqual(r.assets, ["A/raw/bild.png"])  # nur, was die App auch anzeigen kann
 
+    def test_only_a_part_of_the_folder(self):
+        """Dieselben Regeln und Pfade wie beim ganzen Ordner."""
+        make_vault(self.root, {"B/wiki/a.md": "x", "B/wiki/Entwurf/b.md": "x", "B/raw/c.md": "x", "d.md": "x"})
+        self.assertEqual(scan_vault(self.root, ["Entwurf/"], top="B/wiki").notes, ["B/wiki/a.md"])
+        self.assertEqual(scan_vault(self.root, ["/B/"], top="B/wiki").notes, [], "liegt in einem ausgeschlossenen Ordner")
+        self.assertEqual(scan_vault(self.root, ["wiki/"], top="B/wiki").notes, [])
+        self.assertEqual(scan_vault(self.root, [], top="gibt/es/nicht").notes, [])
+
     def test_missing_root_raises(self):
         with self.assertRaises(FileNotFoundError):
             scan_vault(self.root, [])
