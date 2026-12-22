@@ -25,7 +25,7 @@ jobs:
 
   mac-app:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: App bauen
@@ -44,6 +44,11 @@ jobs:
       - name: Alle Orte in Safari ansehen
         continue-on-error: true   # Bilder zum Ansehen, die Tests stehen oben
         run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder"
+      - name: Nachgestelltes iPhone und iPad
+        continue-on-error: true
+        run: |
+          python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder" iPhone
+          python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder" iPad
       - name: Bilder bereitstellen
         if: always()
         uses: actions/upload-artifact@v4
