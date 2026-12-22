@@ -30,6 +30,15 @@ class VaultWriteTests(unittest.TestCase):
         self.assertEqual(p.read_bytes(), b"hallo")
         self.assertEqual(sorted(os.listdir(self.root / "A" / "B")), ["neu.md"])  # keine Temp-Reste
 
+    def test_new_files_are_readable_like_other_files(self):
+        """Neue Dateien bekommen die üblichen Rechte des Benutzers (umask), nicht 0600 der Zwischendatei."""
+        old = os.umask(0o022)
+        try:
+            p = vw.create_file(self.root, "neu.md", b"x")
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o644)
+
     def test_create_file_never_overwrites(self):
         (self.root / "da.md").write_text("alt", encoding="utf-8")
         with self.assertRaises(FileExistsError):

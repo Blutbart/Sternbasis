@@ -7,6 +7,7 @@ Steuerung über Umgebungsvariablen:
   FAKE_CLAUDE_HOLD_FD Dateinummer, die ein Kindprozess offen hält (zum Prüfen, ob die Gruppe beendet wurde)
   FAKE_CLAUDE_SESSION Sitzungskennung im Ergebnis (Standard „sitzung-1“)
   FAKE_CLAUDE_WRITE   Datei (relativ zum Ordner), die im Modus stream geschrieben wird
+  FAKE_CLAUDE_STDERR  so viele Bytes Warnungen schreibt der Ersatz vor den Ereignissen auf die Fehlerausgabe
 """
 import json
 import os
@@ -38,6 +39,10 @@ def main():
     if hold:  # Enkel, der dieselbe Gruppe teilt und die Dateinummer offen hält
         fd = int(hold)
         subprocess.Popen([sys.executable, "-c", "import os; r, w = os.pipe(); os.read(r, 1)"], pass_fds=(fd,))
+    noise = int(os.environ.get("FAKE_CLAUDE_STDERR", "0"))
+    if noise:
+        sys.stderr.write("Warnung: Beispiel\n" * (noise // 18 + 1))
+        sys.stderr.flush()
     if mode == "hang":
         block_forever()
         return 0

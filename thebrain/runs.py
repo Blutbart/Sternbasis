@@ -144,10 +144,28 @@ def _rel_to(folder: str, target: str) -> str:
     return target
 
 
+ERR_KEEP = 2000   # so viel vom Ende der Fehlerausgabe wird für die Meldung aufgehoben
+
+
+def _drain(stream, tail: list) -> None:
+    """Leert die Fehlerausgabe nebenher und behält nur das Ende. Ohne das füllt sich die Röhre: Claude Code
+    wartet dann auf uns und wir auf Claude Code, der Lauf bleibt hängen."""
+    try:
+        for chunk in iter(lambda: stream.read1(65536), b""):
+            tail[0] = (tail[0] + chunk)[-ERR_KEEP:]
+    except (OSError, ValueError):
+        pass  # beim Abbrechen wird die Röhre geschlossen
+
+
 def _reader(run: Run, home, keep: int) -> None:
     global _active
     proc = run.proc
     got_result = False
+    err = [b""]
+    drain = None
+    if proc.stderr:
+        drain = threading.Thread(target=_drain, args=(proc.stderr, err), daemon=True)
+        drain.start()
     try:
         for line in proc.stdout:
             for ev in claude_code.parse_event(line):
@@ -173,11 +191,8 @@ def _reader(run: Run, home, keep: int) -> None:
                         run.error = ev["text"][:500] or "Claude Code meldet einen Fehler."
                 run.add(ev)
         proc.wait()
-        err = b""
-        try:
-            err = proc.stderr.read()[-2000:] if proc.stderr else b""
-        except (OSError, ValueError):
-            pass
+        if drain:
+            drain.join(2)
         if run.stop_reason:
             run.status = run.stop_reason
         elif got_result and not run.error:
@@ -185,7 +200,7 @@ def _reader(run: Run, home, keep: int) -> None:
         else:
             run.status = "error"
             if not run.error:
-                detail = " ".join(err.decode("utf-8", errors="replace").split())[:300]
+                detail = " ".join(err[0].decode("utf-8", errors="replace").split())[-300:]
                 run.error = "Claude Code wurde ohne Ergebnis beendet." + (f" ({detail})" if detail else "")
     except Exception as e:  # noqa: BLE001 – der Lauf muss immer sauber enden
         run.status = run.stop_reason or "error"

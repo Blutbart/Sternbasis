@@ -60,6 +60,12 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(search(self.db, "bar")), 1)
         self.assertFalse(self.db.with_suffix(".tmp").exists())
 
+    def test_tags_with_spaces_stay_whole(self):
+        self.build([N("a.md", "---\ntags: [haus technik, Garten]\n---\n# A\n")])
+        from thebrain.store import note_meta
+        self.assertEqual(note_meta(self.db, "a")["tags"], ["Garten", "haus technik"])
+        self.assertEqual([h["id"] for h in search(self.db, "technik")], ["a"])
+
     def test_limit(self):
         self.build([N(f"n{i}.md", "# T\ngemeinsam") for i in range(5)])
         self.assertEqual(len(search(self.db, "gemeinsam", limit=3)), 3)
@@ -132,8 +138,8 @@ class StoreV3Tests(unittest.TestCase):
         n = N("a.md", "---\nwiedervorlage: 2026-12-01\n---\n- [ ] tun\n")
         n.mtime = 1234.5
         build_store(self.db, [n], {"a": ""})
-        self.assertEqual(SCHEMA, 4)
-        self.assertEqual(schema_version(self.db), 4)
+        self.assertEqual(SCHEMA, 5)
+        self.assertEqual(schema_version(self.db), 5)
         con = sqlite3.connect(self.db)
         row = con.execute("SELECT mtime, review FROM notes WHERE id='a'").fetchone()
         tasks = con.execute("SELECT note_id, line, text FROM tasks").fetchall()
@@ -160,7 +166,7 @@ class StoreV3Tests(unittest.TestCase):
         self.assertEqual(schema_version(self.db), 0)  # Schema 3 → neu einlesen
         n = N("a.md", "---\nstatus: aktiv\n---\n# A\n- [x] fertig\n- [ ] offen\n")
         build_store(self.db, [n], {"a": ""})
-        self.assertEqual(schema_version(self.db), 4)
+        self.assertEqual(schema_version(self.db), 5)
         con = sqlite3.connect(self.db)
         props = con.execute("SELECT key, value FROM props").fetchall()
         tasks = con.execute("SELECT text, done FROM tasks ORDER BY line").fetchall()

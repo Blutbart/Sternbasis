@@ -50,13 +50,20 @@ def _unquote_value(v: str) -> str:
 
 
 def _parse_inline_list(v: str) -> list:
-    inner = v.strip()[1:-1]
-    items = []
-    for part in inner.split(","):
-        part = _unquote_value(part)
-        if part:
-            items.append(part)
-    return items
+    """Einträge einer Liste in eckigen Klammern. Kommas in Anführungszeichen trennen nicht."""
+    parts, cur, quote = [], "", ""
+    for ch in v.strip()[1:-1]:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'" and not cur.strip():
+            quote = ch  # nur am Anfang eines Eintrags, damit ein Apostroph im Wort nichts verschluckt
+        elif ch == ",":
+            parts.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    parts.append(cur)
+    return [p for p in map(_unquote_value, parts) if p]
 
 
 _KEY = re.compile(r"^([^\s:#][^:]*?)\s*:\s*(.*)$")

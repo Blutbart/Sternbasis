@@ -126,21 +126,33 @@ def _tmp_in(folder: Path, data: bytes) -> str:
     return tmp
 
 
+def _default_mode() -> int:
+    """Rechte einer neuen Datei wie bei jedem anderen Programm: 0666 ohne die umask des Benutzers."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
 def create_file(root: Path, rel: str, data: bytes) -> Path:
     """Legt eine neue Datei an. Gibt es sie schon, kommt FileExistsError und nichts wird verändert."""
     rel = check_rel(rel)
     p = _walk(root, rel, create=True)
     if p.exists() or p.is_symlink():
         raise FileExistsError(f"„{rel}“ gibt es schon.")
+    mode = _default_mode()
     tmp = _tmp_in(p.parent, data)
     try:
+        try:
+            os.chmod(tmp, mode)
+        except OSError:
+            pass  # manche Netzlaufwerke kennen keine Rechte
         try:
             os.link(tmp, p)  # scheitert, wenn es das Ziel inzwischen gibt: nie überschreiben
         except FileExistsError:
             raise FileExistsError(f"„{rel}“ gibt es schon.") from None
         except OSError:
             # Dateisystem ohne harte Verknüpfungen: exklusiv anlegen und direkt schreiben
-            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     finally:

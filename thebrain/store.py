@@ -1,4 +1,5 @@
 """Suchdatenbank (SQLite FTS5). Wird bei jedem Lauf komplett neu gebaut."""
+import json
 import os
 import re
 import sqlite3
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from .graph import LinkIndex
 
-SCHEMA = 4  # Stufe 7: Kopf-Felder, Abschnitte, erledigte Aufgaben, Zeichenzahl
+SCHEMA = 5  # 1.0: Schlagwörter als Liste (JSON), damit Leerzeichen darin erhalten bleiben
 MARK_START, MARK_END = "\x02", "\x03"
 
 
@@ -39,7 +40,8 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
             tags = " ".join(n.tags)
             con.execute(
                 "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (n.id, n.path, n.title, clusters.get(n.id, ""), tags, n.size, n.words, n.mtime, n.review, n.chars),
+                (n.id, n.path, n.title, clusters.get(n.id, ""), json.dumps(n.tags, ensure_ascii=False), n.size,
+                 n.words, n.mtime, n.review, n.chars),
             )
             con.executemany("INSERT INTO tasks VALUES (?,?,?,?)", [(n.id, line, text, 0) for line, text in n.tasks]
                             + [(n.id, line, text, 1) for line, text in n.done_tasks])
@@ -171,7 +173,7 @@ def note_meta(db_path: Path, note_id: str):
         con.close()
     if r is None:
         return None
-    return {"id": r[0], "path": r[1], "title": r[2], "cluster": r[3], "tags": r[4].split() if r[4] else []}
+    return {"id": r[0], "path": r[1], "title": r[2], "cluster": r[3], "tags": json.loads(r[4] or "[]")}
 
 
 def list_notes(db_path: Path) -> list:

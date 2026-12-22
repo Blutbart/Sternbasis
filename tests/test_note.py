@@ -30,6 +30,11 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(parse("---\ntags:\n  - b\n  - \"a\"\n---\nx").tags, ["a", "b"])
         self.assertEqual(parse("---\ntags: eins, zwei\n---\nx").tags, ["eins", "zwei"])
 
+    def test_inline_list_keeps_commas_inside_quotes(self):
+        n = parse("---\nquellen: [\"raw/Bericht, Teil 2.pdf\", '[[notiz]]', raw/b.md]\ntags: [\"a, b\", c]\n---\nx")
+        self.assertEqual(n.frontmatter["quellen"], ["raw/Bericht, Teil 2.pdf", "[[notiz]]", "raw/b.md"])
+        self.assertEqual(n.tags, ["a, b", "c"])
+
     def test_tags_not_in_code_or_headings(self):
         n = parse("# Titel #kopf\n```\n#code\n```\n`#inline` echt #ok [[a#abschnitt]]")
         self.assertEqual(n.tags, ["ok"])

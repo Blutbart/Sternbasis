@@ -106,6 +106,22 @@ class RunTests(unittest.TestCase):
         self.assertFalse(call["token"])
         self.assertIsNone(runs.active())
 
+    def test_noisy_stderr_does_not_block_the_run(self):
+        """Mehr Warnungen, als in die Röhre passen: Der Lauf muss trotzdem fertig werden."""
+        FakeEnv(self, FAKE_CLAUDE_STDERR="300000")
+        run_id = self.start()["run"]
+        runs.wait(run_id, 10)
+        self.assertEqual(runs.status(self.home, run_id)["status"], "done")
+
+    def test_error_shows_end_of_stderr(self):
+        FakeEnv(self, FAKE_CLAUDE_STDERR="300000", FAKE_CLAUDE_MODE="garbage")
+        run_id = self.start()["run"]
+        runs.wait(run_id, 10)
+        s = runs.status(self.home, run_id)
+        self.assertEqual(s["status"], "error")
+        self.assertIn("Warnung: Beispiel", s["error"])
+        self.assertLess(len(s["error"]), 400)
+
     def test_run_tracks_changed_files(self):
         FakeEnv(self, FAKE_CLAUDE_WRITE="Notiz.md")
         res = self.start()
