@@ -1,7 +1,12 @@
 name: Tests
 on:
   push:
+    branches: [main]
   pull_request:
+# Kommt für denselben Zweig etwas Neueres, bricht der ältere Lauf ab. Auf main läuft jeder zu Ende.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   tests:
     strategy:
