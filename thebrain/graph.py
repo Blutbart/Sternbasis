@@ -1,10 +1,13 @@
 """Verweise auflösen, Cluster bestimmen und die Landkarte (graph.json) bauen."""
 import json
 import posixpath
+import re
 import unicodedata
 from dataclasses import dataclass, field
 
 from .config import VaultConfig
+
+_OTHER_FILE = re.compile(r"\.(?!md$)[a-z][a-z0-9]{1,9}$", re.I)   # eingebunden, aber keine Seite: bild.png, plan.canvas
 
 
 @dataclass
@@ -102,15 +105,17 @@ def resolve_links(notes: list) -> Resolution:
     index = LinkIndex([n.id for n in notes])
     edges, broken, ambiguous = set(), set(), {}
     for n in notes:
-        for link in n.links:
-            chosen, cands = index.resolve_note(n.id, link.target)
+        embedded = [e for e in n.embeds if not index.resolve_asset(n.id, e)]   # auch eine Seite lässt sich einbinden
+        for target in [link.target for link in n.links] + embedded:
+            chosen, cands = index.resolve_note(n.id, target)
             if chosen is None:
-                if _key(link.target[:-3] if link.target.lower().endswith(".md") else link.target).strip("/"):
-                    broken.add((n.id, link.target))
+                if _key(target[:-3] if target.lower().endswith(".md") else target).strip("/") and not (
+                        target in embedded and _OTHER_FILE.search(target)):
+                    broken.add((n.id, target))
                 continue
             if len(cands) > 1:
-                ambiguous[(n.id, link.target)] = {
-                    "source": n.id, "target": link.target, "chosen": chosen, "candidates": cands,
+                ambiguous[(n.id, target)] = {
+                    "source": n.id, "target": target, "chosen": chosen, "candidates": cands,
                 }
             if chosen != n.id:
                 edges.add((n.id, chosen))

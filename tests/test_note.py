@@ -53,6 +53,16 @@ class NoteTests(unittest.TestCase):
         n = parse("[t](../y/Ziel%20A.md) [w](https://x.de/a.md) ![i](b.png)", "x/n.md")
         self.assertEqual([l.target for l in n.links], ["y/Ziel A"])
 
+    def test_markdown_link_in_angle_brackets(self):
+        n = parse("[t](<Ziel mit Leerzeichen.md>) [u](<../y/Ziel (2).md#Kopf> \"Titel\") [w](<https://x.de/a.md>)", "x/n.md")
+        self.assertEqual([l.target for l in n.links], ["x/Ziel mit Leerzeichen", "y/Ziel (2)"])
+
+    def test_links_in_the_head_count(self):
+        """„quellen: ["[[seite]]"]“ ist ein Verweis wie jeder andere. Titel und Schlagwörter sind keine."""
+        n = parse('---\ntitel: "[[nein]]"\nquellen: ["raw/a.pdf", "[[Rechnung|die Rechnung]]"]\nsiehe: "[[Haus]] und [[Garten#Beet]]"\n---\n[[Text]]')
+        self.assertEqual([(l.target, l.alias) for l in n.links],
+                         [("Text", None), ("Rechnung", "die Rechnung"), ("Haus", None), ("Garten", None)])
+
     def test_ignores_code_blocks(self):
         n = parse("```\n[[nein]]\n```\n`[[auch nein]]` [[ja]]")
         self.assertEqual([l.target for l in n.links], ["ja"])

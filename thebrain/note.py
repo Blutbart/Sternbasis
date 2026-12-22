@@ -115,7 +115,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _WIKI = re.compile(r"(?<!!)\[\[([^\[\]\n]+)\]\]")
 _EMBED = re.compile(r"!\[\[([^\[\]\n]+)\]\]")
-_MDLINK = re.compile(r"(?<!!)\[[^\[\]\n]*\]\(([^)\s]{1,2000})(?:\s+\"[^\"]*\")?\)")
+_MDLINK = re.compile(r"(?<!!)\[[^\[\]\n]*\]\((?:<([^<>\n]{1,2000})>|([^)\s]{1,2000}))(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"(?<![\w#/&])#([^\W\d][\w/-]*)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 
@@ -267,7 +267,10 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
 
     # Verweise
     links, embeds = [], []
-    for m in _WIKI.finditer(clean):
+    no_links = {str(key).casefold() for key in (*title_keys, *tag_keys)}
+    head = [str(x) for key, value in fm.items() if str(key).casefold() not in no_links
+            for x in (value if isinstance(value, list) else [value]) if x is not None]
+    for m in _WIKI.finditer("\n".join([clean, *head])):
         inner = m.group(1)
         target, _, alias = inner.partition("|")
         target = _nfc(target.split("#", 1)[0].split("^", 1)[0].strip())
@@ -280,7 +283,7 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
             embeds.append(target)
     base_dir = posixpath.dirname(path)
     for m in _MDLINK.finditer(clean):
-        url = unquote(m.group(1))
+        url = unquote(m.group(1) or m.group(2))
         if "://" in url or url.startswith(("#", "mailto:", "/")):
             continue
         url = url.split("#", 1)[0]

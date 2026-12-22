@@ -20,6 +20,11 @@ class GraphTests(unittest.TestCase):
         res = resolve_links([N("a/Quelle.md", "[[ziel]]"), N("b/Ziel.md")])
         self.assertEqual(res.edges, [("a/Quelle", "b/Ziel")])
 
+    def test_embedded_page_counts_as_link(self):
+        res = resolve_links([N("a.md", "![[Tabelle]] ![[Tabelle#Kopf|breit]] ![[bild.png]] ![[plan.canvas]] ![[fehlt]]"), N("x/Tabelle.md")])
+        self.assertEqual(res.edges, [("a", "x/Tabelle")])
+        self.assertEqual(res.broken, [("a", "fehlt")])    # fehlende Bilder und fremde Dateien sind keine fehlenden Seiten
+
     def test_resolve_nfd_file_nfc_link(self):
         nfd = unicodedata.normalize("NFD", "Über Größe")
         text = f"[[{nfd}]]"
