@@ -142,14 +142,14 @@ class ModuleTests(unittest.TestCase):
                     r"(?:(?<![.\w])(get|post)\(|\bapi\('([A-Z]+)', )(?:(inVault|inBrain)\()?(['`])(.*?)\4", code):
                 calls.add((name, {"get": "GET", "post": "POST"}.get(verb, method), where, address))
             for where, _, address in re.findall(r"(?<!get\()(?<!post\()(?<!', )\b(inVault|inBrain)\((['`])(.*?)\2", code):
-                calls.add((name, "GET", where, address))   # Adresse für ein Bild oder einen Verweis
+                calls.add((name, "", where, address))   # Adresse für ein Bild oder für später
         self.assertGreater(len(calls), 50)
         calls.remove(("geraet.js", "POST", "", "/koppeln"))   # beantwortet server.py selbst, noch vor der Anmeldung
         met = set()
         for name, method, where, address in calls:
             path = re.sub(r"\$\{[^}]*\}+", "x", address).split("?")[0]
             path = ("/api/v/x/" if where else "") + path
-            fits = [r for r in api.ROUTES if r.method == method and r.pattern.fullmatch(path)]
+            fits = [r for r in api.ROUTES if method in ("", r.method) and r.pattern.fullmatch(path)]
             self.assertTrue(fits, f"{name}: {method} {path}")
             met.update((r.method, r.path) for r in fits[:1])
         self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met, set())
@@ -175,7 +175,7 @@ class SafetyTests(unittest.TestCase):
     def test_html_only_from_the_core(self):
         """Fertiges HTML kommt nur aus dem Kern (render.py, store.py), der alles Fremde vorher unschädlich macht."""
         lines = [f"{name}: {line.strip().split(';')[0]}" for name, text in JS.items() for line in text.splitlines()
-                 if re.search(r"innerHTML|outerHTML|insertAdjacentHTML", line)]
+                 if re.search(r"(inner|outer)HTML\s*=(?!=)|insertAdjacentHTML", line)]
         self.assertEqual(lines, ["frage.js: answer.innerHTML = html = entry.html", "seite.js: reading.innerHTML = note.html",
                                  "suche.js: snippet.innerHTML = found.snippet"])
 
@@ -221,8 +221,9 @@ class LookTests(unittest.TestCase):
             for ground, below in grounds.items():
                 for text in ("--ink", "--muted", "--bad", "--good", "--warn"):
                     self.assertGreaterEqual(self.contrast(self.rgb(colors[text]), below), 4.5, (theme, text, ground))
-                self.assertGreaterEqual(self.contrast(self.rgb(colors["--faint"]), below), 3, (theme, "--faint", ground))
+                self.assertGreaterEqual(self.contrast(self.rgb(colors["--faint"]), below), 4.4, (theme, "--faint", ground))
             self.assertGreaterEqual(self.contrast(self.rgb(colors["--btn-ink"]), self.rgb(colors["--btn"])), 4.5, theme)
+            self.assertRegex(TEXT["app.css"], r"\nmark \{[^}]*color: var\(--ink\)", "auch in grauem Text gut zu lesen")
             for ground in ("--del", "--ins", "--del-stark", "--ins-stark", "--treffer"):
                 below = self.rgb(colors[ground], grounds["--solid"])
                 self.assertGreaterEqual(self.contrast(self.rgb(colors["--ink"]), below), 4.5, (theme, ground))
@@ -242,6 +243,7 @@ class CalculationTests(unittest.TestCase):
     """Rechnet einzelne Bausteine in Node nach. Datum und Uhrzeit sind dabei fest."""
 
     CLOCK = """globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
 const Real = Date;
 globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [2030, 0, 6, 9, 0])); } static now() { return new Date().getTime(); } };
 """

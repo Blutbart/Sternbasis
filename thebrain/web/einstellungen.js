@@ -89,7 +89,7 @@ function folders(box) {
       h('details', { open: opened.has(vault.id), ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](vault.id) }, h('summary', 'Einstellungen zu diesem Ordner'),
         field('Name in der App', vault.name, (name) => change({ name }), { maxlength: '80' }),
         h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: saving(settings.exclude.join('\n'), (text) => change({ exclude: lines(text) })) }),
-          h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann im Gehirn, in der Suche und in der Pflege.')),
+          h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann im Gehirn, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
         tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), 'Das macht dein Mac selbst, nichts wird verschickt.'),
@@ -287,7 +287,7 @@ async function devices(box, { alive }) {
           draw();
         }, { kind: 'text' }))))],
       h('details', h('summary', 'Gut zu wissen'), h('p', 'Im Heimnetz geht die Verbindung ohne Verschlüsselung (http). Safari weist vielleicht darauf hin. Unterwegs nimm dein VPN, dann ist auch der Weg dazwischen geschützt.'),
-        h('p', 'Fragt der Mac, ob The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“.'),
+        h('p', 'Fragt der Mac, ob „python3.13“ oder The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
         field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })));
   }
 
@@ -318,7 +318,10 @@ async function about(box, { alive }) {
   }
 
   const toggle = h('div');
-  show(box, h('h2', `The Brain ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('The Brain neu starten', async () => tellShell('restart'), { kind: 'still' })),
+  show(box, h('h2', `The Brain ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('The Brain neu starten', async () => {
+      if (app.runs.length && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
+      tellShell('restart');
+    }, { kind: 'still' })),
     h('p.leise.fuss', 'Freie Software unter der MIT-Lizenz.'));
   news().catch((error) => show(line, error.message));
   return {};

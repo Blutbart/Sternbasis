@@ -252,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var outBuffer = ""
     private var ready = false
     private var quitting = false
+    private var closeAfterFullScreen = false
     private var startTimer: Timer?
     private var hotKeyRef: EventHotKeyRef?
     private var captureKeyRef: EventHotKeyRef?
@@ -368,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "thebrain")
         config.preferences.isElementFullscreenEnabled = false
+        config.preferences.tabFocusesLinks = true   // sonst überspringt die Tabulatortaste alle Verweise
         // Fehler der Oberfläche an die Hülle melden (für den Startbericht); läuft vor allen Skripten der Seite
         let errScript = """
         (function () {
@@ -450,8 +452,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
+        if sender.styleMask.contains(.fullScreen) {   // sonst bliebe ein leerer schwarzer Schreibtisch stehen
+            closeAfterFullScreen = true
+            sender.toggleFullScreen(nil)
+        } else {
+            sender.orderOut(nil)
+        }
         return false
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if closeAfterFullScreen { window.orderOut(nil) }
+        closeAfterFullScreen = false
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -719,6 +731,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private func buildCapturePanel() {
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "thebrain")
+        config.preferences.tabFocusesLinks = true
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         view.uiDelegate = self

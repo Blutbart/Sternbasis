@@ -1,26 +1,31 @@
 // Neues hineingeben: Dateien ablegen oder etwas aufschreiben. Das Original landet unverändert in raw/, Claude arbeitet es ein.
 import { $, api, basename, button, bytes, h, icon, notify, plural, post, shell, show, tellShell } from './basis.js';
 import { claudeMissing } from './frage.js';
-import { app, choose, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
+import { app, choose, draft, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
 
 const LARGEST = 100 * 1024 * 1024; // dieselbe Grenze wie im Kern (eingang.py)
 const STATES = { liegt: 'liegt in raw', bekannt: 'lag schon in raw', kommt: 'wird abgelegt' };
 
 let items = []; // was in dieser Sitzung dazukam: { name, state, path, brain }, bleibt beim Wechsel der Orte stehen
 let draw = null; // zeichnet den offenen Ort neu
+let copying = Promise.resolve(); // erledigt, sobald alle Dateien abgelegt sind
 
-const here = () => items.filter((item) => item.brain === `${app.vault.id}/${app.brain.id}`);
+const brainKey = () => `${app.vault.id}/${app.brain.id}`;
+const here = (brain = brainKey()) => items.filter((item) => item.brain === brain);
 
-/** Legt Dateien eine nach der anderen ab. */
-async function add(files) {
-  const brain = `${app.vault.id}/${app.brain.id}`;
-  const fresh = [...files].map((file) => ({ file, name: file.name, brain, state: 'kommt', path: '' }));
+/** Legt Dateien eine nach der anderen in dem Brain ab, das gerade offen ist. */
+function add(files) {
+  const fresh = [...files].map((file) => ({ file, name: file.name, url: inBrain('inbox', { name: file.name }), brain: brainKey(), state: 'kommt', path: '' }));
   items = [...fresh, ...items];
   draw?.();
+  copying = copying.then(() => keep(fresh));
+}
+
+async function keep(fresh) {
   for (const item of fresh) {
     try {
       if (item.file.size > LARGEST) throw new Error(`Größer als ${bytes(LARGEST)}. Leg die Datei selbst in raw.`);
-      const { path, known } = await api('PUT', inBrain('inbox', { name: item.name }), item.file);
+      const { path, known } = await api('PUT', item.url, item.file);
       Object.assign(item, { path, state: known ? 'bekannt' : 'liegt' });
     } catch (error) {
       Object.assign(item, { state: 'fehler', error: error.message });
@@ -28,6 +33,16 @@ async function add(files) {
     delete item.file;
     draw?.();
   }
+}
+
+/** Kopierte Dateien und Bildschirmfotos (⌘V). Kopierter Text aus Word oder Excel bringt ein Bild von sich mit, dann zählt der Text. */
+function onPaste(e) {
+  const { files, types } = e.clipboardData;
+  if (!files.length || (types.includes('text/plain') && types.includes('text/html'))) return;
+  e.preventDefault();
+  const now = new Date(), two = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}`;
+  add([...files].map((file) => (file.name === 'image.png' ? new File([file], `Eingefügtes Bild ${stamp}.png`, { type: file.type }) : file)));
 }
 
 /** Dateien darf man überall im Fenster fallen lassen. */
@@ -67,8 +82,9 @@ export function openInbox(room, { alive }) {
     add(picker.files);
     picker.value = '';
   } });
-  const title = h('input.eingabe', { type: 'text', placeholder: 'Überschrift (darf leer bleiben)', 'aria-label': 'Überschrift' });
-  const text = h('textarea', { rows: small ? '4' : '6', placeholder: 'Etwas aufschreiben oder hineinkopieren', 'aria-label': 'Text' });
+  const kept = draft('eingang'); // im kleinen Fenster gilt die Notiz weiter, wenn man das Brain wechselt
+  const title = h('input.eingabe', { type: 'text', placeholder: 'Überschrift (darf leer bleiben)', 'aria-label': 'Überschrift', value: kept.title ?? '', oninput: () => { kept.title = title.value; } });
+  const text = h('textarea', { rows: small ? '4' : '6', placeholder: 'Etwas aufschreiben oder hineinkopieren', 'aria-label': 'Text', value: kept.text ?? '', oninput: () => { kept.text = text.value; } });
   const target = h('div'), list = h('div'), actions = h('div.reihe');
 
   function choice() {
@@ -85,26 +101,35 @@ export function openInbox(room, { alive }) {
   async function keepText() {
     if (!text.value.trim()) return;
     const { path } = await post(inVault('inbox/note'), { brain: app.brain.id, title: title.value.trim(), text: text.value });
-    items = [{ name: basename(path), brain: `${app.vault.id}/${app.brain.id}`, state: 'liegt', path }, ...items];
-    text.value = title.value = '';
+    items = [{ name: basename(path), brain: brainKey(), state: 'liegt', path }, ...items];
+    text.value = title.value = kept.text = kept.title = '';
     drawList();
+  }
+
+  /** Wartet auf Dateien, die noch unterwegs sind: Sie gehören dazu. */
+  async function arrived() {
+    if (here().some((item) => item.state === 'kommt')) notify('Es kommen noch Dateien. Danach geht es von selbst weiter.');
+    await copying;
   }
 
   async function work() {
     await keepText();
-    const paths = here().filter((item) => item.path && !item.done).map((item) => item.path);
+    const brain = brainKey(), url = inVault('inbox/work'), { id } = app.brain; // wer inzwischen woanders hingeht, ändert daran nichts
+    await arrived();
+    const paths = here(brain).filter((item) => item.path && !item.done).map((item) => item.path);
     if (!paths.length) throw new Error('Leg zuerst etwas hinein.');
-    const { run, wartet } = await post(inVault('inbox/work'), { brain: app.brain.id, paths });
+    const { run, wartet } = await post(url, { brain: id, paths });
     items.forEach((item) => { if (paths.includes(item.path)) item.done = true; });
     notify(wartet ? 'Claude arbeitet gerade. Das Neue kommt gleich danach dran.' : 'Claude arbeitet es ein.');
     if (small) return void setTimeout(() => tellShell('closeCapture'), 900);
-    if (run) go(runHref(run.id));
+    if (run && alive()) go(runHref(run.id));
     else drawList();
   }
 
   async function onlyKeep() {
     if (!text.value.trim() && !here().length) throw new Error('Leg zuerst etwas hinein.');
     await keepText();
+    await arrived();
     notify('Liegt in raw. Claude arbeitet es beim nächsten Lauf ein.');
     if (small) setTimeout(() => tellShell('closeCapture'), 900);
   }
@@ -112,7 +137,7 @@ export function openInbox(room, { alive }) {
   function drawList() {
     if (!alive()) return;
     const rows = here(), waiting = app.scene?.loose.size ?? 0;
-    show(list, rows.length > 0 && h('ul.liste', rows.map((item) => h('li', h(item.path ? 'a.zeile' : 'div.zeile', { href: item.path ? originalHref(item.path) : null }, h('b', item.name),
+    show(list, rows.length > 0 && h('ul.liste', rows.map((item) => h('li', h(item.path && !small ? 'a.zeile' : 'div.zeile', { href: item.path && !small ? originalHref(item.path) : null }, h('b', item.name),
       h(item.state === 'fehler' ? 'span.fehlt' : 'span', item.done ? 'wird eingearbeitet' : item.error ?? STATES[item.state]))))));
     show(actions, button('Einarbeiten', work), button('Nur ablegen', onlyKeep, { kind: 'still' }),
       !small && !rows.length && waiting > 0 && h('a.leise', { href: '#/originale' }, `${plural(waiting, 'Original wartet', 'Originale warten')} noch`));
@@ -130,8 +155,12 @@ export function openInbox(room, { alive }) {
   text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('.knopf', actions).click();
   });
+  document.addEventListener('paste', onPaste);
   return { changed() {
     drawTarget(); // vielleicht ist ein Brain dazugekommen
     drawList();
-  }, leave: () => { draw = null; } };
+  }, leave() {
+    draw = null;
+    document.removeEventListener('paste', onPaste);
+  } };
 }

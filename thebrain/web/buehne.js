@@ -333,7 +333,10 @@ export async function createStage({ open, lost }) {
     return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
   };
 
+  const other = (e) => e.pointerType === 'mouse' && (e.button > 0 || e.ctrlKey); // rechte Taste oder Klick mit ⌃
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
+    if (other(e)) return;
     fingers.set(e.pointerId, [e.clientX, e.clientY]);
     canvas.setPointerCapture(e.pointerId);
     drag = fingers.size === 1 ? { x: e.clientX, y: e.clientY, far: 0, speed: 0 } : null;
@@ -449,13 +452,14 @@ export async function createStage({ open, lost }) {
     drawTags();
   }
 
-  /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher. */
+  /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher.
+   *  30 Bilder je Sekunde sind in Ordnung: So viele erlaubt Safari im Stromsparmodus höchstens. */
   function measure(long, now) {
     sum += long;
     if (++frames < 24) return;
     const average = sum / frames;
     sum = frames = 0;
-    if (average > 26 && quality > 0.45) {
+    if (average > 40 && quality > 0.45) {
       quality = Math.max(0.45, quality * 0.82);
       slowUntil = now + 20000;
     } else if (average < 19 && quality < 1 && now > slowUntil) quality = Math.min(1, quality * 1.15);
@@ -495,6 +499,9 @@ export async function createStage({ open, lost }) {
 
   let first = true;
   return {
+    get lost() {
+      return brain.lost;
+    },
     setContent(next) {
       scene = next;
       if (!scene) return;
@@ -526,7 +533,7 @@ export async function createStage({ open, lost }) {
     setWork(on, points = []) {
       if (!scene) return;
       brain.rings(points.map((p) => p.gid));
-      if (on === working) return wake();
+      if (on === working) return; // der Takt fragt alle paar Sekunden: Davon darf das Bild nicht wieder anlaufen
       working = on;
       goal.sleep = working && kind === 'care' ? 1 : 0;
       if (!on) aim();

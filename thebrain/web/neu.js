@@ -3,7 +3,7 @@ import { $, basename, button, copy, diffView, h, icon, notify, post, shell, show
 import { dot } from './bereich.js';
 import { openBrain } from './app.js';
 import { areaColor } from './farben.js';
-import { app, loadInfo } from './zustand.js';
+import { app, draft, loadInfo } from './zustand.js';
 
 const KINDS = [['privat', 'Privat'], ['dienstlich', 'Dienstlich'], ['allgemein', 'Beides oder etwas anderes']];
 
@@ -59,12 +59,13 @@ function openFolder(room, { query }) {
 // --- #/neu ---------------------------------------------------------------------------------------------------------------
 function openBrainForm(room, { alive }) {
   const vaults = app.info.vaults.filter((vault) => vault.reachable), first = !app.info.vaults.length;
-  const form = { name: '', purpose: '', kind: 'privat', areas: [], place: vaults.find((v) => v === app.vault)?.id ?? vaults[0]?.id ?? '', path: '', weekly: true };
+  const kept = draft('neu'), form = kept.form ??= { name: '', purpose: '', kind: 'privat', areas: [], place: vaults.find((v) => v === app.vault)?.id ?? vaults[0]?.id ?? '', path: '', weekly: true };
+  if (form.place && !vaults.some((v) => v.id === form.place)) form.place = vaults[0]?.id ?? ''; // ist inzwischen getrennt
   let sketch = { areas: [], region: '' }, plan = null, turn = 0;
   const chips = h('div.faden'), below = h('div');
 
   // --- Bereiche: Das Gehirn teilt sich beim Tippen auf ----------------------------------------------------------------------
-  async function split() {
+  async function split(fresh = []) {
     const now = ++turn;
     try {
       const next = await post('/api/brains/sketch', { areas: form.areas });
@@ -72,7 +73,9 @@ function openBrainForm(room, { alive }) {
       sketch = next;
       form.areas = next.areas.map((area) => area.name);
     } catch (error) {
-      form.areas.pop();
+      if (!alive() || now !== turn) return;
+      form.areas = sketch.areas.map((area) => area.name);
+      if (!areaField.value) areaField.value = fresh.join(', '); // zum Verbessern
       notify(error.message);
     }
     drawAreas();
@@ -93,10 +96,8 @@ function openBrainForm(room, { alive }) {
     const names = areaField.value.split(',').map((name) => name.trim()).filter(Boolean);
     areaField.value = '';
     if (!names.length) return;
-    form.areas = [...new Set([...form.areas, ...names])];
-    plan = null;
-    drawPlan();
-    split();
+    changedForm({ areas: [...new Set([...form.areas, ...names])] }); // baut den Knopf darunter nicht neu, sonst ginge der Klick ins Leere, der das Feld verlässt
+    split(names);
   }
   areaField.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
@@ -130,6 +131,7 @@ function openBrainForm(room, { alive }) {
 
   async function create() {
     const made = await post('/api/brains', { id: plan.id, weekly: form.weekly });
+    delete kept.form;
     await arrival(made.vault, made.brain);
     await openBrain(made.vault, made.brain, '#/eingang');
     notify(`„${form.name.trim()}“ ist angelegt. Gib jetzt etwas hinein.`);
@@ -151,16 +153,16 @@ function openBrainForm(room, { alive }) {
   }
 
   // --- Formular ------------------------------------------------------------------------------------------------------------------
-  const folder = folderField('Ordner, in dem es liegen soll', '', (path) => changedForm({ path }));
+  const folder = folderField('Ordner, in dem es liegen soll', form.path, (path) => changedForm({ path }));
   const own = h('div', { hidden: Boolean(form.place) }, folder.node);
   const radio = (group, value, label, on, pick) => h('label', h('input', { type: 'radio', name: group, value, checked: on, onchange: pick }), h('span', label));
-  const name = h('input.eingabe', { type: 'text', placeholder: 'Zum Beispiel Zuhause', maxlength: '80', oninput: (e) => changedForm({ name: e.target.value }) });
+  const name = h('input.eingabe', { type: 'text', placeholder: 'Zum Beispiel Zuhause', maxlength: '80', value: form.name, oninput: (e) => changedForm({ name: e.target.value }) });
 
   show(room, h('h1', first ? 'Willkommen' : 'Neues Brain'),
     h('p', first ? ['The Brain zeigt dir dein Wissen und hält es mit Claude aktuell. Leg dein erstes Brain an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
       : 'Zwei Ordner genügen: raw für deine Originale und wiki für das Wissen, das Claude daraus aufbaut. Dazu Startseite, Index, Log und Regeln, die in jeder Sitzung gelten.'),
     h('label.feld', h('span', 'Name'), name),
-    h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: 'Ein Satz, damit Claude weiß, was hierher gehört', oninput: (e) => changedForm({ purpose: e.target.value }) })),
+    h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: 'Ein Satz, damit Claude weiß, was hierher gehört', value: form.purpose, oninput: (e) => changedForm({ purpose: e.target.value }) })),
     h('fieldset', h('legend', 'Was kommt hinein?'), KINDS.map(([value, label]) => radio('art', value, label, form.kind === value, () => changedForm({ kind: value })))),
     h('div.feld', h('span', 'Bereiche, mit denen es anfängt'), areaField, h('small', 'Weitere legt Claude an, sobald sie gebraucht werden.')), chips,
     vaults.length > 0 && h('fieldset', h('legend', 'Wo soll es liegen?'), vaults.map((vault) => radio('ort', vault.id, `In ${vault.name}`, form.place === vault.id, () => {

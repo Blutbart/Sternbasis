@@ -1,8 +1,8 @@
 // Pflege: letzter Lauf, Zeitplan, Fragen an dich, das Log und was auffällt. Dazu die Seite eines einzelnen Laufs.
-import { $, ago, basename, bytes, button, dayOf, get, h, lasting, listed, longDate, moment, notify, plural, post, api, show, upperFirst } from './basis.js';
+import { $, ago, basename, bytes, button, dayOf, gently, get, h, lasting, listed, longDate, moment, notify, plural, post, api, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
 import { claudeMissing } from './frage.js';
-import { app, go, inBrain, inVault, pageHref, remember, remembered, runHref } from './zustand.js';
+import { app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref } from './zustand.js';
 
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const idOf = (path) => path.replace(/\.md$/i, '');
@@ -18,6 +18,7 @@ function outcome(run) {
   if (run.meta.rueckgaengig) return 'Zurückgenommen';
   if (run.status === 'cancelled') return 'Abgebrochen';
   if (run.status === 'cut') return 'Unterbrochen, weil die App beendet wurde';
+  if (run.meta.pruefen) return 'Noch nicht geprüft';
   if (!result) return run.status === 'done' ? 'Fertig' : 'Nicht fertig geworden';
   const parts = [], fresh = result.seiten.filter((s) => s.neu).length, changed = result.seiten.length - fresh;
   if (changed) parts.push(counted(changed, 'Seite gepflegt', 'Seiten gepflegt'));
@@ -31,17 +32,19 @@ function outcome(run) {
 export async function openCare(room, { alive }) {
   let care = await get(inBrain('care'));
   if (!alive()) return null;
-  const answered = new Set(), unfolded = new Set(), drafts = new Map(); // drafts: angefangene Antworten je Frage
+  const answered = new Set(), unfolded = new Set(), drafts = draft('pflege').answers ??= new Map(); // drafts: angefangene Antworten je Frage
   let corrections = null, removal = null, active = running();
 
   function running() {
     return app.runs.find((run) => run.vault === app.vault.id && run.brain === app.brain.id && run.kind !== 'frage') ?? null;
   }
 
-  async function refresh() {
+  const update = gently(room, draw);
+
+  async function refresh(paint = draw) {
     care = await get(inBrain('care'));
     if (corrections) corrections = await get(inBrain('corrections'));
-    if (alive()) draw();
+    if (alive()) paint();
   }
 
   // --- Lauf und Zeitplan ---------------------------------------------------------------------------------------------------
@@ -57,7 +60,7 @@ export async function openCare(room, { alive }) {
     }
     const check = run.meta.ergebnis?.pruefung;
     return h('section.lauf', h('strong', outcome(run), '.'), h('p.leise', upperFirst(moment(run.ended || run.started)), '.'),
-      run.error && h('p.hinweis', run.error), check && !check.ok && !run.meta.rueckgaengig && h('p.hinweis', 'Bei der Prüfung ist etwas aufgefallen.'),
+      (run.error || run.meta.hinweis) && h('p.hinweis', run.error || run.meta.hinweis), check && !check.ok && !run.meta.rueckgaengig && h('p.hinweis', 'Bei der Prüfung ist etwas aufgefallen.'),
       h('div.reihe', h('a.knopf', { href: runHref(run.id) }, 'Ergebnis ansehen'), start));
   }
 
@@ -65,13 +68,13 @@ export async function openCare(room, { alive }) {
     go(runHref((await post(inVault('care/start'), { brain: app.brain.id })).id));
   }
 
-  async function plan(changes) {
+  async function plan(changes, paint = () => redraw(room, draw)) {
     try {
       care.plan = await api('PUT', inVault('care/plan'), { brain: app.brain.id, ...changes });
     } catch (error) {
       notify(error.message);
     }
-    draw();
+    if (alive()) paint();
   }
 
   function planView() {
@@ -79,7 +82,7 @@ export async function openCare(room, { alive }) {
     return h('section.plan', h('label.schalter', h('input', { type: 'checkbox', checked: an, onchange: (e) => plan({ an: e.target.checked }) }), h('span', 'Jede Woche von selbst aufräumen')),
       an && h('div.felder',
         h('label', 'am ', h('select', { value: String(tag), onchange: (e) => plan({ tag: Number(e.target.value) }) }, DAYS.map((day, i) => h('option', { value: String(i), selected: i === tag }, day)))),
-        h('label', 'um ', h('input', { type: 'time', value: zeit, onchange: (e) => e.target.value && plan({ zeit: e.target.value }) }), ' Uhr')),
+        h('label', 'um ', h('input', { type: 'time', value: zeit, onblur: ({ target: { value } }) => value && value !== zeit && plan({ zeit: value }, update) }), ' Uhr')), // beim Tippen ist jede Zwischenstufe eine Uhrzeit
       h('p.leise', an ? [`Nächster Lauf: ${moment(naechster)}. `, 'War der Mac aus oder der Ordner nicht verbunden, holt die App ihn nach.']
         : 'Läuft die Wochenpflege dieses Brains schon anderswo, lass den Schalter aus. Was dabei herauskommt, siehst du trotzdem hier.'),
       an && (fehler || warten) && h('p.hinweis', fehler || warten));
@@ -92,6 +95,7 @@ export async function openCare(room, { alive }) {
       if (!antwort.trim()) throw new Error('Schreib zuerst deine Antwort.');
       const run = await post(inVault('care/answer'), { brain: app.brain.id, frage, antwort: antwort.trim() });
       answered.add(frage);
+      drafts.delete(frage);
       draw();
       notify('Claude trägt deine Antwort ein.', ['Zusehen', () => go(runHref(run.id))]);
     };
@@ -119,7 +123,7 @@ export async function openCare(room, { alive }) {
     stale: (i) => [pageLink(i.id, i.title), `, ${ago(dayOf(i.date))}`],
   };
 
-  const hide = (list) => remember({ care_hidden: { [app.vault.id]: list } }).then(refresh);
+  const hide = (list) => remember({ care_hidden: { [app.vault.id]: list } }).then(() => refresh());
 
   function foundRow([kind, { label, count, items, hidden }]) {
     const more = unfolded.has(kind) ? items : items.slice(0, 8);
@@ -209,13 +213,13 @@ export async function openCare(room, { alive }) {
   draw();
   lookAt();
   return { async changed() {
-    await refresh();
+    await refresh(update);
     lookAt();
   }, async pulse() {
     const now = running(), ended = active && !now, moved = active?.id !== now?.id || active?.step !== now?.step || active?.checking !== now?.checking;
     active = now;
-    if (ended) await refresh();
-    else if (moved && !room.contains(document.activeElement?.closest('input, select, textarea'))) draw();
+    if (ended) await refresh(update);
+    else if (moved) update();
   } };
 }
 
@@ -223,6 +227,7 @@ export async function openCare(room, { alive }) {
 export async function openRun(room, { rest: id, alive }) {
   let run = await get(`/api/runs/${id}`);
   if (!alive()) return null;
+  const leaving = new AbortController();
   let steps = [...run.steps], next = run.next;
   const inside = (path) => idOf(run.brain && run.brain !== '*' ? `${run.brain}/${path}` : path); // Claude nennt Pfade ab dem Ordner des Brains
 
@@ -243,25 +248,32 @@ export async function openRun(room, { rest: id, alive }) {
   }
 
   const CHECKED = {
-    fehlt: (list) => `${counted(list.length, 'Seite fehlt', 'Seiten fehlen')} nach dem Lauf: ${list.join(', ')}. „Alles rückgängig“ holt sie zurück.`,
+    fehlt: (list) => `${counted(list.length, 'Seite fehlt', 'Seiten fehlen')} nach dem Lauf: ${list.join(', ')}. „Alles rückgängig“ holt ${list.length === 1 ? 'sie' : 'alle'} zurück.`,
     originale: (list) => `${counted(list.length, 'Original hat', 'Originale haben')} sich während des Laufs geändert: ${list.join(', ')}.`,
     regeln: (list) => `Die Regeln haben sich während des Laufs geändert: ${list.join(', ')}.`,
     gekuerzt: (list) => `Stark gekürzt: ${list.map((s) => `${titleOf(idOf(s.seite))} (${bytes(s.vorher)} auf ${bytes(s.nachher)})`).join(', ')}. Schau kurz nach, ob nichts Wichtiges fehlt.`,
+    daneben: (list) => `${counted(list.length, 'andere Datei hat', 'andere Dateien haben')} sich während des Laufs geändert: ${list.join(', ')}. Das nimmt „Alles rückgängig“ nicht zurück.`,
   };
+
+  /** Während des Laufs hat noch jemand gearbeitet: du selbst, ein anderes Programm oder eine andere Sitzung. */
+  const byOthers = ({ seite, neu, von }) => ({ id: idOf(seite), text: von && `hieß vorher ${titleOf(idOf(von))}`, tag: von ? 'umbenannt' : neu && 'neu' });
 
   function resultView() {
     const result = run.meta.ergebnis, back = run.meta.rueckgaengig, failed = run.status !== 'done';
     const facts = `${upperFirst(moment(run.ended || run.started))}${run.duration_s ? `, ${lasting(run.duration_s)}` : ''}.`;
-    const checks = result ? Object.entries(CHECKED).filter(([key]) => result.pruefung[key].length).map(([key, text]) => h('li.offen', upperFirst(text(result.pruefung[key])))) : [];
+    const checks = result ? Object.entries(CHECKED).filter(([key]) => result.pruefung[key]?.length).map(([key, text]) => h('li.offen', upperFirst(text(result.pruefung[key])))) : [];
     return [h('h1', run.title), h('p.leise', facts),
       (failed || run.error) && h('p.hinweis', run.error || `${outcome(run)}.`),
-      run.status === 'cut' && run.backup && h('div.reihe', h('a.knopf.still', { href: '#/einstellungen/sicherungen' }, 'Mit der Sicherung vergleichen')),
+      !result && run.meta.hinweis && h('p.hinweis', run.meta.hinweis),
+      !result && run.meta.pruefen && !run.meta.hinweis && h('p.hinweis', 'Die App prüft diesen Lauf noch nach. Danach steht hier, was sich geändert hat.'),
+      failed && !result && !run.meta.pruefen && run.backup && h('div.reihe', h('a.knopf.still', { href: '#/einstellungen/sicherungen' }, 'Mit der Sicherung vergleichen')),
       result?.zusammenfassung && h('div.lesen', result.zusammenfassung.split(/\n{2,}/).map((part) => h('p', rich(part)))),
       !result && run.result && h('div.lesen', run.result.split(/\n{2,}/).map((part) => h('p', rich(part)))),
       back && h('p.hinweis', `Zurückgenommen, ${moment(back.zeit)}.`, back.geblieben.length > 0 && ` Nicht zurückgesetzt: ${back.geblieben.map((s) => `${titleOf(idOf(s.seite))} (${s.grund})`).join(', ')}.`),
       result && !back && (checks.length ? h('ul.gemeldet', checks) : h('p.leise', 'Geprüft: Keine Seite fehlt, und die Originale sind unverändert.')),
       result?.fragen.length > 0 && [h('h2', 'Neue Fragen an dich'), result.fragen.map((text) => h('p', rich(text))), run.kind !== 'uebernehmen' && h('div.reihe', h('a.knopf.still', { href: '#/pflege' }, 'Beantworten'))],
       result?.seiten.length > 0 && [h('h2', upperFirst(counted(result.seiten.length, 'Seite', 'Seiten'))), pageList(result.seiten.map((s) => ({ id: idOf(s.seite), text: s.was, tag: s.neu && 'neu' })))],
+      result?.andere?.length > 0 && [h('h2', 'Nicht von diesem Lauf'), h('p.leise', 'Diese Seiten wurden inzwischen anderswo geändert. „Alles rückgängig“ lässt sie, wie sie sind.'), pageList(result.andere.map(byOthers))],
       result?.verschoben.length > 0 && [h('h2', 'Verschoben'), pageList(result.verschoben.map((s) => ({ id: idOf(s.nach), text: s.warum, tag: s.nach.includes('/archiv/') ? 'ins Archiv' : 'umbenannt' })))],
       result?.nicht_verschoben.length > 0 && [h('h2', 'Nicht verschoben'), h('ul.funde', result.nicht_verschoben.map((s) => h('li', h('span', `${s.von}: ${s.grund}`))))],
       h('div.reihe.ende', result && !back && (result.seiten.length > 0 || result.verschoben.length > 0) && button('Alles rückgängig', undo, { kind: 'still' }),
@@ -291,14 +303,15 @@ export async function openRun(room, { rest: id, alive }) {
   async function follow() {
     while (alive() && run.status === 'running') {
       try {
-        const answer = await get(`/api/runs/${id}?since=${next}&seen=${run.version}&wait=20`);
+        const answer = await get(`/api/runs/${id}?since=${next}&seen=${run.version}&wait=20`, { signal: leaving.signal });
         if (!alive()) return;
         steps = [...steps, ...answer.steps].slice(-60);
         next = answer.next;
         run = answer;
-        draw();
+        redraw(room, draw);
       } catch (error) {
-        if (alive()) notify(error.message);
+        if (!alive()) return;
+        notify(error.message);
         await new Promise((resolve) => { setTimeout(resolve, 3000); });
       }
     }
@@ -306,5 +319,11 @@ export async function openRun(room, { rest: id, alive }) {
 
   draw();
   follow();
-  return { changed: draw, leave: () => app.stage.setWork(false) };
+  return { async changed() {
+    if (run.status !== 'running') run = await get(`/api/runs/${id}`); // vielleicht ist er inzwischen nachgeprüft
+    if (alive()) redraw(room, draw);
+  }, leave() {
+    leaving.abort(); // sonst hält die wartende Abfrage noch lange eine Verbindung besetzt
+    app.stage.setWork(false);
+  } };
 }

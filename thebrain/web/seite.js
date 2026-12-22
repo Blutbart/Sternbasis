@@ -1,9 +1,9 @@
 // Eine Seite lesen: Text, Quellen, Verweise und Korrekturen. Dazu die Ansicht eines Originals.
-import { $, $$, ApiError, ago, api, basename, button, busy, copy, diffView, get, h, icon, longDate, notify, plural, post, show } from './basis.js';
+import { $, $$, ApiError, ago, api, basename, button, busy, copy, diffView, get, h, icon, longDate, notify, plural, post, redraw, show } from './basis.js';
 import { colorOf, dot, paintLinks, workOn } from './bereich.js';
 import { openMenu } from './app.js';
 import { openFind, patterns } from './finden.js';
-import { app, areaHref, fileUrl, go, inVault, isDevice, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
+import { app, areaHref, draft, fileUrl, go, inVault, isDevice, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
 
 const IMAGES = /\.(png|jpe?g|gif|webp|avif|heic)$/i;
 const HOMES = { core: ['#/', 'Kern des Brains', 'var(--kern)'], source: ['#/quellen', 'Quellen', 'var(--quelle)'], archive: ['#/archiv', 'Archiv', 'var(--b-rest)'],
@@ -12,7 +12,8 @@ const HOMES = { core: ['#/', 'Kern des Brains', 'var(--kern)'], source: ['#/quel
 export async function openPage(room, { rest: id, query, alive }) {
   let note = await get(inVault('note', { id }));
   if (!alive()) return null;
-  let form = null; // Eingabe einer Korrektur: { quote, line, line_end }
+  const kept = draft(`seite/${id}`);
+  let form = kept.form?.text?.trim() ? kept.form : null; // Eingabe einer Korrektur: { quote, line, line_end, text, fp: Stand der Seite dabei }
   let proposal = null; // Vorschlag von Claude oder { job }, solange er entsteht
   let properties = false;
   const point = () => app.scene.byId.get(id) ?? app.scene.byPath.get(`${id}.md`) ?? null;
@@ -24,7 +25,7 @@ export async function openPage(room, { rest: id, query, alive }) {
     const [href, label, color] = area ? [areaHref(area.key), area.name, colorOf(page)] : HOMES[note.kind] ?? ['#/', 'Außerhalb dieses Brains', 'var(--b-rest)'];
     const facts = [page?.born && page.born !== page.updated && `Angelegt am ${longDate(page.born)}`, page?.updated && `gepflegt ${ago(page.updated)}`, `${plural(note.minutes, 'Minute', 'Minuten')} Lesezeit`].filter(Boolean).join(', ');
     return [h('a.weg', { href }, dot(color), label),
-      h('div.titel', h('h1', note.title), starButton(), h('button.rund', { type: 'button', 'aria-label': 'Mehr zu dieser Seite', title: 'Mehr zu dieser Seite', onclick: (e) => openMenu(e.currentTarget, menuItems()) }, icon('more'))),
+      h('div.titel', h('h1', note.title), !isDevice() && starButton(), h('button.rund', { type: 'button', 'aria-label': 'Mehr zu dieser Seite', title: 'Mehr zu dieser Seite', onclick: (e) => openMenu(e.currentTarget, menuItems()) }, icon('more'))),
       h('p.leise', facts.charAt(0).toUpperCase() + facts.slice(1), '.'),
       note.cached && h('p.hinweis', 'Der Ordner ist gerade nicht verbunden. Du liest den Stand vom letzten Einlesen.'),
       note.warnings.length > 0 && h('p.hinweis', note.warnings.join(' ')),
@@ -45,7 +46,7 @@ export async function openPage(room, { rest: id, query, alive }) {
   function menuItems() {
     const marked = remembered('trash_marks').includes(id), mac = !isDevice(), own = note.kind === 'page' || note.kind === 'archive' || note.kind === 'other';
     return [
-      ['Kurzverweis kopieren', () => copy(note.wikilink, `${note.wikilink} ist kopiert.`)],
+      mac && ['Kurzverweis kopieren', () => copy(note.wikilink, `${note.wikilink} ist kopiert.`)],
       ['Eigenschaften', () => {
         properties = !properties;
         draw();
@@ -100,9 +101,13 @@ export async function openPage(room, { rest: id, query, alive }) {
       form ? formView() : h('div.reihe', button('Korrektur melden', () => report(null), { kind: 'still' })));
   }
 
-  function report(selection) {
-    form = selection ?? {};
+  function setForm(next) {
+    form = kept.form = next;
     draw();
+  }
+
+  function report(selection) {
+    setForm({ ...selection, fp: note.fp });
     const field = $('textarea', below);
     field.scrollIntoView({ block: 'center' });
     field.focus();
@@ -113,9 +118,10 @@ export async function openPage(room, { rest: id, query, alive }) {
     const add = async () => {
       if (!field.value.trim()) throw new Error('Schreib kurz auf, was anders sein soll.');
       const known = new Set(note.corrections.comments.map((c) => c.id));
-      const res = await post(inVault('corrections'), { id, text: field.value.trim(), quote: form.quote ?? '', line: form.line, line_end: form.line_end, fp: note.corrections.fp });
+      const place = form.fp === note.fp ? { line: form.line, line_end: form.line_end } : {}; // nach einer Änderung stimmen die Zeilen nicht mehr
+      const res = await post(inVault('corrections'), { id, text: field.value.trim(), quote: form.quote ?? '', ...place, fp: note.corrections.fp });
       take(res);
-      form = null;
+      form = kept.form = null;
       return res.comments.find((c) => !known.has(c.id)).id;
     };
     return h('div.eintrag', form.quote && h('blockquote', form.quote), field,
@@ -126,10 +132,7 @@ export async function openPage(room, { rest: id, query, alive }) {
           draw();
           notify('Gemerkt. Claude kümmert sich beim nächsten Lauf darum.');
         }, { kind: 'still' }),
-        button('Abbrechen', () => {
-          form = null;
-          draw();
-        }, { kind: 'text' })));
+        button('Abbrechen', () => setForm(null), { kind: 'text' })));
   }
 
   async function propose(kids) {
@@ -218,7 +221,7 @@ export async function openPage(room, { rest: id, query, alive }) {
       const same = next.fp === note.fp && next.html === note.html;
       note = next;
       if (!same) drawText();
-      if (!form && !proposal) draw();
+      if (!form && !proposal) redraw(room, draw);
       lookAt();
     } catch (error) {
       if (!alive()) return;

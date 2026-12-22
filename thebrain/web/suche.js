@@ -7,7 +7,7 @@ import { app, foundHref, go, inBrain, originalHref, pages, remembered } from './
 
 const KINDS = { core: 'Kern', source: 'Quelle', archive: 'Archiv', original: 'Original', file: 'Original', pdf: 'PDF', image: 'Bild', other: 'Außerhalb' };
 
-export function openSearch(room, { query, alive }) {
+export async function openSearch(room, { query, alive }) {
   const field = h('input.suchfeld', { type: 'text', placeholder: 'Wonach suchst du?', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search', 'aria-label': 'Suchen', value: query.get('q') ?? '' });
   const count = h('p.leise', { role: 'status' }), list = h('div.ergebnisse');
   let timer = 0, newest = 0;
@@ -77,6 +77,6 @@ export function openSearch(room, { query, alive }) {
 
   show(room, field, count, list);
   field.focus({ preventScroll: true });
-  search();
+  await search(); // erst mit den Treffern lässt sich dorthin blättern, wo man war
   return { changed: search, leave: () => clearTimeout(timer) };
 }

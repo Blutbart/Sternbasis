@@ -1,5 +1,5 @@
 // Einstieg: Kopf, Orte, Tafel, Menüs und der Takt, in dem die Oberfläche beim Kern nachfragt.
-import { $, $$, ApiError, button, get, h, icon, moment, notify, plural, post, shell, show, tellShell, today } from './basis.js';
+import { $, $$, ApiError, button, get, h, icon, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
 import { openArea, openShelf } from './bereich.js';
 import { createStage } from './buehne.js';
 import { acceptDrops, openInbox } from './eingang.js';
@@ -152,7 +152,7 @@ function chooseBrain(room) {
 export async function openBrain(vaultId, brainId, href = location.hash || '#/') {
   choose(vaultId, brainId);
   remember({ active_vault: vaultId, active_brain: brainId }).catch((error) => notify(error.message));
-  await loadScene();
+  if (!(await loadScene())) return;
   showContent();
   go(href);
 }
@@ -206,10 +206,16 @@ const ofBrain = (entry) => entry.vault === app.vault?.id && entry.brain === app.
 const NUMBERS = ['Keine', 'Eine', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Elf', 'Zwölf'];
 const counted = (n, one, many) => `${NUMBERS[n] ?? n} ${n === 1 ? one : many}`;
 
+/** Schreibt die Lage nur neu hin, wenn sie sich geändert hat. Sonst liest die Bedienungshilfe sie dauernd vor, und ein Klick geht ins Leere. */
+function tell(...parts) {
+  const box = $('#lage'), next = h('div', null, ...parts);
+  if (next.innerHTML !== box.innerHTML) redraw(box, () => box.replaceChildren(...next.childNodes));
+}
+
 function showStatus() {
-  const box = $('#lage'), { vault } = app, a = (href, ...text) => h('a', { href }, ...text);
-  if (!vault) return show(box, isDevice() ? 'Am Mac ist noch kein Ordner eingebunden.' : null);
-  if (vault.running) return show(box, vault.total ? `${vault.name} wird eingelesen, ${vault.done} von ${plural(vault.total, 'Seite', 'Seiten')}.` : `${vault.name} wird eingelesen.`);
+  const { vault } = app, a = (href, ...text) => h('a', { href }, ...text);
+  if (!vault) return tell(isDevice() ? 'Am Mac ist noch kein Ordner eingebunden.' : null);
+  if (vault.running) return tell(vault.total ? `${vault.name} wird eingelesen, ${vault.done} von ${plural(vault.total, 'Seite', 'Seiten')}.` : `${vault.name} wird eingelesen.`);
   const run = app.runs.find(ofBrain) ?? app.runs[0], parts = [];
   if (!vault.reachable) parts.push('Der Ordner ist gerade nicht verbunden. Du siehst den Stand vom letzten Einlesen.');
   if (run) parts.push([a(run.kind === 'frage' ? `#/frage/${run.id}` : runHref(run.id), run.checking ? 'Der Lauf wird geprüft' : run.title), run.step ? `: ${run.step}` : '.']);
@@ -221,7 +227,7 @@ function showStatus() {
   if (news?.questions) parts.push([a('#/pflege', counted(news.questions, 'Frage', 'Fragen')), ` ${news.questions === 1 ? 'wartet' : 'warten'} auf dich.`]);
   if (news?.rules) parts.push([a('#/regeln', counted(news.rules, 'Stelle', 'Stellen')), ` in den Regeln ${news.rules === 1 ? 'braucht' : 'brauchen'} deinen Blick.`]);
   if (!run && news && !news.questions && !news.rules && news.next) parts.push(`Nächste Pflege: ${moment(news.next)}.`);
-  show(box, parts.map((part, i) => [i > 0 && ' ', part]));
+  return tell(parts.map((part, i) => [i > 0 && ' ', part]));
 }
 
 // --- Takt: Was hat sich im Kern getan? ---------------------------------------------------------------------------------------------------
@@ -237,7 +243,7 @@ async function pulse() {
   } catch (error) {
     if (error.status === 401) return location.reload();
     if (!(error instanceof ApiError)) throw error;
-    if (++misses === 3) show($('#lage'), error.message);
+    if (++misses === 3) tell(error.message);
   } finally {
     pulsing = false;
     const busy = app.runs.length || app.vault?.running;
@@ -275,7 +281,7 @@ async function tellDone(id) {
 /** Der Ordner wurde neu eingelesen oder ein Brain ist dazugekommen. */
 export async function reload() {
   await loadInfo();
-  await loadScene();
+  if (!(await loadScene())) return;
   showContent();
   if (current?.changed) await current.changed();
   else if (!body.classList.contains('offen')) app.stage.look('home');
@@ -295,7 +301,7 @@ export function openMenu(anchor, items) {
     if (!item) return h('hr');
     const [label, target, { below, on } = {}] = item, inner = [on !== undefined && h('span.haken', on && icon('check')), h('span', label, below && h('small', below))];
     const props = { role: on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': on === undefined ? null : String(on) };
-    if (typeof target === 'string') return h('a', { ...props, href: target }, inner);
+    if (typeof target === 'string') return h('a', { ...props, href: target, onclick: closeMenu }, inner);
     return h('button', { ...props, type: 'button', onclick: () => {
       closeMenu();
       Promise.resolve(target()).catch((error) => notify(error.message));
@@ -376,7 +382,6 @@ let brainStage = null, listStage = null;
 
 export async function setView(view, save = true) {
   if (view === 'gehirn') brainStage ??= await createStage({ open: openFromStage, lost: () => {
-    brainStage = null;
     notify('Die Grafikkarte antwortet nicht. Dein Brain steht jetzt als Liste da.');
     setView('liste', false);
   } }).catch((error) => {
@@ -384,7 +389,8 @@ export async function setView(view, save = true) {
     return null;
   });
   if (view === 'gehirn' && !brainStage && save) notify('Dieses Gerät kann das 3D-Bild nicht zeigen. Du siehst dein Brain als Liste.');
-  const flat = view === 'liste' || !brainStage;
+  if (view === 'gehirn' && brainStage?.lost && save) notify('Die Grafikkarte antwortet noch nicht. Dein Brain bleibt solange eine Liste.');
+  const flat = view === 'liste' || !brainStage || brainStage.lost;
   if (flat) listStage ??= createList();
   app.stage = flat ? listStage : brainStage;
   body.classList.toggle('alsliste', flat);
@@ -403,7 +409,8 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     go('#/suche');
   } else if (e.key === 'Escape' && !e.defaultPrevented && !$('dialog[open]')) {
-    if (opener) closeMenu();
+    if (small) tellShell('closeCapture'); // die Notiz bleibt stehen
+    else if (opener) closeMenu();
     else if (timeTravel.running) timeTravel.end();
     else if (body.classList.contains('offen')) go(oneUp());
   }
@@ -431,7 +438,7 @@ function wireHeader() {
 // --- Mac-App -----------------------------------------------------------------------------------------------------------------------------------------------------
 /** Diese Namen ruft mac/Sources/main.swift auf. */
 window.TheBrain = {
-  windowFocused: () => pulse(),
+  windowFocused: () => app.scene && pulse(), // kommt auch, bevor alles geladen ist
   notice: (text) => notify(text),
   go: (hash) => go(hash),
   reindex: () => readAgain().catch((error) => notify(error.message)),
@@ -446,6 +453,7 @@ window.TheBrain = {
   toggleNames: () => turnNames().catch((error) => notify(error.message)),
   findInPage: () => openFind(),
   focusCapture: () => {
+    if (route().name !== 'eingang') go('#/eingang?klein');
     $('textarea')?.focus();
     reload().then(applyLook).catch((error) => notify(error.message)); // das kleine Fenster war vielleicht lange zu
   },

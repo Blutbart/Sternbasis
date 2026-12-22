@@ -1,13 +1,24 @@
 // Frag dein Brain: Frage stellen, beim Lesen zusehen, Antwort mit ihren Seiten, Nachfragen und ins Brain übernehmen.
-import { $, api, ask, button, busy, get, h, moment, notify, post, show, upperFirst } from './basis.js';
+import { $, api, ask, button, busy, gently, get, h, moment, notify, post, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, paintLinks } from './bereich.js';
-import { app, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref } from './zustand.js';
+import { app, draft, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref } from './zustand.js';
 
 const LONGEST = 2000;
 
-/** Eingabefeld für eine Frage. ⌘ und Eingabe schicken sie ab, auf dem iPhone der Knopf. */
-function questionForm({ text = '', previous, label, placeholder }) {
-  const field = h('textarea.fragefeld', { rows: '2', maxlength: String(LONGEST), placeholder, 'aria-label': placeholder, value: text });
+/** Das Feld wächst mit der Frage. Ältere Fassungen von Safari können das nicht von selbst (field-sizing in app.css). */
+function grow(field) {
+  if (CSS.supports('field-sizing', 'content')) return;
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight}px`;
+}
+
+/** Eingabefeld für eine Frage. Die Eingabetaste schickt sie ab, auf dem iPhone auch der Knopf. kept: Angefangenes, siehe draft() */
+function questionForm({ kept, previous, label, placeholder }) {
+  const field = h('textarea.fragefeld', { rows: '2', maxlength: String(LONGEST), placeholder, 'aria-label': placeholder, value: kept.text ?? '', oninput: () => {
+    kept.text = field.value;
+    grow(field);
+  } });
+  requestAnimationFrame(() => grow(field)); // steht schon etwas darin, sobald es im Bild ist
   const send = h('button.knopf', { type: 'submit' }, label);
   const form = h('form.frageform', { onsubmit: (e) => {
     e.preventDefault();
@@ -15,6 +26,7 @@ function questionForm({ text = '', previous, label, placeholder }) {
       const question = field.value.trim();
       if (!question) throw new Error('Schreib zuerst deine Frage.');
       const { id } = await post(inVault('questions'), { brain: app.brain.id, question, previous });
+      kept.text = '';
       go(questionHref(id));
     });
   } }, field, send);
@@ -36,6 +48,8 @@ export function claudeMissing() {
 export async function openQuestions(room, { query, alive }) {
   let earlier = await get(inBrain('questions'));
   if (!alive()) return null;
+  const kept = draft('fragen');
+  if (query.get('q')) kept.text = query.get('q'); // kommt aus der Suche
 
   function ideas() {
     const biggest = [...app.scene.areas].sort((a, b) => b.pages.length - a.pages.length)[0];
@@ -45,10 +59,11 @@ export async function openQuestions(room, { query, alive }) {
   function draw() {
     const where = isBrain() ? app.brain.name : app.vault?.name ?? 'deinem Brain', missing = claudeMissing();
     show(room, h('h1', 'Frag dein Brain'), h('p', `Claude liest nur in ${where}. Du siehst, welche Seiten es liest, und die Antwort nennt sie.`), missing ??
-      questionForm({ text: query.get('q') ?? '', label: 'Fragen', placeholder: 'Was möchtest du wissen?' }),
+      questionForm({ kept, label: 'Fragen', placeholder: 'Was möchtest du wissen?' }),
       !missing && !earlier.length && app.scene.written > 0 && h('div.faden.ideen', ideas().map((text) => h('button', { type: 'button', onclick: () => {
         const field = $('.fragefeld', room);
-        field.value = text;
+        field.value = kept.text = text;
+        grow(field);
         field.focus();
       } }, text))),
       earlier.length > 0 && [h('h2', 'Frühere Fragen'), h('ul.liste', earlier.map((e) => h('li', h('a.treffer', { href: questionHref(e.id) }, h('b', e.frage), h('span', moment(e.zeit)), e.start && h('p', e.start)))))]);
@@ -57,9 +72,10 @@ export async function openQuestions(room, { query, alive }) {
   draw();
   app.stage.look('points', { points: null, glass: 0.5 });
   $('.fragefeld', room)?.focus({ preventScroll: true });
+  const update = gently(room, draw);
   return { async changed() {
     earlier = await get(inBrain('questions'));
-    if (alive() && !$('.fragefeld', room)?.value) draw();
+    if (alive()) update();
   } };
 }
 
@@ -69,6 +85,7 @@ export async function openQuestion(room, { rest: id, alive }) {
   let entry = await get(`/api/questions/${id}`);
   if (!alive()) return null;
   const answer = h('div.lesen'), top = h('div'), bottom = h('div');
+  const kept = draft(`frage/${id}`), leaving = new AbortController();
   let html = null;
 
   const points = (ids) => ids.map((page) => app.scene.byId.get(page)).filter(Boolean);
@@ -88,7 +105,7 @@ export async function openQuestion(room, { rest: id, alive }) {
     show(bottom, running ? [entry.read.length > 0 && h('div.faden.gelesen', entry.read.map(chip)), h('div.reihe', button('Abbrechen', () => post(`/api/questions/${id}/stop`), { kind: 'still' }))] : [
       entry.cited.length > 0 && [h('h2', 'Steht auf'), h('div.faden', entry.cited.map(chip))],
       other.length > 0 && [h('h2', 'Auch gelesen'), h('div.faden', other.map(chip))],
-      entry.status === 'done' && [h('h2', 'Weiterfragen'), questionForm({ previous: id, label: 'Fragen', placeholder: 'Was möchtest du dazu noch wissen?' })],
+      entry.status === 'done' && [h('h2', 'Weiterfragen'), questionForm({ kept, previous: id, label: 'Fragen', placeholder: 'Was möchtest du dazu noch wissen?' })],
       !isDevice() && h('div.reihe.ende',
         entry.status === 'done' && isBrain() && !entry.uebernommen && button('Ins Brain übernehmen', adopt, { kind: 'still' }),
         entry.uebernommen && h('span.leise', 'Steht im Brain.'),
@@ -119,17 +136,21 @@ export async function openQuestion(room, { rest: id, alive }) {
   async function follow() {
     while (alive() && entry.status === 'running') {
       try {
-        entry = await get(`/api/questions/${id}?seen=${entry.version}&wait=20`);
+        entry = await get(`/api/questions/${id}?seen=${entry.version}&wait=20`, { signal: leaving.signal });
       } catch (error) {
-        if (alive()) notify(error.message);
+        if (!alive()) return;
+        notify(error.message);
         await new Promise((resolve) => { setTimeout(resolve, 3000); });
       }
-      if (alive()) draw();
+      if (alive()) redraw(room, draw);
     }
   }
 
   show(room, top, answer, bottom);
   draw();
   follow();
-  return { changed: draw, leave: () => app.stage.setWork(false) };
+  return { changed: gently(room, draw), leave() {
+    leaving.abort(); // sonst hält die wartende Abfrage noch lange eine Verbindung besetzt
+    app.stage.setWork(false);
+  } };
 }

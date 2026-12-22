@@ -1,0 +1,455 @@
+"""Bedient die ganze Oberfläche in einem Fenster ohne Browser (fenster.mjs), dahinter ein echter Kern und das Ersatz-Claude.
+
+Hier steht, was beim Bedienen schiefgehen kann: verlorene Eingaben, Klicks ins Leere, Fokus, der weg ist.
+"""
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_arbeit import answer
+from tests.test_server import TOKEN, ServerBase
+from thebrain import einlesen, runs
+
+REPO = Path(__file__).resolve().parent.parent
+WEB = REPO / "thebrain" / "web"
+WINDOW = REPO / "tests" / "fenster.mjs"
+
+
+class WindowBase(ServerBase):
+    def setUp(self):
+        super().setUp()
+        self.write("Garten/AGENTS.md", "# Garten: Regeln für die KI\n")
+        einlesen.reindex(self.home, "ablage")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.web = Path(tmp.name)
+        (cls.web / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+        for file in [*WEB.glob("*.js"), WEB / "index.html", WINDOW]:
+            (cls.web / file.name).write_bytes(file.read_bytes())
+
+    def window(self, code: str, hash: str = "", mac: bool = False, before: str = "", stage: bool = False,
+               device: bool = False):
+        """Startet die App bei hash und führt code darin aus. Liefert, was code zurückgibt. mac: im Fenster der Mac-App,
+        before: läuft, sobald die Bausteine geladen sind, noch vor der ersten Antwort des Kerns. stage: mit Gehirn statt Liste,
+        device: als wäre es ein gekoppeltes iPhone."""
+        start = {"port": self.c.port, "cookie": f"tb_{self.c.port}={TOKEN}", "hash": hash, "stage": stage, "device": device}
+        script = self.web / "ablauf.mjs"
+        script.write_text(f"""import {{ $, $$, beat, goTo, hold, key, press, quiet, start, text, type, until }} from './fenster.mjs';
+const told = [];
+await start({{ ...{json.dumps(start)}, shell: {'told' if mac else 'null'}, before: () => {{ {before} }} }});
+const answer = await (async () => {{ {code} }})();
+process.stdout.write(JSON.stringify(answer ?? null), () => process.exit(0));
+""", encoding="utf-8")
+        done = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+
+class StartTests(WindowBase):
+    def test_the_app_starts_and_every_place_opens(self):
+        out = self.window("""const seen = {};
+          for (const place of ['alle', 'quellen', 'originale', 'archiv', 'seite/Haus/wiki/dach', 'suche', 'fragen', 'regeln', 'pflege', 'eingang', 'neu',
+            'einstellungen', 'hilfe']) {
+            await goTo(`#/${place}`);
+            seen[place] = text('#tafel h1');
+          }
+          return seen;""")
+        self.assertNotIn("Das ging nicht", out.values(), out)
+        self.assertEqual([place for place, title in out.items() if not title], ["suche"], "nur die Suche hat keine Überschrift")
+        self.assertEqual(out["seite/Haus/wiki/dach"], "Das Dach")
+        self.assertEqual((out["pflege"], out["eingang"]), ("Pflege", "Neues hineingeben"))
+
+
+class SmallWindowTests(WindowBase):
+    """Das kleine Fenster für Notizen (⌥⌘J). Die Mac-App lädt es nur einmal und zeigt es dann immer wieder."""
+    def test_escape_closes_it_and_the_note_is_still_there(self):
+        out = self.window("""type('#tafel textarea', 'Der Klempner kommt am Dienstag.');
+          key('Escape');
+          await quiet();
+          const closed = told.map((m) => m.cmd).includes('closeCapture');
+          TheBrain.focusCapture();
+          await quiet();
+          return [closed, $('#tafel textarea')?.value, document.activeElement === $('#tafel textarea')];""", "#/eingang?klein", mac=True)
+        self.assertEqual(out, [True, "Der Klempner kommt am Dienstag.", True])
+
+    def test_nothing_in_it_leads_elsewhere(self):
+        out = self.window("""type('#tafel textarea', 'Der Klempner kommt am Dienstag.');
+          press('Nur ablegen');
+          await until(() => $('#tafel .liste li'));
+          await quiet();
+          const links = $$('#tafel .liste a').length;
+          location.hash = '#/suche'; // ⌘K
+          await quiet();
+          TheBrain.focusCapture();
+          await quiet();
+          return [links, $$('#tafel textarea').length];""", "#/eingang?klein", mac=True)
+        self.assertEqual(out, [0, 1])
+
+
+class DraftTests(WindowBase):
+    """Was getippt ist, bleibt stehen, bis es abgeschickt ist: auch wenn man zwischendurch eine Seite nachschlägt."""
+    def test_question(self):
+        out = self.window("""await goTo('#/fragen');
+          type('.fragefeld', 'Eine lange Frage');
+          key('Escape');
+          await quiet();
+          const left = location.hash;
+          await goTo('#/fragen');
+          return [left, $('.fragefeld').value];""")
+        self.assertEqual(out, ["#/", "Eine lange Frage"])
+
+    def test_note(self):
+        out = self.window("""await goTo('#/eingang');
+          type('#tafel input[type=text]', 'Heizung');
+          type('#tafel textarea', 'Der Klempner kommt.');
+          await goTo('#/seite/Haus/wiki/dach');
+          await goTo('#/eingang');
+          const kept = [$('#tafel input[type=text]').value, $('#tafel textarea').value];
+          press('Nur ablegen');
+          await quiet();
+          await goTo('#/');
+          await goTo('#/eingang');
+          return [...kept, $('#tafel textarea').value];""")
+        self.assertEqual(out, ["Heizung", "Der Klempner kommt.", ""])
+
+    def test_rule(self):
+        out = self.window("""await goTo('#/regeln');
+          press('Neue Regel');
+          type('.regeln textarea', 'Rechnungen immer mit Betrag.');
+          await goTo('#/seite/Haus/wiki/dach');
+          await goTo('#/regeln');
+          const kept = $('.regeln textarea')?.value;
+          press('Abbrechen');
+          await goTo('#/');
+          await goTo('#/regeln');
+          return [kept, $$('.regeln textarea').length];""")
+        self.assertEqual(out, ["Rechnungen immer mit Betrag.", 0])
+
+    def test_correction(self):
+        out = self.window("""await goTo('#/seite/Haus/wiki/dach');
+          press('Korrektur melden');
+          type('.korrektur textarea', 'Die Ziegel sind alt.');
+          await goTo('#/seite/Haus/wiki/ofen');
+          const other = $$('.korrektur textarea').length;
+          await goTo('#/seite/Haus/wiki/dach');
+          const kept = $('.korrektur textarea')?.value;
+          press('Für den Wochenlauf merken');
+          await quiet();
+          await goTo('#/');
+          await goTo('#/seite/Haus/wiki/dach');
+          return [other, kept, $$('.korrektur textarea').length, text('.korrektur .eintrag p')];""")
+        self.assertEqual(out, [0, "Die Ziegel sind alt.", 0, "Die Ziegel sind alt."])
+
+
+AGAIN = """const again = async () => { // jemand ändert eine Datei, der Kern liest neu ein, die Oberfläche merkt es
+  await fetch('/api/v/ablage/index', { method: 'POST', headers: { 'X-TheBrain': '1' }, body: '{}' });
+  asked.length = 0;
+  await beat();
+  await beat();
+  if (!asked.some((path) => path.includes('/brain?'))) throw new Error('Die Oberfläche hat nichts gemerkt.');
+};
+"""
+
+
+class BackgroundTests(WindowBase):
+    """Im Hintergrund ändert sich etwas, während jemand tippt oder mit der Tastatur unterwegs ist."""
+    def question(self):
+        self.script(answer(antwort="Neu [[dach]].", seiten=["wiki/dach"]))
+        asked = self.post("/api/v/ablage/questions", {"brain": "Haus", "question": "Wie ist das Dach?"})["id"]
+        runs.wait(asked, 10)
+        return asked
+
+    def test_follow_up_question(self):
+        out = self.window(AGAIN + """const field = type('.fragefeld', 'Und die Rinne?');
+          await again();
+          const during = [$('.fragefeld') === field, document.activeElement === field];
+          field.blur();
+          await again();
+          return [...during, $('.fragefeld').value];""", f"#/frage/{self.question()}")
+        self.assertEqual(out, [True, True, "Und die Rinne?"])
+
+    def test_empty_question_field_keeps_the_cursor(self):
+        out = self.window(AGAIN + """await again();
+          return document.activeElement === $('.fragefeld');""", "#/fragen")
+        self.assertTrue(out)
+
+    def test_answer_to_a_question(self):
+        self.write("Haus/wiki/start.md", "# Start\n\n## Offene Fragen\n\n- Gilt der Vertrag noch?\n")
+        einlesen.reindex(self.home, "ablage")
+        out = self.window(AGAIN + """const field = type('.frage input', 'Ja, bis');
+          await again();
+          return [$('.frage input') === field, document.activeElement === field];""", "#/pflege")
+        self.assertEqual(out, [True, True])
+
+    def test_keyboard_in_the_status_line(self):
+        out = self.window("""const link = $('#lage a');
+          link.focus();
+          await beat();
+          return [link.textContent !== '', $('#lage a') === link, document.activeElement === link];""")
+        self.assertEqual(out, [True, True, True])
+
+    def test_keyboard_on_a_button_that_is_drawn_again(self):
+        out = self.window(AGAIN + """const find = () => $$('#tafel button').find((b) => b.textContent === 'Löschen');
+          find().focus();
+          await again();
+          return document.activeElement === find();""", f"#/frage/{self.question()}")
+        self.assertTrue(out)
+
+    def test_the_last_chosen_brain_wins(self):
+        out = self.window("""const slow = hold(/brain\\?b=Haus/), choose = (name) => { $('#wahl').click(); press(name, $('#menue')); };
+          const row = (name) => $$('#menue button').find((b) => b.textContent.startsWith(name)).textContent;
+          $('#wahl').click();
+          const [house, garden] = [row('Haus'), row('Garten')];
+          $('#wahl').click();
+          choose(house);
+          choose(garden);
+          await until(() => text('#leisten').length || slow.seen);
+          await quiet();
+          slow.release();
+          await quiet();
+          return [text('#wahl'), $$('#liste a').map((a) => a.textContent).includes('Das Dach')];""")
+        self.assertEqual(out, ["Garten", False])
+
+    def test_the_window_comes_forward_before_the_app_has_started(self):
+        self.assertEqual(self.window("return $$('#liste a').length > 0;", before="TheBrain.windowFocused();"), True)
+
+
+class InboxTests(WindowBase):
+    DROP = """const drop = (files, types = ['Files']) => dispatchEvent(new Event('drop', { dataTransfer: { types, files, items: files.map(() => ({})) } }));
+const paste = (files, types, target = $('#tafel textarea')) => { const e = new Event('paste', { clipboardData: { files, types } }); target.dispatchEvent(e); return e.defaultPrevented; };
+"""
+
+    def test_work_waits_for_files_that_are_still_coming(self):
+        self.script(answer())
+        out = self.window(self.DROP + """const slow = hold(/^PUT .*name=zwei/);
+          drop([new File(['eins'], 'eins.txt'), new File(['zwei'], 'zwei.txt')]);
+          await until(() => slow.seen);
+          press('Einarbeiten');
+          await quiet();
+          const early = asked.some((path) => path.includes('inbox/work'));
+          slow.release();
+          await until(() => location.hash.startsWith('#/lauf/'));
+          return early;""", "#/eingang")
+        self.assertFalse(out)
+        runs.wait(next(iter(runs._runs)), 10)
+        told = self.log.read_text(encoding="utf-8")
+        self.assertIn("raw/eins.txt", told)
+        self.assertIn("raw/zwei.txt", told)
+
+    def test_files_stay_in_the_brain_they_were_dropped_on(self):
+        self.window(self.DROP + """const slow = hold(/^PUT .*name=eins/);
+          drop([new File(['eins'], 'eins.txt'), new File(['zwei'], 'zwei.txt')]);
+          await until(() => slow.seen);
+          $('#wahl').click();
+          $$('#menue button').find((b) => b.textContent.startsWith('Garten')).click();
+          await quiet();
+          slow.release();
+          await until(() => asked.some((path) => path.includes('name=zwei')));
+          await quiet();""", "#/eingang")
+        self.assertTrue((self.root / "Haus/raw/zwei.txt").is_file())
+        self.assertFalse((self.root / "Garten/raw/zwei.txt").exists())
+
+    def test_pictures_from_the_clipboard(self):
+        out = self.window(self.DROP + """const picture = new File(['bild'], 'image.png', { type: 'image/png' });
+          const taken = [paste([picture], ['Files']), paste([picture], ['text/plain', 'text/html', 'Files']), paste([], ['text/plain'])];
+          await until(() => text('#tafel .liste')?.includes('liegt in raw'));
+          await goTo('#/fragen');
+          return [taken, paste([picture], ['Files'], $('.fragefeld')), asked.filter((path) => path.startsWith('PUT') && path.includes('inbox')).length];""", "#/eingang")
+        self.assertEqual(out, [[True, False, False], False, 1], "Text aus Word bringt ein Bild von sich mit, das zählt nicht")
+        self.assertEqual(len(list((self.root / "Haus/raw").glob("Eingefügtes Bild *.png"))), 1)
+
+
+class NewBrainTests(WindowBase):
+    def test_first_click_shows_the_plan(self):
+        out = self.window("""type('#tafel .feld input', 'Werkstatt');
+          const areas = $$('#tafel .feld input').find((x) => x.getAttribute('aria-label') === 'Bereich hinzufügen');
+          type(areas, 'Holz');
+          press('Zeigen, was angelegt wird');
+          await quiet();
+          return [text('.anlegen h2'), $$('#tafel .faden button').map((b) => b.textContent)];""", "#/neu")
+        self.assertEqual(out, ["Das wird angelegt", ["Holz"]])
+
+    def test_one_bad_area_name_does_not_cost_the_others(self):
+        out = self.window("""const areas = $$('#tafel .feld input').find((x) => x.getAttribute('aria-label') === 'Bereich hinzufügen');
+          type(areas, 'Haus');
+          key('Enter');
+          await quiet();
+          type(areas, '???, Garten,');
+          await quiet();
+          return [$$('#tafel .faden button').map((b) => b.textContent), areas.value, text('#meldung')];""", "#/neu")
+        self.assertEqual(out[:2], [["Haus"], "???, Garten"])
+        self.assertTrue(out[2])
+
+    def test_the_form_survives_a_look_elsewhere(self):
+        out = self.window("""type('#tafel .feld input', 'Werkstatt');
+          await goTo('#/hilfe');
+          await goTo('#/neu');
+          return $('#tafel .feld input').value;""", "#/neu")
+        self.assertEqual(out, "Werkstatt")
+
+
+class StageTests(WindowBase):
+    """Das Gehirn mit einer Grafikkarte, die nur mitzählt."""
+    REST = """let time = 0;
+performance.now = () => time;
+const card = $('#buehne').card;
+let next = null;
+requestAnimationFrame = (run) => { next = run; return 1; };
+const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { const run = next; next = null; time += 1000 / 60; run(time); } return next === null; };
+"""
+
+    def test_nothing_is_drawn_once_it_rests(self):
+        out = self.window(self.REST + """await quiet();
+          TheBrain.go('#/alle');
+          await quiet();
+          TheBrain.go('#/');
+          await quiet();
+          const rests = film(120), before = card.pictures;
+          await beat();
+          await beat();
+          film(120);
+          return [rests, before > 100, card.pictures - before];""", stage=True)
+        self.assertEqual(out, [True, True, 0])
+
+
+    def test_thirty_pictures_a_second_are_enough(self):
+        """Im Stromsparmodus zeichnet Safari höchstens so oft. Das Bild bleibt dabei scharf."""
+        out = self.window(self.REST + """const slow = (each) => { for (let i = 0; i < 300 && next; i++) { const run = next; next = null; time += each; run(time); } return $('#buehne').width; };
+          TheBrain.go('#/alle');
+          await quiet();
+          return [slow(1000 / 30), slow(1000 / 12)];""", stage=True)
+        self.assertEqual(out[0], 1300)
+        self.assertLess(out[1], 1000, "ist der Rechner wirklich zu langsam, sinkt die Auflösung")
+
+    def test_only_the_left_button_chooses(self):
+        out = self.window("""const canvas = $('#buehne');
+          const click = async (more) => { for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new Event(type, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 5, clientY: 400, ...more })); await quiet(); return location.hash; };
+          return [await click({ button: 2 }), await click({ ctrlKey: true }), await click()];""", "#/alle", stage=True)
+        self.assertEqual(out, ["#/alle", "#/alle", "#/"])
+
+    def test_the_graphics_card_may_come_back_later(self):
+        out = self.window("""const card = $('#buehne').card, list = () => document.body.classList.contains('alsliste');
+          const seen = [list()];
+          card.gone = true;
+          for (const back of [false, true]) {
+            await TheBrain.setView('liste');
+            card.gone = !back;
+            await TheBrain.setView('gehirn');
+            await quiet();
+            seen.push(list());
+          }
+          return seen;""", stage=True)
+        self.assertEqual(out, [False, True, False])
+
+
+class DeviceTests(WindowBase):
+    """Auf dem iPhone fehlt, was dort nicht geht oder nicht hält."""
+    def test_page(self):
+        code = """const star = $$('#tafel .stern').length;
+          press('Mehr zu dieser Seite');
+          return [star, $$('#menue button').map((b) => b.textContent)];"""
+        here = self.window(code, "#/seite/Haus/wiki/dach")
+        there = self.window(code, "#/seite/Haus/wiki/dach", device=True)
+        self.assertEqual((here[0], here[1][0]), (1, "Kurzverweis kopieren"))
+        self.assertEqual(there, [0, ["Eigenschaften"]])
+
+
+class RunPageTests(WindowBase):
+    def test_what_somebody_else_did_meanwhile(self):
+        run = self.run_steps({"write": ["wiki/ofen.md", "# Ofen\n\nNeu.\n"]}, answer())
+        result = {**run["meta"]["ergebnis"], "andere": [{"seite": "Haus/wiki/dach.md", "neu": False, "von": ""}]}
+        result["pruefung"] = {**result["pruefung"], "ok": False, "daneben": ["Haus/wiki/plan"], "fehlt": ["Haus/wiki/boiler.md"]}
+        runs.set_meta(self.home, run["id"], ergebnis=result)
+        out = self.window("return [text('#tafel'), $$('#tafel h2').map((x) => x.textContent)];", f"#/lauf/{run['id']}")
+        self.assertIn("Eine andere Datei hat sich während des Laufs geändert: Haus/wiki/plan.", out[0])
+        self.assertIn("Eine Seite fehlt nach dem Lauf: Haus/wiki/boiler.md. „Alles rückgängig“ holt sie zurück.", out[0])
+        self.assertIn("Nicht von diesem Lauf", out[1])
+
+    def test_not_checked_yet(self):
+        run = self.run_steps(answer())
+        runs.set_meta(self.home, run["id"], ergebnis=None, pruefen=True, hinweis="Die App prüft nach.")
+        out = self.window("""const page = text('#tafel');
+          await goTo('#/pflege');
+          return [page, text('.lauf')];""", f"#/lauf/{run['id']}")
+        self.assertIn("Die App prüft nach.", out[0])
+        self.assertNotIn("Mit der Sicherung vergleichen", out[0])
+        self.assertIn("Noch nicht geprüft.", out[1])
+        self.assertIn("Die App prüft nach.", out[1])
+
+    def test_results_of_older_versions(self):
+        run = self.run_steps(answer())
+        result = {k: v for k, v in run["meta"]["ergebnis"].items() if k != "andere"}
+        result["pruefung"] = {k: v for k, v in result["pruefung"].items() if k != "daneben"}
+        runs.set_meta(self.home, run["id"], ergebnis=result)
+        self.assertIn("Geprüft: Keine Seite fehlt", self.window("return text('#tafel');", f"#/lauf/{run['id']}"))
+
+
+class SmallThingsTests(WindowBase):
+    def test_the_question_field_grows_without_help_from_the_browser(self):
+        out = self.window("""$('.fragefeld').scrollHeight = 96;
+          return type('.fragefeld', 'Eine Frage über drei Zeilen').style.height;""", "#/fragen")
+        self.assertEqual(out, "96px")
+
+    def test_restarting_asks_while_claude_works(self):
+        self.script({"hang": True})
+        out = self.window("""const restarted = () => told.filter((m) => m.cmd === 'restart').length, seen = [];
+          await fetch('/api/v/ablage/care/start', { method: 'POST', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ brain: 'Haus' }) });
+          await beat();
+          for (const answer of ['Abbrechen', 'Neu starten']) {
+            press('The Brain neu starten');
+            await quiet();
+            seen.push(restarted());
+            press(answer, $('dialog'));
+            await quiet();
+          }
+          return [...seen, restarted()];""", "#/einstellungen/app", mac=True)
+        self.assertEqual(out, [0, 0, 1])
+
+    def test_the_weekly_time_is_saved_when_it_is_complete(self):
+        out = self.window("""$$('#tafel .plan input')[0].click();
+          await quiet();
+          const saved = () => asked.filter((path) => path.startsWith('PUT') && path.includes('care/plan')).length, before = saved();
+          for (const time of ['01:00', '18:00', '18:03', '18:30']) type('input[type=time]', time).dispatchEvent(new Event('change'));
+          await quiet();
+          const during = saved() - before;
+          document.activeElement.blur();
+          await quiet();
+          return [during, saved() - before, $('input[type=time]').value];""", "#/pflege")
+        self.assertEqual(out, [0, 1, "18:30"])
+
+    def test_menu_closes_when_the_place_is_already_open(self):
+        out = self.window("""$('#mehr').click();
+          press('Hilfe', $('#menue'));
+          await quiet();
+          return $('#menue').hidden;""", "#/hilfe")
+        self.assertTrue(out)
+
+    def test_back_to_the_search_where_one_was(self):
+        out = self.window("""await goTo('#/suche?q=dach');
+          $('#tafel').scrollTop = 300;
+          $('#tafel').dispatchEvent(new Event('scroll'));
+          await goTo('#/seite/Haus/wiki/dach');
+          let there = null;
+          const box = $('#tafel');
+          Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => there, set: (y) => { there = box.querySelector('.liste') ? y : 0; } });
+          history.back();
+          await quiet();
+          return there;""")
+        self.assertEqual(out, 300, "erst wenn die Treffer da sind, lässt sich dorthin blättern")
+
+    def test_the_time_travel_is_not_read_out_day_by_day(self):
+        out = self.window("""$('#zeitknopf').click();
+          const during = $('#zeit .tag').getAttribute('aria-live');
+          press('Anhalten', $('#zeit'));
+          return [during, $('#zeit .tag').getAttribute('aria-live')];""")
+        self.assertEqual(out, ["off", "polite"])
+
+
+if __name__ == "__main__":
+    unittest.main()

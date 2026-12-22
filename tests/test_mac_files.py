@@ -145,6 +145,14 @@ class MacFilesTests(unittest.TestCase):
         self.assertIn(f"stage(0x{dark:06x})", swift())
         self.assertIn("titlebarAppearsTransparent = true", swift())
 
+    def test_tab_key_reaches_links_in_both_windows(self):
+        self.assertEqual(swift().count("WKWebViewConfiguration()"), 2)
+        self.assertEqual(swift().count("config.preferences.tabFocusesLinks = true"), 2)
+
+    def test_closing_leaves_full_screen_first(self):
+        self.assertIn("toggleFullScreen(nil)", swift_function("windowShouldClose"))
+        self.assertIn("window.orderOut(nil)", swift_function("windowDidExitFullScreen"))
+
     def test_mouse_back_and_forward_buttons(self):
         # Seitentasten der Maus (Taste 4 und 5, in AppKit buttonNumber 3 und 4) wie ⌘[ und ⌘]
         self.assertIn("addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp])", swift())

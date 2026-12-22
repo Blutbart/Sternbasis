@@ -8,7 +8,7 @@ const FRESH = 5; // so viele Seiten bekommen gerade ein Schild
 let days = null; // Tag jeder Seite, aufsteigend
 let list = []; // Seiten in dieser Reihenfolge
 let at = 0, frame = 0, last = 0; // Tag (mit Bruchteil), Bild, Zeit des letzten Bildes
-let slider, date, count, play;
+let slider, date, count, play, tag;
 
 const box = $('#zeit');
 const first = () => days[0];
@@ -30,7 +30,8 @@ function build() {
   date = h('b');
   count = h('span');
   play = h('button.rund', { type: 'button', onclick: () => (frame ? stop() : run()) });
-  show(box, play, h('div.tag', { role: 'status' }, date, count), slider, h('button.rund', { type: 'button', 'aria-label': 'Zeitreise beenden', title: 'Zeitreise beenden', onclick: () => timeTravel.end() }, icon('close')));
+  tag = h('div.tag', { role: 'status' }, date, count);
+  show(box, play, tag, slider, h('button.rund', { type: 'button', 'aria-label': 'Zeitreise beenden', title: 'Zeitreise beenden', onclick: () => timeTravel.end() }, icon('close')));
 }
 
 function set(day) {
@@ -70,6 +71,7 @@ function button() {
   show(play, icon(frame ? 'pause' : 'play'));
   play.setAttribute('aria-label', text);
   play.title = text;
+  tag.setAttribute('aria-live', frame ? 'off' : 'polite'); // unterwegs liest die Bedienungshilfe nicht jeden Tag vor
 }
 
 export const timeTravel = {

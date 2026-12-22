@@ -70,6 +70,16 @@ export function toggle(list, item) {
   return remember({ [list]: { [app.vault.id]: next } }).then(() => next.includes(item));
 }
 
+// --- Angefangenes ----------------------------------------------------------------------------------------------------------
+const started = new Map();
+
+/** Was in einem Brain an einem Ort getippt und noch nicht abgeschickt ist. Es bleibt stehen, wenn man zwischendurch etwas nachsieht. */
+export function draft(place) {
+  const key = `${app.vault?.id}/${app.brain?.id}/${place}`;
+  if (!started.has(key)) started.set(key, {});
+  return started.get(key);
+}
+
 // --- Laden -----------------------------------------------------------------------------------------------------------------
 export async function loadInfo() {
   const old = app.info;
@@ -88,10 +98,14 @@ export function choose(vaultId, brainId) {
 
 const EMPTY = { gen: '', region: '', areas: [], pages: [], core: [], sources: [], archive: [], originals: [], original_count: 0, links: [], roots: [], loose: [] };
 
-/** Lädt den Inhalt des offenen Brains. Ohne Ordner oder vor dem ersten Einlesen bleibt das Gehirn leer. */
+let loads = 0;
+
+/** Lädt den Inhalt des offenen Brains. Ohne Ordner oder vor dem ersten Einlesen bleibt das Gehirn leer.
+ *  false: Inzwischen wurde ein anderes Brain gewählt, dann zählt dessen Antwort. */
 export async function loadScene() {
-  const ready = app.vault?.indexed && app.brain;
+  const turn = ++loads, ready = app.vault?.indexed && app.brain;
   const [model, view] = await Promise.all([loadModel(), ready ? get(inBrain('brain')) : EMPTY]);
+  if (turn !== loads) return false;
   const scene = arrange(model, view);
   scene.gen = view.gen;
   scene.archive = view.archive.map(([id, title]) => ({ id, title }));
@@ -105,6 +119,7 @@ export async function loadScene() {
     scene.near[b.gid].push({ number, point: a });
   });
   app.scene = scene;
+  return true;
 }
 
 export const pages = () => app.scene.points.filter((p) => p.kind === 'page');

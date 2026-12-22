@@ -374,7 +374,7 @@ function lookAt(eye, target) {
 /** Zeichnet ein Gehirn auf eine Leinwand. null, wenn der Rechner kein WebGL2 kann. */
 export function createBrain(canvas, model, { still = false } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: still });
-  if (!gl) return null;
+  if (!gl || gl.isContextLost()) return null;
 
   // Kamera und Regler. Alles läuft gedämpft auf sein Ziel zu.
   const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1 };
@@ -879,6 +879,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
   return {
     gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle, render, look, project, facing, visible, pick, pickArea, mark, rings, setDay,
     get scene() { return scene; },
+    get lost() { return gl.isContextLost(); },
     get preview() { return preview; },
     get theme() { return theme; },
     set stiffness(value) { stiffness = value; },

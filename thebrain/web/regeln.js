@@ -1,7 +1,7 @@
 // Regeln: Findet Claude sie in jeder Sitzung, passen sie zusammen, was steht darin. Geschrieben wird nur auf Klick.
-import { $, button, diffView, get, h, icon, listed, notify, plural, post, show } from './basis.js';
+import { $, button, diffView, get, h, icon, listed, notify, plural, post, redraw, show } from './basis.js';
 import { rich } from './bereich.js';
-import { app, inBrain, inVault } from './zustand.js';
+import { app, draft, inBrain, inVault } from './zustand.js';
 
 const NUMBERS = ['', 'Eine', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben'];
 const PAGES = { start: 'Startseite', index: 'Index', log: 'Log' };
@@ -26,12 +26,13 @@ export async function openRules(room, { alive }) {
   let view = await get(inBrain('rules'));
   if (!alive()) return null;
   let proposal = null; // { at: Prüfung, Zeile der Regel, „neu“ oder „alle“, id, files }
-  let editing = null; // Zeile der Regel, die offen ist, oder „neu“
-  let draft = ''; // ihr Text, solange er noch nicht übernommen ist
+  const kept = draft('regeln'); // { at: Zeile der offenen Regel, „neu“ oder null, old: wie sie war, text: wie sie werden soll }
+  if (kept.text === kept.old) kept.at = null;
+  else if (typeof kept.at === 'number') kept.at = view.rules.find((rule) => rule.text === kept.old)?.line ?? 'neu'; // inzwischen verrutscht oder weg
 
   async function refresh() {
     view = await get(inBrain('rules'));
-    if (alive()) draw();
+    if (alive()) redraw(room, draw);
   }
 
   // --- Vorher und Nachher ---------------------------------------------------------------------------------------------
@@ -55,7 +56,7 @@ export async function openRules(room, { alive }) {
 
   async function accept() {
     const done = await post(inVault('rules/write'), { id: proposal.id });
-    proposal = editing = null;
+    proposal = kept.at = null;
     await refresh();
     notify('Übernommen.', ['Rückgängig', async () => {
       const { geblieben } = await post(inVault('undo'), { backup: done.backup, files: Object.fromEntries(done.files.map((f) => [f.path, f.fp])) });
@@ -76,13 +77,12 @@ export async function openRules(room, { alive }) {
 
   // --- Regeln -------------------------------------------------------------------------------------------------------------
   function ruleRow(rule) {
-    if (editing === rule.line) return h('li.auf', h('span', rule.nr), ruleForm(rule));
+    if (kept.at === rule.line) return h('li.auf', h('span', rule.nr), ruleForm(rule));
     return h('li', h('span', rule.nr), h('button', { type: 'button', title: 'Diese Regel ändern', onclick: () => edit(rule.line, rule.text) }, rich(rule.text.replace(/\n\s*/g, ' '))));
   }
 
   function edit(at, text = '') {
-    editing = at;
-    draft = text;
+    Object.assign(kept, { at, text, old: text });
     proposal = null;
     draw();
     $('.regeln textarea', room)?.focus();
@@ -91,11 +91,11 @@ export async function openRules(room, { alive }) {
   function ruleForm(rule) {
     const at = rule?.line ?? 'neu';
     if (proposal?.at === at) return proposalView(at);
-    return h('div', h('textarea', { rows: '5', value: draft, 'aria-label': rule ? `Regel ${rule.nr}` : 'Neue Regel', oninput: (e) => { draft = e.target.value; },
+    return h('div', h('textarea', { rows: '5', value: kept.text, 'aria-label': rule ? `Regel ${rule.nr}` : 'Neue Regel', oninput: (e) => { kept.text = e.target.value; },
       placeholder: 'Zum Beispiel: Rechnungen bekommen immer Betrag, Datum und Fälligkeit.' }), h('div.reihe',
       button('Vorher und Nachher zeigen', () => {
-        if (!draft.trim()) throw new Error('Schreib zuerst den Text der Regel.');
-        return propose(at, { change: rule ? { line: rule.line, old: rule.old, new: draft } : { add: draft } });
+        if (!kept.text.trim()) throw new Error('Schreib zuerst den Text der Regel.');
+        return propose(at, { change: rule ? { line: rule.line, old: rule.old, new: kept.text } : { add: kept.text } });
       }),
       rule && button('Regel entfernen', () => propose(at, { change: { line: rule.line, old: rule.old, new: '' } }), { kind: 'still' }),
       button('Abbrechen', () => edit(null), { kind: 'text' })));
@@ -115,7 +115,7 @@ export async function openRules(room, { alive }) {
       h('ul.pruef', view.checks.map(checkRow)),
       groups.map((group) => [h('h2', group.name || 'Regeln'), h('ol.regeln', group.rules.map(ruleRow))]),
       view.file && [h('h2', 'Etwas Eigenes ergänzen'),
-        editing === 'neu' ? h('div.regeln', ruleForm(null)) : h('div.reihe', button('Neue Regel', () => edit('neu'), { kind: 'still' })),
+        kept.at === 'neu' ? h('div.regeln', ruleForm(null)) : h('div.reihe', button('Neue Regel', () => edit('neu'), { kind: 'still' })),
         h('p.leise.fuss', 'Alles steht in ', h('code', view.file), '. Du kannst die Datei auch selbst bearbeiten, die App liest sie dann neu ein.'),
         h('div.reihe', button('Datei öffnen', () => post(inVault('open'), { path: view.file }), { kind: 'still' }), button('Im Finder zeigen', () => post(inVault('reveal'), { path: view.file }), { kind: 'still' }))]);
   }
@@ -124,7 +124,7 @@ export async function openRules(room, { alive }) {
   app.stage.look('rules');
   return { async changed() {
     app.stage.look('rules');
-    if (proposal || editing !== null) return;
+    if (proposal || (kept.at ?? null) !== null) return;
     await refresh();
   } };
 }

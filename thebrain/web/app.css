@@ -1,7 +1,7 @@
 /* The Brain – Aussehen der Oberfläche. Reihenfolge: Farben, Bühne, Kopf, Fuß, Tafel, Bausteine, Lesetext, Orte, kleine Fenster. */
 :root {
   color-scheme: light;
-  --ink: #1c1d20; --muted: #5c5f66; --faint: #7b7e85; --line: rgba(28, 29, 32, .14); --stage: #ececea; --flaeche: #fbfbfa; --solid: #ffffff;
+  --ink: #1c1d20; --muted: #5c5f66; --faint: #676a71; --line: rgba(28, 29, 32, .14); --stage: #ececea; --flaeche: #fbfbfa; --solid: #ffffff;
   --soft: rgba(28, 29, 32, .055); --hover: rgba(28, 29, 32, .09); --btn: #1c1d20; --btn-ink: #ffffff;
   --good: #1d7a45; --warn: #a14a08; --bad: #b3261e; --del: #fbe3df; --ins: #dcf2e2; --del-stark: #f4b8ae; --ins-stark: #a9dfb8; --treffer: #fbe7b5;
   --shadow: 0 18px 50px rgba(30, 30, 34, .16);
@@ -12,7 +12,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #efeeec; --muted: #abacb0; --faint: #888a90; --line: rgba(239, 238, 236, .15); --stage: #101113; --flaeche: #18191c; --solid: #212226;
+  --ink: #efeeec; --muted: #abacb0; --faint: #94969c; --line: rgba(239, 238, 236, .15); --stage: #101113; --flaeche: #18191c; --solid: #212226;
   --soft: rgba(239, 238, 236, .075); --hover: rgba(239, 238, 236, .12); --btn: #efeeec; --btn-ink: #17181b;
   --good: #7fd49c; --warn: #f5b36a; --bad: #f28b7d; --del: rgba(240, 110, 90, .17); --ins: rgba(95, 199, 123, .16); --del-stark: rgba(240, 110, 90, .42); --ins-stark: rgba(95, 199, 123, .4); --treffer: rgba(245, 200, 90, .3);
   --shadow: 0 18px 60px rgba(0, 0, 0, .55);
@@ -39,8 +39,8 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 #linien { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .35s; }
 #linien path { fill: none; stroke: var(--ink); stroke-width: 1; }
 #linien circle { fill: var(--ink); }
-#namen { position: fixed; inset: 0; pointer-events: none; z-index: 2; transition: opacity .35s; }
-#namen.aus, #linien.aus { opacity: 0; }
+#namen { position: fixed; inset: 0; pointer-events: none; z-index: 2; transition: opacity .35s, visibility .35s; }
+#namen.aus, #linien.aus { opacity: 0; visibility: hidden; }
 #namen.aus * { pointer-events: none !important; }
 .bereich { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: auto; white-space: nowrap; padding: 3px 0; will-change: transform; }
 .bereich b { font: italic 500 19px/1.15 var(--serif); display: block; }
@@ -181,7 +181,7 @@ footer input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border
 .liste .punkt { width: 8px; height: 8px; }
 .befehle { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 18px; }
 .befehle a, .befehle button { display: block; }
-mark { background: var(--treffer); color: inherit; border-radius: 3px; padding: 0 1px; }
+mark { background: var(--treffer); color: var(--ink); border-radius: 3px; padding: 0 1px; }
 .fund { padding: 0; }
 .fund.hier { background: var(--ink); color: var(--flaeche); }
 
@@ -211,7 +211,9 @@ select { appearance: none; -webkit-appearance: none; padding-right: 34px; backgr
 fieldset { border: 0; margin: 18px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; }
 fieldset legend { float: left; width: 100%; }
 fieldset label { display: inline-flex; align-items: center; gap: 8px; }
-input[type="radio"] { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; }
+input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--faint); border-radius: 50%; background: var(--solid); cursor: pointer; }
+input[type="radio"]:checked { border: 5px solid var(--ink); }
+input[type="radio"]:focus-visible { border-radius: 50%; }
 .schalter { display: flex; align-items: flex-start; gap: 12px; margin: 16px 0; cursor: pointer; }
 .schalter input { appearance: none; -webkit-appearance: none; flex: none; width: 38px; height: 23px; margin: 0; border-radius: 99px; background: var(--faint); position: relative; cursor: pointer; transition: background .2s; }
 .schalter input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: var(--solid); transition: transform .2s; }

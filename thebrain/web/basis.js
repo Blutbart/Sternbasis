@@ -42,6 +42,42 @@ export const show = (target, ...children) => {
   return append(target, children);
 };
 
+// --- Neu zeichnen, ohne zu stören ---------------------------------------------------------------------------------------
+const labelOf = (node) => node.getAttribute('aria-label') ?? (node.textContent || node.type);
+const isEntry = (node) => node.matches('select, textarea') || (node.matches('input') && !['checkbox', 'radio', 'range'].includes(node.type));
+
+/** Zeichnet einen Bereich neu. Stand die Tastatur auf einem Knopf, Verweis oder Schalter darin, steht sie danach auf demselben. */
+export function redraw(root, draw) {
+  const held = document.activeElement;
+  draw();
+  if (!held || held.isConnected) return;
+  $$('a, button, input, select', root).find((node) => node.tagName === held.tagName && labelOf(node) === labelOf(held))?.focus({ preventScroll: true });
+}
+
+let pressed = false; // eine Taste der Maus oder ein Finger liegt gerade auf
+addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { pressed = false; }, true);
+
+/** Zeichnet für Neues aus dem Hintergrund: sofort, wenn niemand tippt, sonst erst nach dem Verlassen des Felds.
+ *  Ein Klick, der das Feld verlässt, trifft seinen Knopf noch, bevor neu gezeichnet wird. */
+export function gently(root, draw) {
+  let waiting = false;
+  function now() {
+    if (waiting) return;
+    const field = document.activeElement, typing = field && root.contains(field) && isEntry(field);
+    if (!typing && !pressed) return void redraw(root, draw);
+    waiting = true;
+    const later = () => setTimeout(() => {
+      if (pressed) return void later();
+      waiting = false;
+      if (root.isConnected) now();
+    }, 150);
+    if (typing) field.addEventListener('blur', later, { once: true });
+    else later();
+  }
+  return now;
+}
+
 const ICONS = {
   check: 'M4.5 12.5l5 5 10-11',
   open: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7.5v5.5M12 16.4v.1',
