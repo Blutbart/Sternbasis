@@ -271,16 +271,20 @@ class StopTests(RunBase):
         self.assertFalse(runs.cancel(run))  # schon beendet
 
     def test_time_limit(self):
+        """Es zählt, wie lange der Mac wach war. Mit zugeklapptem Deckel arbeitet Claude nicht weiter."""
         FakeEnv(self, FAKE_CLAUDE_MODE="stream_hang")
+        awake = [1000.0]
+        self.enterContext(patch.object(runs, "awake", lambda: awake[0]))
         run = self.start(minutes=30)["id"]
-        self.clock.t = NOW + timedelta(minutes=29)
-        runs.tick(self.clock)
+        awake[0] += 29 * 60
+        self.clock.t = NOW + timedelta(hours=12)
+        runs.tick()
         self.assertEqual([r.id for r in runs.active()], [run])
-        self.clock.t = NOW + timedelta(minutes=31)
-        runs.tick(self.clock)
+        awake[0] += 2 * 60
+        runs.tick()
         runs.wait(run, 20)
         st = runs.status(self.home, run)
-        self.assertEqual((st["status"], st["duration_s"]), ("timeout", 31 * 60))
+        self.assertEqual((st["status"], st["duration_s"]), ("timeout", 31 * 60), "auch die Dauer ohne Ruhezustand")
 
 
 class HistoryTests(RunBase):

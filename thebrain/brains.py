@@ -39,7 +39,7 @@ UPDATED = ("aktualisiert", "updated", "stand", "geändert", "modified")
 _NUMBER = re.compile(r"^\d{1,2}[ ._-]+(?=\S)")
 _RAW_PATH = re.compile(r"raw/[^\]\"'`|)\n]+")
 _LINK = re.compile(r"\[\[([^\]\n|#]+)")
-_AREA_LINE = re.compile(r"^\s*[-*]\s+`([^`/]+)/`\s*[:–-]\s*(.+?)\s*$", re.M)
+_AREA_LINE = re.compile(r"^[ \t]*[-*][ \t]+`([^`/\n]+)/`[ \t]*[:–-][ \t]*(\S.*)$", re.M)
 _LOG_DAY = re.compile(r"\[?(\d{4}-\d{2}-\d{2})\]?")
 _EPOCH = date(1970, 1, 1)
 
@@ -127,7 +127,7 @@ def _area_names(rel: str, notes, keys: list) -> list:
     index = by_id.get(f"{base}wiki/index".casefold())
     agents = by_id.get(f"{base}AGENTS".casefold())
     heads = {slugify(s[1], ""): s[1] for s in (index.sections if index else ())}
-    listed = {m.group(1): m.group(2).rstrip(".") for m in _AREA_LINE.finditer(agents.body if agents else "")}
+    listed = {m.group(1): m.group(2).rstrip().rstrip(".") for m in _AREA_LINE.finditer(agents.body if agents else "")}
     listed = {k: v for k, v in listed.items() if k not in ("raw", "wiki", "quellen", "archiv") and len(v) <= 60}
     words = _umlauts(notes)
     order = {slug: k for k, slug in enumerate(heads)}

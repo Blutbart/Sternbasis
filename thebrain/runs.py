@@ -20,6 +20,7 @@ import re
 import secrets
 import subprocess
 import threading
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -72,6 +73,9 @@ def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=No
     return out
 
 
+awake = time.monotonic      # steht still, solange der Mac schläft
+
+
 def slot_of(kind: str) -> str:
     return "frage" if kind == "frage" else "arbeit"
 
@@ -81,8 +85,8 @@ class Run:
         self.home, self.clock, self.id = Path(home), clock, run_id
         self.spec = spec          # vault, brain, folder, title, kind, level, resume_of, minutes, meta
         self.meta = spec["meta"]
-        self.started = clock()
-        self.ended = None
+        self.started, self.awake = clock(), awake()
+        self.ended, self.duration = None, None      # Dauer in Sekunden ohne Ruhezustand
         self.status = "running"   # running, done, error, cancelled, timeout, cut (die App wurde beendet)
         self.open = True          # bis after() fertig ist
         self.session = ""
@@ -124,11 +128,10 @@ class Run:
     def record(self) -> dict:
         """So steht der Lauf im Protokoll."""
         s = self.spec
-        dur = max(0, int((self.ended - self.started).total_seconds())) if self.ended else None
         return {"id": self.id, "vault": s["vault"], "brain": s["brain"], "folder": s["folder"], "title": s["title"],
                 "kind": s["kind"], "level": s["level"], "resume_of": s["resume_of"],
                 "started": self.started.isoformat(timespec="seconds"),
-                "ended": self.ended.isoformat(timespec="seconds") if self.ended else "", "duration_s": dur,
+                "ended": self.ended.isoformat(timespec="seconds") if self.ended else "", "duration_s": self.duration,
                 "status": self.status, "checking": self.open and self.status != "running",
                 "session": self.session, "backup": self.backup, "read": list(self.read), "changed": list(self.changed),
                 "denials": list(self.denials), "result": self.result, "answer": self.answer, "cost": self.cost,
@@ -292,7 +295,8 @@ def _follow(run: Run, after) -> None:
     if not got_result and not run.error and not run.stop_reason:
         detail = " ".join(err[0].decode("utf-8", errors="replace").split())[-300:]
         run.error = "Claude Code wurde ohne Ergebnis beendet." + (f" ({detail})" if detail else "")
-    run.ended = run.ended or run.clock()
+    run.ended = run.clock()
+    run.duration = max(0, int(min(awake() - run.awake, (run.ended - run.started).total_seconds())))
     run.partial = ""
     if run.stop_reason == "cut":
         run.error = CUT
@@ -369,10 +373,10 @@ def cancel(run_id: str, reason: str = "cancelled", grace: float = claude_code.KI
     return True
 
 
-def tick(clock) -> None:
-    """Beendet Läufe, die ihre Höchstdauer überschreiten (Uhr von außen)."""
+def tick() -> None:
+    """Beendet Läufe, die ihre Höchstdauer überschreiten."""
     for run in active():
-        if run.status == "running" and (clock() - run.started).total_seconds() > run.spec["minutes"] * 60:
+        if run.status == "running" and awake() - run.awake > run.spec["minutes"] * 60:
             cancel(run.id, "timeout")
 
 

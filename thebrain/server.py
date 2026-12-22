@@ -321,8 +321,7 @@ class Background:
             arbeit.catch_up(self.home, self.clock, lambda i: einlesen.reindex(self.home, i))
 
     def tick(self) -> None:
-        for job in (lambda: runs.tick(self.clock), self._catch_up,
-                    lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
+        for job in (runs.tick, self._catch_up, lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
                     lambda: pflege.tick(self.home, self.clock, self._care, self.opened)):
             try:
                 job()

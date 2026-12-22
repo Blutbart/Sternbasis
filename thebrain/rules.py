@@ -11,13 +11,13 @@ from pathlib import Path
 
 from . import vorlagen, vorschlag
 from . import vaultwrite as vw
+from .note import heading
 
 LINES_MAX = 200      # darüber hält sich Claude nicht mehr zuverlässig an die Regeln
 IMPORT_DEPTH = 4     # so tief folgt Claude Code Verweisen wie @AGENTS.md
 TEXT_MAX = 4000      # eine Regel
 FILE_MAX = 100_000
 
-_HEAD = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _ITEM = re.compile(r"^ {0,3}(\d{1,3}[a-z]?)[.)]\s+(\S.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _BULLET = re.compile(r"^ {0,3}[-*+]\s")
@@ -31,12 +31,12 @@ TOPICS = {
     1: r"start\.md|startseite",
     2: r"ohne (?:rück|nach)frage|ohne zu fragen|sofort ein|von selbst ein|unaufgefordert",
     3: r"sammelseite|mitzieh|nachzieh|im selben (?:zug|arbeitsgang)|auch dort",
-    4: r"(?s)(?=.*\bindex)(?=.*\blog\b)",
+    4: r"(?s)\A(?=.*\bindex)(?=.*\blog\b)",
     5: r"am längsten|älteste|wochen(?:lauf|prüfung)|wöchentlich|(?:einmal|jede) (?:pro |in der )?woche",
     6: r"widerspr|doppel\w* (?:titel|seiten|einträge)|doppeltes|ins leere|kaputte verweise",
     7: r"archiv",
     8: r"bildschirmseite|startseite\b.{0,80}(?:kurz|kürz)|(?:kurz|kürz).{0,60}startseite",
-    9: r"(?s)(?=.*lösch)(?=.*(?:\braw\b|original))",
+    9: r"(?s)\A(?=.*lösch)(?=.*(?:\braw\b|original))",
     10: r"passw|zugangsdaten",
     11: r"quelle",
     12: r"(?s)diese[rn]? (?:regeln|datei)\b.{0,250}(?:zustimm|rückfrage|freigabe|\bnur\b|mein\w* ja\b)",
@@ -63,6 +63,12 @@ KNOWN_FIXES = {
 }
 
 
+def _head(line: str) -> "tuple | None":
+    """(Ebene, Text) einer Überschrift am Zeilenanfang."""
+    found = heading(line) if line.startswith("#") else None
+    return found if found and found[1] else None
+
+
 # --- Lesen --------------------------------------------------------------------------------------------
 def parse(text: str) -> dict:
     """{"rules": [{nr, text, line, end, group}], "statements": [{nr, text}]}.
@@ -80,11 +86,11 @@ def parse(text: str) -> dict:
             continue
         if in_code:
             continue
-        head, item = _HEAD.match(line), _ITEM.match(line)
+        head, item = _head(line), _ITEM.match(line)
         if head:
-            level = len(head.group(1))
+            level = head[0]
             heads = {k: v for k, v in heads.items() if k < level}
-            heads[level] = head.group(2)
+            heads[level] = head[1]
             current = None
         elif not line.strip():
             blank = True
@@ -112,8 +118,8 @@ def parse(text: str) -> dict:
 
 def about(text: str) -> dict:
     """Name und Zweck eines Brains aus seiner Regeldatei (leer, wenn nichts dasteht)."""
-    head = next((m for m in map(_HEAD.match, text.splitlines()) if m), None)
-    name = _NAME.sub("", head.group(2)).strip() if head and _NAME.search(head.group(2)) else ""
+    head = next(filter(None, map(_head, text.splitlines())), None)
+    name = _NAME.sub("", head[1]).strip() if head and _NAME.search(head[1]) else ""
     m = _PURPOSE.search(text)
     purpose = m.group(1).strip() if m and not m.group(1).startswith("(") else ""
     return {"name": name, "purpose": purpose}
@@ -193,8 +199,7 @@ def _insert(text: str, group: str, new_rules: list) -> str:
     if same:
         out[same[-1]["end"]:same[-1]["end"]] = block
     else:
-        level = min((len(m.group(1)) for m in map(_HEAD.match, out) if m and "regel" in m.group(2).casefold()
-                     and len(m.group(1)) > 1), default=2)
+        level = min((h[0] for h in map(_head, out) if h and "regel" in h[1].casefold() and h[0] > 1), default=2)
         at = rules[-1]["end"] if rules else len(out)
         out[at:at] = ["", "#" * min(level + 1, 6) + " " + group, "", *block]
     return "\n".join(out) + "\n"

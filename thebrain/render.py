@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from urllib.parse import quote, unquote
 
 from .graph import LinkIndex
+from .note import heading
 
 MAX_DEPTH = 30
 MAX_INLINE_DEPTH = 8
@@ -238,24 +239,6 @@ def _is_delim_row(line: str) -> bool:
         return False
     cells = _split_row(line)
     return bool(cells) and all(_DELIM_CELL.match(c) for c in cells)
-
-
-def _atx(line: str):
-    """(Ebene, Text) für eine ATX-Überschrift oder None."""
-    s = line.lstrip(" ")
-    if len(line) - len(s) > 3 or not s.startswith("#"):
-        return None
-    level = len(s) - len(s.lstrip("#"))
-    if level > 6:
-        return None
-    rest = s[level:]
-    if rest and rest[0] not in " \t":
-        return None
-    content = rest.strip()
-    trimmed = content.rstrip("#")
-    if trimmed != content and (trimmed == "" or trimmed[-1] in " \t"):
-        content = trimmed.rstrip()
-    return level, content
 
 
 class _Renderer:
@@ -614,7 +597,7 @@ class _Renderer:
                 out.append(f"<pre{_dl(first)}><code{cls}>{body}</code></pre>")
                 continue
 
-            atx = _atx(line)
+            atx = heading(line)
             if atx:
                 flush()
                 out.append(self._heading(*atx, src=line))

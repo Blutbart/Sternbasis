@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -136,8 +137,8 @@ class StartTests(WorkBase):
         argv = json.loads(self.log.read_text(encoding="utf-8").splitlines()[0])["argv"]
         self.assertEqual(argv[argv.index("--model") + 1], "opus")
         run = self.start({"hang": True})["id"]
-        self.clock.forward(minutes=6)
-        runs.tick(self.clock)
+        with patch.object(runs, "awake", lambda: time.monotonic() + 6 * 60):
+            runs.tick()
         runs.wait(run, 10)
         self.assertEqual(runs.status(self.home, run)["status"], "timeout")
 

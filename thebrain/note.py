@@ -64,7 +64,7 @@ def split_list(text: str) -> list:
     return [p for p in map(_unquote_value, parts) if p]
 
 
-_KEY = re.compile(r"^([^\s:#][^:]*?)\s*:\s*(.*)$")
+_KEY = re.compile(r"^([^\s:#][^:]*):(.*)$")
 
 
 def parse_frontmatter(text: str):
@@ -113,12 +113,11 @@ def parse_frontmatter(text: str):
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
-_WIKI = re.compile(r"(?<!!)\[\[([^\]\n]+?)\]\]")
-_EMBED = re.compile(r"!\[\[([^\]\n]+?)\]\]")
-_MDLINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_WIKI = re.compile(r"(?<!!)\[\[([^\[\]\n]+)\]\]")
+_EMBED = re.compile(r"!\[\[([^\[\]\n]+)\]\]")
+_MDLINK = re.compile(r"(?<!!)\[[^\[\]\n]*\]\(([^)\s]{1,2000})(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"(?<![\w#/&])#([^\W\d][\w/-]*)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
-_H1 = re.compile(r"^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 
 
 def _strip_code(body: str, inline: bool = True) -> str:
@@ -166,7 +165,6 @@ def _tag_values(value) -> list:
     return result
 
 
-_ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 PROP_MAX = 200
 SECTION_MAX = 4096
 
@@ -177,6 +175,24 @@ def prop_text(v) -> str:
         return ""
     s = ", ".join(str(x) for x in v if x is not None) if isinstance(v, list) else str(v)
     return " ".join(s.split())[:PROP_MAX]
+
+
+def heading(line: str):
+    """(Ebene, Text) einer Überschrift mit # oder None. Ohne Suchausdruck: Der rechnet sich an vielen Leerzeichen fest."""
+    s = line.lstrip(" ")
+    if len(line) - len(s) > 3 or not s.startswith("#"):
+        return None
+    level = len(s) - len(s.lstrip("#"))
+    if level > 6:
+        return None
+    rest = s[level:]
+    if rest and rest[0] not in " \t":
+        return None
+    content = rest.strip()
+    trimmed = content.rstrip("#")
+    if trimmed != content and (trimmed == "" or trimmed[-1] in " \t"):
+        content = trimmed.rstrip()
+    return level, content
 
 
 def parse_sections(body: str, first_line: int = 1) -> list:
@@ -196,9 +212,9 @@ def parse_sections(body: str, first_line: int = 1) -> list:
             continue
         if in_fence:
             continue
-        h = _ATX.match(line)
+        h = heading(line)
         if h:
-            heads.append((k, len(h.group(1)), clean_title(_nfc(h.group(2).strip()))))
+            heads.append((k, h[0], clean_title(_nfc(h[1]))))
     out = []
     for idx, (k, level, title) in enumerate(heads):
         end = len(lines)
@@ -242,9 +258,9 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
             break
     if not title:
         for line in _strip_code(body, inline=False).splitlines():
-            m = _H1.match(line)
-            if m:
-                title = clean_title(_nfc(m.group(1).strip()))
+            h = heading(line) if line.startswith("#") else None
+            if h and h[0] == 1 and h[1]:
+                title = clean_title(_nfc(h[1]))
                 break
     if not title:
         title = posixpath.basename(note_id)
@@ -282,7 +298,7 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
         if key.casefold() in fm:
             candidates.extend(_tag_values(fm[key.casefold()]))
     tag_text = _WIKI.sub(" ", _EMBED.sub(" ", clean))
-    tag_text = re.sub(r"\]\([^)]*\)", "] ", tag_text)
+    tag_text = re.sub(r"\]\([^)\n]{0,2000}\)", "] ", tag_text)
     for line in tag_text.splitlines():
         if _HEADING.match(line):
             continue

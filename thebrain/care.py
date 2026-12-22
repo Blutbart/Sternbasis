@@ -12,7 +12,7 @@ import unicodedata
 from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 
-from .note import parse_frontmatter, split_list
+from .note import PROP_MAX, parse_frontmatter, split_list
 from .store import connect
 
 LIST_MAX = 200
@@ -228,12 +228,26 @@ def _short(db, titles: dict, pages: set) -> tuple:
     return sorted(empty, key=_by_title), sorted(thin, key=lambda n: (-n["mentions"], *_by_title(n)))
 
 
+def _bases(note_rel: str) -> list:
+    """Ordner der Seite und alle darüber, als Anfang eines Pfads."""
+    return ["" if str(p) == "." else f"{p}/" for p in PurePosixPath(_nfc(note_rel)).parents]
+
+
+def _known(known: set, note_rel: str, entry: str) -> bool:
+    """Gab es diese Quelle beim letzten Einlesen?"""
+    e = _nfc(entry.split("#", 1)[0].strip()).rstrip("/")
+    return any(b + e.lstrip("/") in known for b in ([""] if e.startswith("/") else _bases(note_rel)))
+
+
 def _dead_sources(db, root, titles: dict) -> list:
-    """Pfade im Feld „quellen“, die es nicht gibt. Liest dafür nur den Kopf der betroffenen Seiten."""
-    out = []
-    for nid, rel in _rows(db, "SELECT n.id, n.path FROM notes n JOIN props p ON p.note_id = n.id WHERE p.key = ? "
-                              "AND p.value != ''", (SOURCES_FIELD,)):
+    """Pfade im Feld „quellen“, die es nicht gibt. Auf dem Laufwerk sieht die App nur nach, was sie nicht schon kennt."""
+    files = {_nfc(r[0]) for r in _rows(db, "SELECT path FROM notes UNION SELECT path FROM assets")}
+    known, out = files.union(*(map(str, PurePosixPath(f).parents) for f in files)) - {"."}, []
+    for nid, rel, short in _rows(db, "SELECT n.id, n.path, p.value FROM notes n JOIN props p ON p.note_id = n.id "
+                                     "WHERE p.key = ? AND p.value != ''", (SOURCES_FIELD,)):
         if nid not in titles:
+            continue
+        if len(short) < PROP_MAX and all(_known(known, rel, e) for e in source_entries(short) if is_path_like(e)):
             continue
         try:
             with open(Path(root) / rel, "rb") as fh:
@@ -242,7 +256,7 @@ def _dead_sources(db, root, titles: dict) -> list:
             continue
         fields, _, _ = parse_frontmatter(head.lstrip("\ufeff"))
         for entry in source_entries(fields.get(SOURCES_FIELD)):
-            if is_path_like(entry) and resolve_source(root, rel, entry) is None:
+            if is_path_like(entry) and not _known(known, rel, entry) and resolve_source(root, rel, entry) is None:
                 out.append({"id": nid, "title": titles[nid], "source": entry[:ITEM_MAX]})
     return sorted(out, key=lambda n: (*_by_title(n), n["source"]))
 

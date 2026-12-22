@@ -7,26 +7,32 @@ START_CHARS = 300
 EXTRACT_CHARS = 160
 BEFORE = 90          # so weit vor dem Treffer darf der Ausschnitt beginnen
 
+# Zwischen den Zeichen steht nie \s: Das springt über Zeilen, und an vielen leeren Zeilen rechnet der Ausdruck sich fest.
 _RULES = [(re.compile(pattern, flags), new) for pattern, flags, new in (
     (r"```.*?```", re.S, " "),
-    (r"!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)", 0, ""),                  # Bilder
-    (r"\[\[[^\]|]*\|([^\]]*)\]\]|\[\[([^\]]*)\]\]", 0, r"\1\2"),        # [[Seite|Text]], [[Seite]]
-    (r"\[([^\]]*)\]\([^)]*\)", 0, r"\1"),                              # [Text](Adresse)
-    (r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$", re.M, ""),  # Linie unter dem Tabellenkopf
+    (r"!\[\[[^\[\]]*\]\]|!\[[^\[\]]*\]\([^)\n]{0,2000}\)", 0, ""),      # Bilder
+    (r"\[\[[^\[\]|]*\|([^\[\]]*)\]\]|\[\[([^\[\]]*)\]\]", 0, r"\1\2"),  # [[Seite|Text]], [[Seite]]
+    (r"\[([^\[\]]*)\]\([^)\n]{0,2000}\)", 0, r"\1"),                   # [Text](Adresse)
+    (r"^[ \t]*(?:\|[ \t]*)?:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*(?:\|[ \t]*)?$", re.M, ""),  # Linie unter dem Tabellenkopf
     (r"\|", 0, " "),
-    (r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?", re.M, ""),           # Listen
-    (r"^\s*>\s?", re.M, ""),                                           # Zitate
-    (r"</?[A-Za-z][^>\n]*>|[*`]+|~~|(?<!\w)_+|_+(?!\w)", 0, ""))]
+    (r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?", re.M, ""),  # Listen
+    (r"^[ \t]*>[ \t]?", re.M, ""),                                     # Zitate
+    (r"</?[A-Za-z][^>\n]{0,1000}>|[*`]+|~~|(?<!\w)_+|_+(?!\w)", 0, ""))]
 _TITLE = re.compile(r"\A\s*#\s+.*$", re.M)
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)([.:!?]?)\s*#*\s*$", re.M)
+_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*)$", re.M)
 _FOLD = {c: ord(base) for c in (*range(0xC0, 0x250), *range(0x1E00, 0x1F00))
          if (base := unicodedata.normalize("NFD", chr(c))[0]) != chr(c)}
+
+
+def _heading(m) -> str:
+    text = m[1].rstrip().rstrip("#").rstrip()
+    return text if text.endswith((".", ":", "!", "?")) else text + ":"
 
 
 def plain(body: str, headings: bool = False) -> str:
     """Text einer Seite in einer Zeile, ohne den Titel. headings: Zwischenüberschriften bleiben, mit Doppelpunkt."""
     text = _TITLE.sub("", unicodedata.normalize("NFC", body), count=1)
-    text = _HEADING.sub((lambda m: f"{m[1]}{m[2] or ':'}") if headings else " ", text)
+    text = _HEADING.sub(_heading if headings else " ", text)
     for pattern, new in _RULES:
         text = pattern.sub(new, text)
     return " ".join(text.split())

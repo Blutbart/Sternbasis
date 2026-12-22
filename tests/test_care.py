@@ -5,7 +5,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from tests.helpers import make_vault
+from tests.helpers import Drive, make_vault
 from tests.test_store import fts5_available
 from thebrain import care
 from thebrain.config import add_vault, get_vault, update_vault, vault_data_dir
@@ -67,9 +67,11 @@ class ListTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "v"
         self.db = Path(self.tmp.name) / "index.sqlite"
 
-    def found(self, files, rows=None, hidden=()):
+    def found(self, write, rows=None, hidden=(), files=None):
         """files: {Pfad: Text}. Alle Seiten unter wiki/ gehören zur Prüfung, außer Archiv. Aufgeteilt wie in brains.py."""
-        make_vault(self.root, files)
+        if write:
+            make_vault(self.root, write)
+        files = files or write
         notes = [N(p, t) for p, t in files.items()]
         res = resolve_links(notes)
         build_store(self.db, notes, {n.id: "" for n in notes}, edges=res.edges)
@@ -122,6 +124,20 @@ class ListTests(unittest.TestCase):
     def test_sources_that_do_not_exist(self):
         f = self.found({"raw/da.md": "x", "wiki/a/x.md": "---\nquellen: [raw/da.md, raw/weg.md, archiv#12, https://x.org/a.md]\n---\n" + LONG})
         self.assertEqual([(i["id"], i["source"]) for i in f["sources"]["items"]], [("wiki/a/x", "raw/weg.md")])
+
+    def test_known_sources_do_not_touch_the_drive(self):
+        """Auf einem Netzlaufwerk kostet jede Nachfrage Zeit. Was beim letzten Einlesen da war, steht in der Datenbank."""
+        page = "---\nquellen: [{}]\n---\n" + LONG
+        files = {"raw/da.md": "x", "wiki/a/x.md": page.format("raw/da.md"), "wiki/a/y.md": page.format("/raw/da.md, archiv#12")}
+        self.found(files)
+        drive = Drive(self, self.root)
+        self.found({}, files=files)
+        self.assertEqual(drive.calls, [])
+
+    def test_long_lists_of_sources_are_read_in_full(self):
+        names = [f"raw/eine-ziemlich-lange-datei-{k}.md" for k in range(12)]
+        f = self.found({**{n: "x" for n in names}, "wiki/a/x.md": f"---\nquellen: [{', '.join(names)}, raw/weg.md]\n---\n" + LONG})
+        self.assertEqual([i["source"] for i in f["sources"]["items"]], ["raw/weg.md"])
 
     def test_names_that_exist_twice(self):
         f = self.found({"wiki/a/x.md": "# X eins\n" + LONG, "wiki/b/x.md": "# X zwei\n" + LONG, "wiki/c/y.md": "# Y\n[[x]] " + LONG})
