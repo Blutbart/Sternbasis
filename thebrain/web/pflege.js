@@ -1,0 +1,310 @@
+// Pflege: letzter Lauf, Zeitplan, Fragen an dich, das Log und was auffällt. Dazu die Seite eines einzelnen Laufs.
+import { $, ago, basename, bytes, button, dayOf, get, h, lasting, longDate, moment, notify, plural, post, api, show, upperFirst } from './basis.js';
+import { colorOf, dot, rich } from './bereich.js';
+import { claudeMissing } from './frage.js';
+import { app, go, inBrain, inVault, pageHref, remember, remembered, runHref } from './zustand.js';
+
+const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const idOf = (path) => path.replace(/\.md$/i, '');
+const titleOf = (id) => app.scene.byId.get(id)?.title ?? app.scene.archive.find((p) => p.id === id)?.title ?? basename(id);
+const pageLink = (id, title = titleOf(id)) => h('a', { href: pageHref(id), 'data-note': id }, title);
+const pointsOf = (ids) => ids.map((id) => app.scene.byId.get(id)).filter(Boolean);
+const COUNTED = ['keine', 'eine', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
+const counted = (n, one, many) => `${COUNTED[n] ?? n} ${n === 1 ? one : many}`;
+
+/** Ein Satz zu einem beendeten Lauf */
+function outcome(run) {
+  const result = run.meta.ergebnis;
+  if (run.meta.rueckgaengig) return 'Zurückgenommen';
+  if (run.status === 'cancelled') return 'Abgebrochen';
+  if (run.status === 'cut') return 'Unterbrochen, weil die App beendet wurde';
+  if (!result) return run.status === 'done' ? 'Fertig' : 'Nicht fertig geworden';
+  const parts = [], fresh = result.seiten.filter((s) => s.neu).length, changed = result.seiten.length - fresh;
+  if (changed) parts.push(counted(changed, 'Seite gepflegt', 'Seiten gepflegt'));
+  if (fresh) parts.push(counted(fresh, 'neue Seite', 'neue Seiten'));
+  if (result.verschoben.length) parts.push(counted(result.verschoben.length, 'verschoben', 'verschoben'));
+  if (result.fragen.length) parts.push(counted(result.fragen.length, 'neue Frage', 'neue Fragen'));
+  return upperFirst(parts.join(', ') || 'Es war nichts zu tun');
+}
+
+// --- #/pflege -----------------------------------------------------------------------------------------------------------
+export async function openCare(room, { alive }) {
+  let care = await get(inBrain('care'));
+  if (!alive()) return null;
+  const answered = new Set(), unfolded = new Set(), drafts = new Map(); // drafts: angefangene Antworten je Frage
+  let corrections = null, removal = null, active = running();
+
+  function running() {
+    return app.runs.find((run) => run.vault === app.vault.id && run.brain === app.brain.id && run.kind !== 'frage') ?? null;
+  }
+
+  async function refresh() {
+    care = await get(inBrain('care'));
+    if (corrections) corrections = await get(inBrain('corrections'));
+    if (alive()) draw();
+  }
+
+  // --- Lauf und Zeitplan ---------------------------------------------------------------------------------------------------
+  function runCard() {
+    if (active) {
+      return h('section.lauf', h('strong', active.checking ? 'Der Lauf wird geprüft' : active.title), h('p.leise.arbeitet', active.step || 'Claude liest sich ein.'),
+        h('div.reihe', h('a.knopf', { href: runHref(active.id) }, 'Zusehen')));
+    }
+    const { run } = care, start = button('Jetzt aufräumen', begin, { kind: run ? 'still' : '' });
+    if (!run) {
+      return h('section.lauf', h('strong', 'Noch kein Lauf'), h('p.leise', 'Claude prüft die ältesten Seiten gegen ihre Quellen, richtet Verweise, legt Erledigtes ins Archiv und schreibt offene Fragen auf die Startseite. Vorher sichert die App alles.'),
+        h('div.reihe', start));
+    }
+    const check = run.meta.ergebnis?.pruefung;
+    return h('section.lauf', h('strong', outcome(run), '.'), h('p.leise', upperFirst(moment(run.ended || run.started)), '.'),
+      run.error && h('p.hinweis', run.error), check && !check.ok && !run.meta.rueckgaengig && h('p.hinweis', 'Bei der Prüfung ist etwas aufgefallen.'),
+      h('div.reihe', h('a.knopf', { href: runHref(run.id) }, 'Ergebnis ansehen'), start));
+  }
+
+  async function begin() {
+    go(runHref((await post(inVault('care/start'), { brain: app.brain.id })).id));
+  }
+
+  async function plan(changes) {
+    try {
+      care.plan = await api('PUT', inVault('care/plan'), { brain: app.brain.id, ...changes });
+    } catch (error) {
+      notify(error.message);
+    }
+    draw();
+  }
+
+  function planView() {
+    const { an, tag, zeit, naechster, warten, fehler } = care.plan;
+    return h('section.plan', h('label.schalter', h('input', { type: 'checkbox', checked: an, onchange: (e) => plan({ an: e.target.checked }) }), h('span', 'Jede Woche von selbst aufräumen')),
+      an && h('div.felder',
+        h('label', 'am ', h('select', { value: String(tag), onchange: (e) => plan({ tag: Number(e.target.value) }) }, DAYS.map((day, i) => h('option', { value: String(i), selected: i === tag }, day)))),
+        h('label', 'um ', h('input', { type: 'time', value: zeit, onchange: (e) => e.target.value && plan({ zeit: e.target.value }) }), ' Uhr')),
+      h('p.leise', an ? [`Nächster Lauf: ${moment(naechster)}. `, 'War der Mac aus oder der Ordner nicht verbunden, holt die App ihn nach.']
+        : 'Läuft die Wochenpflege dieses Brains schon anderswo, lass den Schalter aus. Was dabei herauskommt, siehst du trotzdem hier.'),
+      an && (fehler || warten) && h('p.hinweis', fehler || warten));
+  }
+
+  // --- Fragen an dich -----------------------------------------------------------------------------------------------------------
+  function questionRow({ frage, antworten }) {
+    const field = h('input.eingabe', { type: 'text', placeholder: 'Deine Antwort', 'aria-label': 'Deine Antwort', value: drafts.get(frage) ?? '', oninput: () => drafts.set(frage, field.value) });
+    const answer = async (antwort) => {
+      if (!antwort.trim()) throw new Error('Schreib zuerst deine Antwort.');
+      const run = await post(inVault('care/answer'), { brain: app.brain.id, frage, antwort: antwort.trim() });
+      answered.add(frage);
+      draw();
+      notify('Claude trägt deine Antwort ein.', ['Zusehen', () => go(runHref(run.id))]);
+    };
+    const send = button('Antworten', () => answer(field.value), { kind: 'still' });
+    const own = h('form.reihe.eigene', { hidden: antworten.length > 0 && !drafts.get(frage), onsubmit: (e) => {
+      e.preventDefault();
+      send.click();
+    } }, field, send);
+    return h('div.frage', h('p', rich(frage)),
+      antworten.length > 0 && h('div.reihe', antworten.map((text) => button(upperFirst(text), () => answer(text), { kind: 'still' })),
+        button('Andere Antwort', () => {
+          own.hidden = false;
+          field.focus();
+        }, { kind: 'text' })), own);
+  }
+
+  // --- Was auffällt ----------------------------------------------------------------------------------------------------------------
+  const FOUND = {
+    broken: (i) => [pageLink(i.id, i.title), ` nennt „${i.target}“`],
+    missing_pages: (i) => [`„${i.target}“, genannt auf `, i.notes.slice(0, 4).map((n, k) => [k > 0 && ', ', pageLink(n.id, n.title)]), i.notes.length > 4 && ` und ${i.notes.length - 4} weiteren`],
+    conflicts: (i) => [pageLink(i.id, i.title), `: ${i.heading}`],
+    duplicates: (i) => [`„${i.title}“: `, i.notes.map((n, k) => [k > 0 && ', ', pageLink(n.id, n.id.split('/').slice(-2).join('/'))])],
+    sources: (i) => [pageLink(i.id, i.title), `: ${i.source}`],
+    ambiguous: (i) => [pageLink(i.id, i.title), ` verweist auf „${i.target}“`],
+    stale: (i) => [pageLink(i.id, i.title), `, ${ago(dayOf(i.date))}`],
+  };
+
+  const hide = (list) => remember({ care_hidden: { [app.vault.id]: list } }).then(refresh);
+
+  function foundRow([kind, { label, count, items, hidden }]) {
+    const more = unfolded.has(kind) ? items : items.slice(0, 8);
+    const open = h('details', { open: unfolded.has(`${kind}+`), ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](`${kind}+`) },
+      h('summary', label, h('span', String(count))),
+      h('ul.funde', more.map((item) => h('li', h('span', (FOUND[kind] ?? ((i) => pageLink(i.id, i.title)))(item)),
+        button('Ausblenden', () => hide([...remembered('care_hidden'), item.hide]), { kind: 'text' })))),
+      h('div.reihe', items.length > more.length && button(`Alle ${items.length} zeigen`, () => {
+        unfolded.add(kind);
+        draw();
+      }, { kind: 'text' }),
+      hidden > 0 && button(`${plural(hidden, 'ausgeblendeten Fund', 'ausgeblendete Funde')} wieder zeigen`, () => hide(remembered('care_hidden').filter((key) => !key.startsWith(`${kind}|`))), { kind: 'text' })));
+    return open;
+  }
+
+  // --- Offene Korrekturen -------------------------------------------------------------------------------------------------------------
+  function correctionsView() {
+    if (!care.corrections) return null;
+    return [h('h2', 'Offene Korrekturen'), h('p.leise', `${upperFirst(counted(care.corrections, 'Korrektur wartet', 'Korrekturen warten'))} auf den nächsten Lauf.`),
+      corrections ? h('ul.funde', corrections.groups.flatMap((g) => g.comments.map((c) => h('li', h('span', g.id ? pageLink(g.id, g.title) : `${g.title} (die Seite gibt es nicht mehr)`, `: ${c.text}`),
+        !g.id && button('Verwerfen', async () => {
+          await post(inVault('corrections/dismiss'), { path: g.note });
+          await refresh();
+        }, { kind: 'text' })))))
+        : h('div.reihe', button('Ansehen', async () => {
+          corrections = await get(inBrain('corrections'));
+          draw();
+        }, { kind: 'still' }))];
+  }
+
+  // --- Vorgemerkt zum Löschen ------------------------------------------------------------------------------------------------------------
+  function trashView() {
+    const marked = remembered('trash_marks');
+    if (!marked.length) return null;
+    if (removal) return removalView();
+    return [h('h2', 'Vorgemerkt zum Löschen'), h('ul.funde', marked.map((id) => h('li', h('span', pageLink(id)), button('Behalten', async () => {
+      await remember({ trash_marks: { [app.vault.id]: marked.filter((x) => x !== id) } });
+      draw();
+    }, { kind: 'text' })))),
+    h('div.reihe', button('Löschen vorbereiten', async () => {
+      removal = await post(inVault('trash/preview'), { ids: marked });
+      draw();
+    }, { kind: 'still' }))];
+  }
+
+  function removalView() {
+    const { notes, attachments, missing, available, total_size: size } = removal, free = notes.filter((n) => !n.protected);
+    const linked = notes.filter((n) => n.incoming_outside > 0);
+    const files = h('input', { type: 'checkbox' });
+    return [h('h2', 'In den Papierkorb legen?'), h('ul.funde', notes.map((n) => h('li', h('span', n.title, n.protected ? ' bleibt, die Seite ist geschützt' : `, ${n.path}`)))),
+      linked.length > 0 && h('p.hinweis', `Andere Seiten verweisen noch darauf: ${linked.map((n) => n.title).join(', ')}. Diese Verweise gehen danach ins Leere.`),
+      missing.length > 0 && h('p.leise', `Nicht mehr da: ${missing.join(', ')}.`),
+      attachments.length > 0 && h('label.schalter', files, h('span', `${plural(attachments.length, 'Anhang', 'Anhänge')} mitnehmen, die sonst niemand nutzt`)),
+      !available && h('p.hinweis', 'Den Papierkorb gibt es nur in der Mac-App.'),
+      h('p.leise', `${bytes(size)}. Vorher legt die App eine Sicherung an.`),
+      h('div.reihe', available && free.length > 0 && button('In den Papierkorb', () => remove(free, files.checked), { kind: 'warnt' }), button('Abbrechen', () => {
+        removal = null;
+        draw();
+      }, { kind: 'still' }))];
+  }
+
+  async function remove(notes, attachments) {
+    const expected = Object.fromEntries([...notes, ...(attachments ? removal.attachments : [])].map((x) => [x.path, x.fp]));
+    const done = await post(inVault('trash/remove'), { ids: notes.map((n) => n.id), attachments, expected });
+    removal = null;
+    const gone = new Set(done.results.filter((r) => r.status === 'ok').map((r) => idOf(r.path)));
+    await remember({ trash_marks: { [app.vault.id]: remembered('trash_marks').filter((id) => !gone.has(id)) } });
+    draw();
+    notify(done.warning || `${plural(done.deleted, 'Datei liegt', 'Dateien liegen')} im Papierkorb.`, done.undo && ['Rückgängig', async () => {
+      await post(inVault('trash/undo'), { token: done.undo });
+      notify('Alles ist wieder da.');
+    }]);
+  }
+
+  function draw() {
+    const questions = care.questions.filter((q) => !answered.has(q.frage)), found = Object.entries(care.findings);
+    show(room, h('h1', 'Pflege'), h('p', 'In jeder Sitzung trägt Claude Neues selbst ein. Einmal pro Woche räumt es gründlich auf.'), claudeMissing(),
+      !care.reachable && h('p.hinweis', 'Der Ordner ist gerade nicht verbunden. Läufe starten erst, wenn er wieder da ist.'),
+      runCard(), planView(),
+      questions.length > 0 && [h('h2', 'Fragen an dich'), questions.map(questionRow)],
+      correctionsView(), trashView(),
+      care.log.length > 0 && [h('h2', 'Zuletzt gepflegt'), h('ul.log', care.log.map((entry) => h('li', h('time', { datetime: entry.tag, title: longDate(dayOf(entry.tag)) }, ago(dayOf(entry.tag))), h('div', h('b', rich(entry.titel)), entry.text && h('p', rich(entry.text))))))],
+      found.length > 0 && [h('h2', 'Was auffällt'), h('p.leise', 'Darum kümmert sich der Wochenlauf. Du kannst auch selbst nachsehen oder etwas ausblenden, das so sein soll.'), h('div.auffaellig', found.map(foundRow))]);
+  }
+
+  const lookAt = () => app.stage.look('care');
+  draw();
+  lookAt();
+  return { async changed() {
+    await refresh();
+    lookAt();
+  }, async pulse() {
+    const now = running(), ended = active && !now, moved = active?.id !== now?.id || active?.step !== now?.step || active?.checking !== now?.checking;
+    active = now;
+    if (ended) await refresh();
+    else if (moved && !room.contains(document.activeElement?.closest('input, select, textarea'))) draw();
+  } };
+}
+
+// --- #/lauf/<Kennung> -------------------------------------------------------------------------------------------------------------------------
+export async function openRun(room, { rest: id, alive }) {
+  let run = await get(`/api/runs/${id}`);
+  if (!alive()) return null;
+  let steps = [...run.steps], next = run.next;
+  const inside = (path) => idOf(run.brain && run.brain !== '*' ? `${run.brain}/${path}` : path); // Claude nennt Pfade ab dem Ordner des Brains
+
+  function pageList(rows) {
+    return h('ul.liste', rows.map(({ id: page, text, tag }) => {
+      const point = app.scene.byId.get(page);
+      return h('li', h('a.treffer', { href: pageHref(page), 'data-note': page }, h('b', titleOf(page)), h('span', point && dot(colorOf(point)), tag), text && h('p', text)));
+    }));
+  }
+
+  function runningView() {
+    const list = steps.filter((s) => s.kind === 'tool' || s.kind === 'text').slice(-6);
+    return [h('h1', run.title), h('p.leise.arbeitet', run.checking ? 'Claude ist fertig. Die App prüft, ob keine Seite fehlt und die Originale unverändert sind.' : `Läuft seit ${moment(run.started).split(', ').at(-1)}.`),
+      h('ol.schritte', list.map((s, i) => h(i === list.length - 1 && !run.checking ? 'li.jetzt' : 'li', s.text.length > 220 ? `${s.text.slice(0, 220)} …` : s.text))),
+      run.changed.length > 0 && [h('h2', 'Schon geändert'), h('div.faden', run.changed.map(inside).map((page) => h('a', { href: pageHref(page), 'data-note': page }, dot(app.scene.byId.has(page) ? colorOf(app.scene.byId.get(page)) : 'var(--b-rest)'), titleOf(page))))],
+      !run.checking && h('div.reihe', button('Abbrechen', () => post(`/api/runs/${id}/stop`), { kind: 'still' })),
+      h('p.leise.fuss', 'Du kannst diese Seite verlassen. Der Lauf geht weiter, solange The Brain geöffnet ist.')];
+  }
+
+  const CHECKED = {
+    fehlt: (list) => `${counted(list.length, 'Seite fehlt', 'Seiten fehlen')} nach dem Lauf: ${list.join(', ')}. „Alles rückgängig“ holt sie zurück.`,
+    originale: (list) => `${counted(list.length, 'Original hat', 'Originale haben')} sich während des Laufs geändert: ${list.join(', ')}.`,
+    regeln: (list) => `Die Regeln haben sich während des Laufs geändert: ${list.join(', ')}.`,
+    gekuerzt: (list) => `Stark gekürzt: ${list.map((s) => `${titleOf(idOf(s.seite))} (${bytes(s.vorher)} auf ${bytes(s.nachher)})`).join(', ')}. Schau kurz nach, ob nichts Wichtiges fehlt.`,
+  };
+
+  function resultView() {
+    const result = run.meta.ergebnis, back = run.meta.rueckgaengig, failed = run.status !== 'done';
+    const facts = `${upperFirst(moment(run.ended || run.started))}${run.duration_s ? `, ${lasting(run.duration_s)}` : ''}.`;
+    const checks = result ? Object.entries(CHECKED).filter(([key]) => result.pruefung[key].length).map(([key, text]) => h('li.offen', upperFirst(text(result.pruefung[key])))) : [];
+    return [h('h1', run.title), h('p.leise', facts),
+      (failed || run.error) && h('p.hinweis', run.error || `${outcome(run)}.`),
+      run.status === 'cut' && run.backup && h('div.reihe', h('a.knopf.still', { href: '#/einstellungen/sicherungen' }, 'Mit der Sicherung vergleichen')),
+      result?.zusammenfassung && h('div.lesen', result.zusammenfassung.split(/\n{2,}/).map((part) => h('p', rich(part)))),
+      !result && run.result && h('div.lesen', run.result.split(/\n{2,}/).map((part) => h('p', rich(part)))),
+      back && h('p.hinweis', `Zurückgenommen, ${moment(back.zeit)}.`, back.geblieben.length > 0 && ` Nicht zurückgesetzt: ${back.geblieben.map((s) => `${titleOf(idOf(s.seite))} (${s.grund})`).join(', ')}.`),
+      result && !back && (checks.length ? h('ul.gemeldet', checks) : h('p.leise', 'Geprüft: Keine Seite fehlt, und die Originale sind unverändert.')),
+      result?.fragen.length > 0 && [h('h2', 'Neue Fragen an dich'), result.fragen.map((text) => h('p', rich(text))), run.kind !== 'uebernehmen' && h('div.reihe', h('a.knopf.still', { href: '#/pflege' }, 'Beantworten'))],
+      result?.seiten.length > 0 && [h('h2', upperFirst(counted(result.seiten.length, 'Seite', 'Seiten'))), pageList(result.seiten.map((s) => ({ id: idOf(s.seite), text: s.was, tag: s.neu && 'neu' })))],
+      result?.verschoben.length > 0 && [h('h2', 'Verschoben'), pageList(result.verschoben.map((s) => ({ id: idOf(s.nach), text: s.warum, tag: s.nach.includes('/archiv/') ? 'ins Archiv' : 'umbenannt' })))],
+      result?.nicht_verschoben.length > 0 && [h('h2', 'Nicht verschoben'), h('ul.funde', result.nicht_verschoben.map((s) => h('li', h('span', `${s.von}: ${s.grund}`))))],
+      h('div.reihe.ende', result && !back && (result.seiten.length > 0 || result.verschoben.length > 0) && button('Alles rückgängig', undo, { kind: 'still' }),
+        failed && run.kind === 'pflege' && button('Noch einmal starten', again, { kind: 'still' }),
+        h('a.knopf.text', { href: '#/pflege' }, 'Zur Pflege'))];
+  }
+
+  async function again() {
+    go(runHref((await post(inVault('care/start'), { brain: app.brain.id })).id));
+  }
+
+  async function undo() {
+    const { geblieben } = await post(`/api/runs/${id}/undo`);
+    run = await get(`/api/runs/${id}`);
+    draw();
+    notify(geblieben.length ? `Zurückgenommen, bis auf ${counted(geblieben.length, 'Seite', 'Seiten')}.` : 'Alles ist wieder wie vorher.');
+  }
+
+  function draw() {
+    const busy = run.status === 'running';
+    show(room, busy ? runningView() : resultView());
+    const pages = busy ? run.read.map(inside) : (run.meta.ergebnis?.seiten ?? []).map((s) => idOf(s.seite));
+    app.stage.look('care', pointsOf(pages));
+    app.stage.setWork(busy && !run.checking, pointsOf(run.changed.map(inside)));
+  }
+
+  async function follow() {
+    while (alive() && run.status === 'running') {
+      try {
+        const answer = await get(`/api/runs/${id}?since=${next}&seen=${run.version}&wait=20`);
+        if (!alive()) return;
+        steps = [...steps, ...answer.steps].slice(-60);
+        next = answer.next;
+        run = answer;
+        draw();
+      } catch (error) {
+        if (alive()) notify(error.message);
+        await new Promise((resolve) => { setTimeout(resolve, 3000); });
+      }
+    }
+  }
+
+  draw();
+  follow();
+  return { changed: draw, leave: () => app.stage.setWork(false) };
+}

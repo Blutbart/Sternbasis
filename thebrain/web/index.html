@@ -1,90 +1,50 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>The Brain 2.0</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="stylesheet" href="/static/hilfe.css">
-  <script src="/static/figures.js" defer></script>
-  <script src="/static/overview.js" defer></script>
-  <script src="/static/planner.js" defer></script>
-  <script src="/static/setup.js" defer></script>
-  <script src="/static/pages.js" defer></script>
-  <script src="/static/entry.js" defer></script>
-  <script src="/static/runs.js" defer></script>
-  <script src="/static/paperless.js" defer></script>
-  <script src="/static/care.js" defer></script>
-  <script src="/static/comments.js" defer></script>
-  <script src="/static/check.js" defer></script>
-  <script src="/static/calendar.js" defer></script>
-  <script src="/static/help.js" defer></script>
-  <script src="/static/app.js" defer></script>
+<meta charset="utf-8">
+<title>The Brain</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="The Brain">
+<link rel="icon" href="/static/symbol.png">
+<link rel="apple-touch-icon" href="/static/symbol.png">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
 </head>
-<body>
-  <div class="app">
-    <aside class="side" aria-label="Tresor und Ordner">
-      <div class="side-head">
-        <div class="side-brand" id="tb-brand">The Brain</div>
-        <label class="vault-pick">
-          <span class="visually-hidden">Tresor</span>
-          <select id="tb-vault"></select>
-        </label>
-      </div>
-      <nav class="side-menu" aria-label="Menü">
-        <div class="side-quick" id="tb-quick"></div>
-        <div class="side-lists" id="tb-lists"></div>
-      </nav>
-      <div class="side-tree-head">
-        <span class="side-tree-title">Tresor</span>
-        <span class="tree-tools" id="tb-tree-tools"></span>
-      </div>
-      <nav class="tree" id="tb-tree" aria-label="Ordner"></nav>
-      <div class="side-run" id="tb-run" hidden></div>
-      <div class="side-run" id="tb-check" hidden></div>
-      <div class="side-profile">
-        <a class="profile-btn side-link" id="tb-profile" href="#/einstellungen" title="Einstellungen, Profil und Darstellung"></a>
-        <a class="profile-gear side-link" id="tb-help" href="#/hilfe" title="Hilfe (⌘?)" aria-label="Hilfe"></a>
-      </div>
-    </aside>
-
-    <main class="main">
-      <header class="bar">
-        <div class="nav-buttons">
-          <button type="button" class="icon-btn" id="tb-back" title="Zurück (⌘[)" aria-label="Zurück">‹</button>
-          <button type="button" class="icon-btn" id="tb-fwd" title="Vor (⌘])" aria-label="Vor">›</button>
-        </div>
-        <ol class="crumbs" id="tb-crumbs" aria-label="Pfad"></ol>
-        <div class="bar-tools" id="tb-bar-tools"></div>
-        <div class="ov-nav" id="tb-ov-nav"></div>
-        <button type="button" class="search-btn" id="tb-search-btn">Suchen <kbd>⌘K</kbd></button>
-      </header>
-      <div class="scroller" id="tb-scroller">
-        <div class="view" id="tb-view" tabindex="-1"></div>
-      </div>
-    </main>
-
-    <aside class="outline" id="tb-outline" aria-label="Gliederung"></aside>
+<body class="laedt">
+<canvas id="buehne" tabindex="0" role="img" aria-label="Dein Brain als dreidimensionales Gehirn. Drehen mit den Pfeiltasten, näher und weiter mit Plus und Minus. Alle Bereiche und Seiten erreichst du auch über die Namen, die Suche und die Liste."></canvas>
+<svg id="linien" aria-hidden="true"></svg>
+<nav id="namen" aria-label="Bereiche"></nav>
+<div id="schilder" aria-hidden="true"></div>
+<div id="liste"></div>
+<header>
+  <div class="marke"><b>The Brain</b><button id="wahl" class="wahl" type="button" aria-haspopup="menu"></button></div>
+  <nav id="orte" aria-label="Orte">
+    <a href="#/" data-ort="gehirn">Gehirn</a>
+    <a href="#/fragen" data-ort="fragen">Fragen</a>
+    <a href="#/regeln" data-ort="regeln" class="nurmac">Regeln</a>
+    <a href="#/pflege" data-ort="pflege" class="nurmac">Pflege</a>
+  </nav>
+  <div class="rechts">
+    <a id="suchen" class="suchknopf" href="#/suche" aria-label="Suchen"><span>Suchen</span><kbd>⌘K</kbd></a>
+    <a id="neues" class="rund nurmac" href="#/eingang" aria-label="Neues hineingeben" title="Neues hineingeben"></a>
+    <button id="namenknopf" class="rund breit" type="button" aria-label="Namen anzeigen" title="Namen ein- oder ausblenden"></button>
+    <button id="licht" class="rund breit" type="button" aria-label="Hell oder dunkel" title="Hell oder dunkel"></button>
+    <button id="mehr" class="rund" type="button" aria-label="Mehr" title="Mehr" aria-haspopup="menu"></button>
   </div>
-
-  <div class="overlay" id="tb-search" hidden>
-    <div class="palette" role="dialog" aria-modal="true" aria-label="Suche">
-      <input id="tb-q" type="search" placeholder="Notizen und PDFs durchsuchen" autocomplete="off" spellcheck="false">
-      <div class="palette-hint" id="tb-search-hint"></div>
-      <ul class="hits" id="tb-hits" role="listbox"></ul>
-    </div>
+</header>
+<main id="tafel" tabindex="-1"></main>
+<footer>
+  <div id="lage" role="status"></div>
+  <div id="leisten"></div>
+  <div class="regler">
+    <label for="glas">Rinde</label><input id="glas" type="range" min="0" max="100" value="0" aria-label="Von der Rinde zu den Fasern überblenden"><label for="glas">Fasern</label>
+    <button id="zeitknopf" class="rund" type="button" aria-label="Zeitreise" title="Zeitreise"></button>
   </div>
-
-  <div class="overlay lightbox" id="tb-lightbox" hidden>
-    <img id="tb-lightbox-img" alt="">
-  </div>
-
-  <div class="progress" id="tb-progress" role="status" hidden>
-    <progress id="tb-progress-bar" max="1" value="0"></progress>
-    <span id="tb-progress-text"></span>
-  </div>
-
-  <div class="toast" id="tb-toast" role="status" hidden></div>
+  <div id="zeit" hidden></div>
+</footer>
+<div id="menue" class="menue" role="menu" hidden></div>
+<div id="meldung" role="status"></div>
 </body>
 </html>
