@@ -348,9 +348,10 @@ function brainItems() {
 }
 
 function moreItems() {
-  const narrow = !$('#licht').offsetParent, list = app.stage === listStage;
+  const gone = (button) => !$(button).offsetParent, list = app.stage === listStage; // was oben keinen Platz hat, steht hier
   return [
-    ...(narrow ? [...brainItems(), null, ['Namen anzeigen', turnNames, { on: look().names }],
+    ...(gone('#wahl') ? [...brainItems(), null] : []),
+    ...(gone('#licht') ? [['Namen anzeigen', turnNames, { on: look().names }],
       [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight], null] : []),
     ['Gehirn', () => setView('gehirn'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],

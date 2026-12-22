@@ -36,7 +36,7 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 #buehne:focus-visible { outline: 2px solid var(--muted); outline-offset: -6px; border-radius: 10px; }
 #buehne.zeigt { cursor: pointer; }
 #buehne.zieht { cursor: grabbing; }
-#linien { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .35s; }
+#linien { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .35s, visibility .35s; }
 #linien path { fill: none; stroke: var(--ink); stroke-width: 1; }
 #linien circle { fill: var(--ink); }
 #namen { position: fixed; inset: 0; pointer-events: none; z-index: 2; transition: opacity .35s, visibility .35s; }
@@ -76,8 +76,9 @@ header::before { content: ""; position: absolute; inset: 0 0 -24px; z-index: -1;
 .alsliste header::before { background: var(--stage); opacity: 1; inset-block: 0; }
 .alsliste footer { background: linear-gradient(transparent, var(--stage) 30px); padding-top: 38px; }
 .marke { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.marke b { font: 600 20px/1 var(--serif); letter-spacing: -.01em; white-space: nowrap; }
-.wahl { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; max-width: 200px; }
+.marke b { font: 600 20px/1 var(--serif); letter-spacing: -.01em; white-space: nowrap; flex: none; }
+.offen:not(.weit) .marke { max-width: calc(100vw - var(--tafel) - 392px); } /* 392: Orte samt Abständen, so ragen sie nicht über die Tafel */
+.wahl { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 200px; }
 .wahl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wahl svg.i { width: 14px; height: 14px; }
 .wahl:hover, .wahl[aria-expanded] { color: var(--ink); }
@@ -406,8 +407,10 @@ header, footer { transition: opacity .5s; }
 .allein #tafel { width: 100vw; border: 0; }
 .allein .ort { max-width: 440px; margin: 6vh auto 0; }
 @media (min-width: 821px) { .weit { --tafel: min(980px, 76vw); } }
-@media (max-width: 1180px) { .suchknopf span, .suchknopf kbd { display: none; } .suchknopf { width: 36px; padding: 0; justify-content: center; } }
+@media (max-width: 1180px) { .suchknopf span, .suchknopf kbd { display: none; } .suchknopf { width: 36px; padding: 0; justify-content: center; }
+  .offen:not(.weit) .marke { max-width: none; } .offen .wahl { display: none; } }
 @media (max-width: 1080px) { #orte { gap: 22px; } header { gap: 28px; } .wahl, .breit { display: none !important; } #tafel { padding: 0 32px 48px; } #tafel::before { margin: 0 -32px; } .oben { margin-right: -14px; } }
+@media (max-width: 900px) { #orte { gap: 13px; } header { gap: 18px; } }
 @media (max-width: 820px) {
   :root { --tafel: 100vw; }
   .ort h1 { font-size: 30px; }
