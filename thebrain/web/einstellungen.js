@@ -117,7 +117,7 @@ function appearance(box) {
   show(box, choice('Farben', 'farben', [['system', 'Wie der Mac'], ['light', 'Hell'], ['dark', 'Dunkel']], now.theme, (theme) => changeLook({ theme })),
     choice('Schrift beim Lesen', 'schrift', [['small', 'Klein'], ['medium', 'Mittel'], ['large', 'Groß']], now.reading, (reading) => changeLook({ reading })),
     choice('Startansicht', 'ansicht', [['gehirn', 'Gehirn'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
-    tick('Namen am Gehirn zeigen', now.names, (names) => changeLook({ names }), 'Ohne Namen siehst du nur das Gehirn. Praktisch, wenn jemand mitschaut.'),
+    tick('Namen am Gehirn zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur das Gehirn, praktisch, wenn jemand mitschaut.'),
     tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Das Gehirn steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'));
   return {};
 }

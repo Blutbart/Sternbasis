@@ -41,9 +41,9 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
     def test_asks_only_for_what_it_uses(self):
-        # Der Finder wird nur für den Papierkorb gebraucht. Kalender, Kamera und Ähnliches fragt die App nie an.
+        # Finder, Kalender, Kamera und Ähnliches fragt die App nie an.
         data = plistlib.loads((MAC / "Info.plist").read_bytes())
-        self.assertEqual([k for k in data if k.endswith("UsageDescription")], ["NSAppleEventsUsageDescription"])
+        self.assertEqual([k for k in data if k.endswith("UsageDescription")], [])
         for rest in ("EventKit", "EKEvent", "calendar", "Calendar"):
             self.assertNotIn(rest, swift())
             self.assertNotIn(rest, read("build.sh"))
@@ -57,11 +57,11 @@ class MacFilesTests(unittest.TestCase):
         self.assertFalse((MAC / "icon.swift").exists())
 
     # --- Papierkorb ----------------------------------------------------------------------------------------------
-    def test_trash_falls_back_to_finder(self):
-        # trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
-        self.assertIn("NSWorkspace.shared.recycle(", swift())
-        # dritter Weg: den Finder selbst bitten (er darf in den Papierkorb von iCloud Drive)
-        self.assertIn('tell application \\"Finder\\" to delete', swift())
+    def test_trash_never_asks_the_finder(self):
+        """Auf Laufwerken im Netz löscht der Finder sofort und endgültig. Lehnt macOS eine Datei ab, sagt die Hülle das nur;
+        der Kern legt dann eine Kopie in den Papierkorb des Macs."""
+        for way in ("NSAppleScript", ".recycle(", 'to delete'):
+            self.assertNotIn(way, swift())
 
     def test_trash_never_deletes(self):
         for part in ('cliValue("--trash")', "fm.trashItem(at:", 'env["THEBRAIN_TRASH_HELPER"] = exe'):

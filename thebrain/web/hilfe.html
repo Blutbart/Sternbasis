@@ -88,9 +88,10 @@
   <h3>Bewegen</h3>
   <p>Ziehen dreht, Scrollen holt heran. Ein Klick auf einen Punkt öffnet die Seite, ein Klick auf ein Feld den Bereich. Folgst du einem Verweis, fliegt die Kamera an seiner Faser entlang. Nach kurzer Ruhe wird nicht mehr gezeichnet, das schont den Akku.</p>
   <h3>Namen und Liste</h3>
-  <p>Das Auge oben rechts blendet alle Namen aus. Das ist praktisch, wenn jemand mitschaut. Statt des Gehirns kannst du oben rechts im Menü auch eine Liste wählen. Sie erscheint von selbst, wenn ein Gerät das 3D-Bild nicht zeigen kann.</p>
+  <p>Das Auge oben rechts blendet die Namen deiner Bereiche aus. Das ist praktisch, wenn jemand mitschaut. In schmalen Fenstern steht es im Menü als „Namen anzeigen“. Öffnest du eine Seite, sind ihr Name und die ihrer Nachbarn wieder zu sehen.</p>
+  <p>Statt des Gehirns kannst du oben rechts im Menü auch eine Liste wählen. Sie erscheint von selbst, wenn ein Gerät das 3D-Bild nicht zeigen kann.</p>
   <h3 id="m-zeitreise">Zeitreise</h3>
-  <p>Die Uhr unten rechts lässt dein Gehirn von der ersten Seite bis heute wachsen. Mit dem Regler springst du an einen beliebigen Tag. Ein Klick auf eine Seite öffnet sie wie sonst auch. Grundlage ist das Datum, an dem eine Seite entstanden ist (<code>erstellt</code> im Kopf der Seite, sonst der erste Eintrag im Log, sonst der Tag, an dem die App sie zuerst gesehen hat).</p>
+  <p>Die Uhr unten rechts lässt dein Gehirn von der ersten Seite bis heute wachsen. Mit dem Regler springst du an einen beliebigen Tag. Ein Klick auf eine Seite öffnet sie wie sonst auch. Grundlage ist das Datum, an dem eine Seite entstanden ist. Es steht als <code>erstellt</code> oder <code>aktualisiert</code> im Kopf der Seite. Fehlt beides, nimmt die App den ersten Eintrag im Log, und gibt es auch den nicht, den Tag, an dem sie die Seite zuerst gesehen hat.</p>
 </section>
 
 <section class="m-sec" id="m-lesen">
@@ -118,18 +119,20 @@
     <li><strong>Weiterfragen</strong> knüpft an die Antwort an.</li>
     <li><strong>Ins Brain übernehmen</strong> trägt eine gute Antwort als Wissen ein. Claude sucht den passenden Platz.</li>
   </ul>
+  <p>Du musst nicht warten. Sieh dich inzwischen woanders um, die Antwort steht danach unter Fragen.</p>
   <p>Gute Fragen sind genau: „Wann läuft der Stromvertrag aus, und was kostet er?“ bringt mehr als „Was weißt du über Strom?“. Steht etwas nicht in deinem Brain, sagt Claude das.</p>
   <p>Eine Antwort dauert meist unter einer Minute und höchstens 10 Minuten. Die letzten 60 Fragen bleiben in der App stehen, bis du sie löschst. Das Modell wählst du unter <span data-ort="#/einstellungen/claude">Einstellungen, Claude Code</span>.</p>
 </section>
 
 <section class="m-sec" id="m-neues">
   <h2>Neues hineingeben</h2>
-  <p>Klick oben auf das Plus, zieh Dateien irgendwo aufs Fenster oder drück <kbd>⌥⌘J</kbd> in einem beliebigen Programm. Dann öffnet sich ein kleines Fenster für eine schnelle Notiz.</p>
+  <p>Klick oben auf das Plus, zieh Dateien irgendwo aufs Fenster oder drück <kbd>⌥⌘J</kbd> in einem beliebigen Programm. Dann öffnet sich ein kleines Fenster für eine schnelle Notiz. Kopierte Dateien und Bildschirmfotos fügst du mit <kbd>⌘V</kbd> ein.</p>
   <ul>
     <li><strong>Einarbeiten:</strong> Das Original landet unverändert in <code>raw</code>. Claude liest es, schreibt eine Quellenseite und trägt das Wissen auf den passenden Seiten ein.</li>
     <li><strong>Nur ablegen:</strong> Das Original landet in <code>raw</code> und wartet dort auf den nächsten Wochenlauf.</li>
   </ul>
   <p>Lesen kann Claude Text, Markdown, PDFs, Bilder und Dateien aus Word, Excel und PowerPoint. Alles andere wird aufbewahrt und bekommt eine Seite mit dem Hinweis, dass der Inhalt nicht gelesen ist. Eine Datei darf bis zu 100 MB groß sein. Gibst du dieselbe Datei zweimal hinein, erkennt die App das.</p>
+  <p>Was du angefangen hast zu schreiben, bleibt stehen, solange die App läuft. Du kannst also zwischendurch auf einer anderen Seite nachsehen. Das gilt auch für Fragen, Korrekturen und Regeln.</p>
   <p>Passwörter, PINs und Zugangsdaten gehören nicht hinein. Kommen sie in einem Original vor, schreibt Claude sie nicht ins Wiki.</p>
 </section>
 
@@ -178,9 +181,15 @@
     <li>Richten, was der App aufgefallen ist</li>
     <li>Erledigtes ins Archiv legen und die Startseite kurz halten</li>
   </ol>
-  <p>Ein Lauf endet spätestens nach 30 Minuten, das kannst du ändern. Er zählt zu deinem Claude-Abo.</p>
+  <p>Ein Lauf endet spätestens nach 30 Minuten, das kannst du ändern. Schläft der Mac zwischendurch, zählt diese Zeit nicht mit. Der Lauf verbraucht etwas von deinem Claude-Abo.</p>
   <h3>Danach</h3>
-  <p>Die App prüft selbst, ob keine Seite fehlt und kein Original verändert ist. Das Ergebnis zeigt jede geänderte Seite. „Alles rückgängig“ stellt den Stand von vorher wieder her und lässt nur stehen, was du seitdem selbst geändert hast. Weiß Claude nicht weiter, steht eine Frage unter „Fragen an dich“. Ein Klick auf eine Antwort genügt, Claude trägt sie ein.</p>
+  <p>Die App prüft selbst nach, ob keine Seite fehlt und kein Original verändert ist. Das Ergebnis zeigt jede geänderte Seite.</p>
+  <ul>
+    <li><strong>Alles rückgängig</strong> stellt den Stand von vorher wieder her. Neue Seiten kommen in den Papierkorb. Was du seitdem selbst geändert hast, bleibt stehen.</li>
+    <li><strong>Fragen an dich</strong> erscheinen, wenn Claude nicht weiterweiß. Ein Klick auf eine Antwort genügt, Claude trägt sie ein.</li>
+    <li><strong>Nicht von diesem Lauf</strong> sind Seiten, die währenddessen jemand anderes geändert hat, zum Beispiel du selbst in einem anderen Programm. Die App lässt sie in Ruhe.</li>
+    <li><strong>Noch nicht geprüft</strong> steht dort, wenn der Lauf abgerissen ist, etwa weil die NAS weg war. Die App holt die Prüfung nach, sobald der Ordner wieder da ist.</li>
+  </ul>
   <h3>Was auffällt</h3>
   <p>Diese Liste entsteht ohne KI beim Einlesen. Was so sein soll, blendest du aus.</p>
   <dl>
@@ -196,16 +205,16 @@
     <div><dt>Über ein Jahr nicht aktualisiert</dt><dd>Stimmt das noch?</dd></div>
   </dl>
   <h3 id="m-loeschen">Eine Seite löschen</h3>
-  <p>Claude löscht nie. Du kannst eine Seite über die drei Punkte „Zum Löschen vormerken“. Unter Pflege siehst du alle vorgemerkten Seiten und legst sie in den Papierkorb deines Macs. Vorher entsteht eine Sicherung.</p>
+  <p>Claude löscht nie. Du kannst eine Seite über die drei Punkte „Zum Löschen vormerken“. Unter Pflege siehst du alle vorgemerkten Seiten und legst sie in den Papierkorb deines Macs. Vorher entsteht eine Sicherung. Das geht auch auf einer NAS, die selbst keinen Papierkorb hat: Erst wenn eine Kopie im Papierkorb des Macs liegt, verschwindet die Seite dort.</p>
   <h3>Läuft die Pflege schon anderswo?</h3>
   <p>Dann lass den Schalter aus, damit nicht zwei Läufe dasselbe tun. Was der andere Lauf ins Log schreibt, siehst du trotzdem unter „Zuletzt gepflegt“.</p>
 </section>
 
 <section class="m-sec" id="m-geraete">
   <h2>iPhone und iPad</h2>
-  <p>Dein Mac kann das Brain im Heimnetz bereitstellen. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.</p>
+  <p>Dein Mac kann das Brain im Heimnetz bereitstellen. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern und Merken gehen nur am Mac.</p>
   <ol>
-    <li>Schalte am Mac unter <span data-ort="#/einstellungen/geraete">Einstellungen, iPhone und iPad</span> den Zugang ein. Fragt der Mac nach eingehenden Verbindungen, wähl „Erlauben“.</li>
+    <li>Schalte am Mac unter <span data-ort="#/einstellungen/geraete">Einstellungen, iPhone und iPad</span> den Zugang ein. Fragt der Mac, ob „python3.13“ eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.</li>
     <li>Klick auf „Gerät koppeln“ und halte die Kamera des iPhones auf den Code. Er gilt 10 Minuten.</li>
     <li>Tippe auf den Link, gib dem Gerät einen Namen und tippe auf „Koppeln“.</li>
     <li>Tippe in Safari auf „Teilen“, dann auf „Zum Home-Bildschirm“. Von dort öffnet sich The Brain wie eine App.</li>
@@ -236,7 +245,8 @@
     </tbody>
   </table>
   <h3>Was Claude zu sehen bekommt</h3>
-  <p>Fragen, Läufe und Korrekturen übergibt die App an Claude Code. Es liest die Seiten und Originale, die es dafür braucht, und schickt sie über dein Claude-Konto an Anthropic. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac. Für Seiten, die Claude nie sehen soll, nimm einen eigenen Ordner, in dem du nur liest und suchst.</p>
+  <p>Fragen, Läufe und Korrekturen übergibt die App an Claude Code. Es liest die Seiten und Originale, die es dafür braucht, und schickt sie über dein Claude-Konto an Anthropic. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac.</p>
+  <p>Was Claude nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein. In den Läufen der App ist es dann auch für Claude gesperrt. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch im Gehirn und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
   <h3>Was die App selbst ins Netz schickt</h3>
   <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus. Sonst nichts: kein Konto, keine Zählung, keine Werbung.</p>
   <h3>Schlüssel und Passwörter</h3>
@@ -258,7 +268,7 @@
 <section class="m-sec" id="m-einstellungen">
   <h2>Einstellungen</h2>
   <dl>
-    <div><dt><span data-ort="#/einstellungen/ordner">Ordner</span></dt><dd>Name, Ausschlüsse, PDF-Suche und Texterkennung je Ordner. Ausgeschlossenes fehlt im Gehirn, in der Suche und in der Pflege.</dd></div>
+    <div><dt><span data-ort="#/einstellungen/ordner">Ordner</span></dt><dd>Name, Ausschlüsse, PDF-Suche und Texterkennung je Ordner. Was bei „Nicht einlesen“ steht, fehlt im Gehirn, in der Suche und in der Pflege, und auch Claude liest es nicht.</dd></div>
     <div><dt><span data-ort="#/einstellungen/aussehen">Aussehen</span></dt><dd>Hell oder dunkel, Schriftgröße, Startansicht, Namen und Bewegung.</dd></div>
     <div><dt><span data-ort="#/einstellungen/claude">Claude Code</span></dt><dd>Ob Claude Code da und angemeldet ist, welches Modell fragt und pflegt, wie lange ein Lauf dauern darf.</dd></div>
     <div><dt><span data-ort="#/einstellungen/sicherungen">Sicherungen</span></dt><dd>Stände vergleichen und zurückholen.</dd></div>
@@ -278,7 +288,9 @@
       <tr><td><kbd>⌘K</kbd></td><td>Suchen</td></tr>
       <tr><td><kbd>⌘F</kbd></td><td>In der offenen Seite suchen, mit der Eingabetaste zur nächsten Stelle</td></tr>
       <tr><td><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd> <kbd>⌘4</kbd></td><td>Gehirn, Fragen, Regeln, Pflege</td></tr>
-      <tr><td><kbd>⌘[</kbd> <kbd>⌘]</kbd></td><td>Zurück und vor</td></tr>
+      <tr><td><kbd>⌘[</kbd> <kbd>⌘]</kbd></td><td>Zurück und vor. Welche Tasten das auf deiner Tastatur sind, steht im Menü „Gehe zu“.</td></tr>
+      <tr><td><kbd>Eingabe</kbd></td><td>Frage abschicken, mit <kbd>⇧ Eingabe</kbd> beginnt eine neue Zeile</td></tr>
+      <tr><td><kbd>⌘ Eingabe</kbd></td><td>Einarbeiten, was du gerade hineingibst</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Eine Ebene höher, zum Beispiel von der Seite in den Bereich</td></tr>
       <tr><td><kbd>⇧⌘R</kbd></td><td>Zufällige Seite</td></tr>
       <tr><td><kbd>⌘N</kbd> <kbd>⌘O</kbd></td><td>Neues Brain, Ordner einbinden</td></tr>
@@ -334,9 +346,9 @@
   <details><summary>Eine Seite fehlt oder sitzt im falschen Bereich</summary>
     <p>Der Bereich ist der Ordner, in dem die Seite liegt. Fehlt sie ganz, sieh unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> nach, ob ihr Ordner ausgeschlossen ist, und lies mit <kbd>⌘R</kbd> neu ein.</p></details>
   <details><summary>Das Gehirn ruckelt oder bleibt leer</summary>
-    <p>Die App verringert die Auflösung von selbst, wenn es stockt. Ist die Grafikkarte gerade anders beschäftigt, wähl oben rechts im Menü „Liste“. Unter <span data-ort="#/einstellungen/aussehen">Einstellungen, Aussehen</span> schaltest du die Bewegung ab.</p></details>
+    <p>Die App verringert die Auflösung von selbst, wenn es stockt. Ist die Grafikkarte gerade anders beschäftigt, wähl oben rechts im Menü „Liste“. Fällt sie ganz aus, erscheint die Liste von allein und bleibt, bis das Bild wieder da ist. Unter <span data-ort="#/einstellungen/aussehen">Einstellungen, Aussehen</span> schaltest du die Bewegung ab.</p></details>
   <details><summary>Das iPhone findet die Seite nicht</summary>
-    <p>Beide Geräte müssen im selben WLAN sein, auch kein Gastnetz. Klick beim Code auf „Seite wird nicht gefunden?“, dann steht darin die Adresse des Macs statt seines Namens. Prüf in den Systemeinstellungen unter „Netzwerk“, „Firewall“, ob The Brain eingehende Verbindungen annehmen darf.</p></details>
+    <p>Beide Geräte müssen im selben WLAN sein, auch kein Gastnetz. Klick beim Code auf „Seite wird nicht gefunden?“, dann steht darin die Adresse des Macs statt seines Namens. Prüf in den Systemeinstellungen unter „Netzwerk“, „Firewall“, ob „python3.13“ eingehende Verbindungen annehmen darf.</p></details>
   <details><summary>Ein Lauf hat etwas falsch gemacht</summary>
     <p>Öffne unter <span data-ort="#/pflege">Pflege</span> das Ergebnis und klick auf „Alles rückgängig“. Schreib danach die passende Regel dazu oder melde eine Korrektur, damit es beim nächsten Mal stimmt.</p></details>
 </section>

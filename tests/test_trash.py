@@ -217,6 +217,69 @@ class MoveToTrashTests(TrashBase):
         self.assertIsNone(bad.search(inspect.getsource(vaultwrite.move_to_trash)), "move_to_trash")
 
 
+class NoTrashThereTests(TrashBase):
+    """Laufwerke im Netz haben meist keinen Papierkorb: Dann kommt eine Kopie in den des Macs, erst danach geht die Datei."""
+
+    REL = "A/Zwei.md"
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.root / self.REL
+        self.fp = vaultwrite.fingerprint(self.file)
+        self.asked = []
+
+    def helper(self, accept=lambda p: True, then=lambda: None):
+        """Nimmt nur Dateien an, die nicht im eingebundenen Ordner liegen."""
+        def ask(path):
+            self.asked.append(path)
+            if Path(path).is_relative_to(self.root) or not accept(path):
+                return False, "Das Laufwerk hat keinen Papierkorb."
+            self.bin.mkdir(exist_ok=True)
+            Path(path).rename(self.bin / Path(path).name)
+            then()
+            return True, ""
+        return ask
+
+    def move(self, helper):
+        vaultwrite.move_to_trash(self.root, self.REL, self.fp, helper)
+
+    def test_goes_to_the_trash_of_the_mac(self):
+        content, changed = self.file.read_bytes(), self.file.stat().st_mtime_ns
+        self.move(self.helper())
+        self.assertFalse(self.file.exists())
+        found = self.bin / "Zwei.md"
+        self.assertEqual((found.read_bytes(), found.stat().st_mtime_ns), (content, changed))
+        self.assertEqual(self.asked[0], str(self.file))
+        self.assertFalse(Path(self.asked[1]).parent.exists(), "der Platz für die Kopie ist wieder weg")
+
+    def test_stays_if_the_mac_does_not_take_it_either(self):
+        with self.assertRaisesRegex(OSError, "keinen Papierkorb"):
+            self.move(self.helper(accept=lambda p: False))
+        self.assertTrue(self.file.exists())
+        self.assertFalse(Path(self.asked[1]).parent.exists())
+
+    def test_stays_if_the_copy_is_not_really_gone(self):
+        with self.assertRaises(OSError):
+            self.move(lambda p: (not Path(p).is_relative_to(self.root), ""))
+        self.assertTrue(self.file.exists())
+
+    def test_stays_if_someone_changes_it_meanwhile(self):
+        with self.assertRaises(vaultwrite.WriteConflict):
+            self.move(self.helper(then=lambda: self.file.write_text("# Zwei\n\nneu\n", encoding="utf-8")))
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "# Zwei\n\nneu\n")
+
+    def test_whole_way_and_back(self):
+        self.mark("A/Zwei")
+        self.runner = self.helper()
+        with mock.patch.object(trash, "helper_runner", lambda env=None: self.runner):
+            seen = {n["path"]: n["fp"] for n in self.preview("A/Zwei")["notes"]}
+            done = trash.remove(self.home, self.vid, ["A/Zwei"], False, seen, self.runner, FIXED, Clock())
+        self.assertEqual([r["status"] for r in done["results"]], ["deleted"])
+        self.assertFalse(self.file.exists())
+        trash.undo(self.home, self.vid, done["undo"], Clock())
+        self.assertTrue(self.file.exists())
+
+
 class ReviewFixTests(TrashBase):
     def test_attachment_used_by_excluded_note_stays(self):
         # Review 1: Notiz in einem ausgeschlossenen Ordner bindet den Anhang auch ein -> nicht „nur hier“

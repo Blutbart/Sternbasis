@@ -5,13 +5,14 @@ Regeln:
 - neue Dateien werden exklusiv angelegt (eine vorhandene Datei wird nie überschrieben)
 - Ersetzen nur mit Fingerabdruck: die Datei muss seit dem Lesen unverändert sein
 - unter dem richtigen Namen steht immer eine ganze Datei, auch wenn beim Schreiben die Verbindung abreißt
-- gelöscht wird nur, was in der Löschliste bestätigt ist, und nur in den Papierkorb von macOS (über die Hülle),
+- gelöscht wird nur, was bestätigt ist, und nur in den Papierkorb von macOS (über die Hülle),
   vorher legt die App eine Sicherung an. Endgültig gelöscht wird nie etwas.
 """
 import functools
 import hashlib
 import os
 import re
+import shutil
 import tempfile
 import threading
 import unicodedata
@@ -325,11 +326,30 @@ def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expe
 TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Seiten und Anhänge
 
 
+def _by_copy(p: Path, rel: str, expected: str, helper, why: str) -> None:
+    """Legt eine Kopie in den Papierkorb des Macs. Erst wenn sie dort liegt und die Datei noch dieselbe ist, wird die Datei
+    selbst entfernt. So wie Verschieben von einem Laufwerk auf ein anderes, verloren geht nichts."""
+    with tempfile.TemporaryDirectory(prefix="thebrain-") as folder:
+        copy = Path(folder) / p.name
+        shutil.copyfile(p, copy)
+        st = p.stat()
+        os.utime(copy, ns=(st.st_atime_ns, st.st_mtime_ns))
+        if fingerprint(copy).split("-")[-1] != expected.split("-")[-1]:  # nur der Inhalt, Zeiten rundet jedes Laufwerk anders
+            raise WriteConflict(f"„{rel}“ wurde inzwischen geändert.")
+        ok, _ = helper(str(copy))
+        if not ok or copy.exists():
+            raise OSError(why or "Der Papierkorb hat die Datei nicht angenommen.")
+    if fingerprint(p) != expected:
+        raise WriteConflict(f"„{rel}“ wurde inzwischen geändert.")
+    os.unlink(p)
+
+
 @_alone
 def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> None:
     """Legt eine Datei in den Papierkorb von macOS. Nur nach Bestätigung.
 
-    helper(Pfad) -> (ok, Meldung) ist die Mac-Hülle („--trash“). Nur Dateien (keine Ordner, keine Verknüpfungen),
+    helper(Pfad) -> (ok, Meldung) ist die Mac-Hülle („--trash“). Lehnt sie ab, weil das Laufwerk keinen Papierkorb hat
+    (im Netz üblich), geht es über eine Kopie, siehe _by_copy. Nur Dateien (keine Ordner, keine Verknüpfungen),
     nur Seiten und Anhänge, nichts in versteckten Ordnern oder in protected (Ordner der Korrekturen, Katalog).
     Die Datei muss den erwarteten Fingerabdruck haben. Endgültig gelöscht wird hier nie etwas.
     """
@@ -353,6 +373,6 @@ def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> 
         raise ValueError("In den Papierkorb geht es nur in der Mac-App.")
     ok, msg = helper(str(p))
     if not ok:
-        raise OSError(msg or "Der Papierkorb hat die Datei nicht angenommen.")
+        _by_copy(p, rel, expected, helper, msg)
     if p.exists() or p.is_symlink():
         raise OSError(f"„{rel}“ liegt noch am alten Ort.")

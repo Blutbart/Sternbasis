@@ -4,6 +4,8 @@
 
 Safari hat denselben Unterbau (WebKit) wie das Fenster der App. Zu sehen ist ein erfundenes Beispiel-Brain, eigene
 Ordner bleiben unberührt. Einmal vorher nötig, im Terminal: sudo safaridriver --enable
+Die Bilder sind Fotos vom Bildschirm, denn auf Safaris eigenen Bildern fehlt das 3D-Bild. Dafür braucht das Terminal die
+Erlaubnis „Bildschirmaufnahme“, und das Fenster muss vorn bleiben.
 Meldet die Oberfläche einen Fehler, endet das Werkzeug mit 1.
 """
 import base64
@@ -29,6 +31,14 @@ PLACES = {
 WATCH = """window.fehler = [];
 addEventListener('error', (e) => fehler.push(`${e.message} (${e.filename}:${e.lineno})`));
 addEventListener('unhandledrejection', (e) => fehler.push(String(e.reason?.stack ?? e.reason)));"""
+# Was sich gerade rollen lässt: Name, Breite × Höhe, Inhalt, Breite des Balkens
+ROLLS = """const name = (e) => (e.id ? `#${e.id}` : `${e.tagName.toLowerCase()}.${e.className}`);
+return [...document.querySelectorAll('*')].filter((e) => {
+  const { overflowX, overflowY } = getComputedStyle(e);
+  const larger = e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth;
+  return larger && /auto|scroll/.test(overflowX + overflowY) && e.checkVisibility({ visibilityProperty: true });
+}).map((e) => `${name(e)} ${e.clientWidth}×${e.clientHeight}, Inhalt ${e.scrollWidth}×${e.scrollHeight}, Balken ${e.offsetWidth - e.clientWidth}`).join('; ')"""
+WINDOW = {"x": 0, "y": 40, "width": 1360, "height": 900}
 
 
 class Safari:
@@ -58,11 +68,13 @@ class Safari:
         return self.call("/execute/sync", {"script": script, "args": []})
 
     def picture(self, path):
-        path.write_bytes(base64.b64decode(self.call("/screenshot")))
+        area = ",".join(str(WINDOW[k]) for k in ("x", "y", "width", "height"))
+        if subprocess.run(["screencapture", "-x", "-R", area, path], check=False).returncode or not path.exists():
+            path.write_bytes(base64.b64decode(self.call("/screenshot")))
 
 
 def visit(safari, url, target):
-    safari.call("/window/rect", {"x": 0, "y": 0, "width": 1360, "height": 900})
+    safari.call("/window/rect", WINDOW)
     safari.call("/url", {"url": url})
     safari.run(WATCH)
     for _ in range(100):
@@ -78,6 +90,7 @@ def visit(safari, url, target):
             time.sleep(2.5)   # Kamerafahrt abwarten
             safari.picture(target / f"{look}{name}.png")
             print(look + name, "|", " ".join(safari.run("return document.querySelector('#tafel').innerText").split())[:90])
+            print("    rollt:", safari.run(ROLLS) or "nichts")
     return safari.run("return window.fehler")
 
 

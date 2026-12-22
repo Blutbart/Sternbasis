@@ -41,8 +41,6 @@
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>The Brain bittet den Finder, Seiten in den Papierkorb zu legen, die du zum Löschen vorgemerkt und bestätigt hast. Sonst steuert es den Finder nicht.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>
