@@ -16,10 +16,9 @@ from thebrain import hilfsprogramm, ort, pdftext, trash, vaultwrite
 
 HELPER = str(Path(hilfsprogramm.__file__))
 # Ein „PDF“ ist hier eine Textdatei: Seiten durch \f getrennt, „Bild: …“ sieht nur die Texterkennung.
-FAKE = r'''#!%s
-import os, sys
-tool, args = os.path.basename(sys.argv[0]), sys.argv[1:]
-with open(os.path.join(os.path.dirname(sys.argv[0]), "..", "rufe.txt"), "a") as f:
+FAKE = r'''import os, sys
+tool, args = os.path.basename(sys.argv[1]), sys.argv[2:]
+with open(os.path.join(os.path.dirname(sys.argv[0]), "rufe.txt"), "a") as f:
     f.write(" ".join([tool, *args]) + "\n")
 if "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
     sys.exit("Der Schlüssel gehört hier nicht her")
@@ -31,9 +30,9 @@ if data.startswith("KAPUTT"):
     sys.exit("Syntax Error")
 pages = data.split("\f")
 if tool == "pdfinfo":
-    print("Pages:          %%d" %% (3000 if data.startswith("DICK") else len(pages)))
+    print("Pages:          %d" % (3000 if data.startswith("DICK") else len(pages)))
     for n, p in enumerate(pages, 1):
-        print("Page %%4d size:  %%s pts (A4)" %% (n, "14400 x 7200" if "Plakat" in p else "595.2 x 841.8"))
+        print("Page %4d size:  %s pts (A4)" % (n, "14400 x 7200" if "Plakat" in p else "595.2 x 841.8"))
 elif tool == "pdftotext":
     if "NICHT KOPIEREN" in data:
         sys.exit(3)
@@ -67,8 +66,10 @@ class ReadingTests(Base):
         super().setUp()
         tools = self.base / "programme"
         tools.mkdir()
-        for name in ("pdfinfo", "pdftotext", "pdftoppm", "tesseract"):
-            (tools / name).write_text(FAKE % sys.executable, encoding="utf-8")
+        fake = self.base / "ersatz.py"
+        fake.write_text(FAKE, encoding="utf-8")
+        for name in ("pdfinfo", "pdftotext", "pdftoppm", "tesseract"):      # über sh: In der Mac-App hat der Weg zu Python Leerzeichen
+            (tools / name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$0" "$@"\n', encoding="utf-8")
             (tools / name).chmod(0o755)
         self.calls = self.base / "rufe.txt"
         self.env(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", CLAUDE_CODE_OAUTH_TOKEN="erfunden")
