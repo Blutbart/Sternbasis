@@ -12,6 +12,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -63,6 +64,9 @@ class _Server(ThreadingHTTPServer):
         """Diese Verbindung hat sich ausgewiesen."""
 
     def handle_error(self, request, client_address):
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):      # die Gegenseite ist weg, das kommt jeden Tag vor
+            return log.info("Verbindung abgebrochen: %s", error)
         log.info("Verbindung abgebrochen\n%s", traceback.format_exc())
 
 

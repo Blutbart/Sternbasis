@@ -5,6 +5,9 @@ import os
 import shutil
 import socket
 import ssl
+import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -30,7 +33,8 @@ class RelayBase(ServerBase):
 
     def setUp(self):
         super().setUp()
-        self.nas_port = self.open(server.make_nas_server(self.home, self.services, 0, "127.0.0.1"))
+        self.nas_server = server.make_nas_server(self.home, self.services, 0, "127.0.0.1")
+        self.nas_port = self.open(self.nas_server)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.mac = Path(tmp.name) / "mac"
@@ -154,6 +158,30 @@ class DoorTests(RelayBase):
             except ConnectionResetError:    # auch gut
                 pass
         self.assertEqual(self.c.status("GET", "/api/app"), 200)
+
+    def gone(self):
+        """Wartet, bis am Anschluss der NAS keine Verbindung mehr offen ist."""
+        for _ in range(500):
+            if not self.nas_server.open:
+                return
+            time.sleep(0.01)
+        self.fail("Eine Verbindung bleibt offen.")
+
+    def test_the_sign_of_life_leaves_no_trace_in_the_log(self):
+        """Docker fragt jede Minute."""
+        asks = (Path(server.__file__).parents[1] / "nas/lebt.py").read_text("utf-8").replace("27247", str(self.nas_port))
+        with self.assertNoLogs("thebrain"):
+            for _ in range(3):
+                self.assertEqual(subprocess.run([sys.executable, "-I", "-c", asks], timeout=20).returncode, 0)
+            self.gone()
+
+    def test_who_hangs_up_is_one_line_in_the_log(self):
+        line = ssl._create_unverified_context().wrap_socket(socket.create_connection(("127.0.0.1", self.nas_port), timeout=5))
+        with self.assertLogs("thebrain", "INFO") as seen:
+            line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            line.close()
+            self.gone()
+        self.assertEqual([r.getMessage().count("\n") for r in seen.records], [0], seen.output)
 
     def test_someone_else_answers(self):
         """Ein anderes Gerät hat jetzt die Adresse der NAS. Es bekommt den Schlüssel nie zu sehen."""
