@@ -10,7 +10,8 @@ from pathlib import Path
 from .config import load_registry, write_json
 
 VIEWS = ("gehirn", "liste")
-CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large")}  # der erste ist der Standard
+# der erste Wert ist der Standard
+CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large"), "skin": ("gehirn", "station")}
 SWITCHES = {"motion": True, "names": True}
 GLASS_MAX = 100
 VAULTS_MAX = 50

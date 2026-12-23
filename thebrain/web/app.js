@@ -50,7 +50,7 @@ const scrolled = new Map(); // wie weit eine Liste gelesen war, wenn man zu ihr 
 const darkness = matchMedia('(prefers-color-scheme: dark)');
 
 function applyLook() {
-  const { theme: wanted, reading, names, motion, glass } = look();
+  const { theme: wanted, reading, names, motion, glass, skin } = look();
   const theme = wanted === 'system' ? (darkness.matches ? 'dark' : 'light') : wanted;
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.reading = reading;
@@ -58,9 +58,12 @@ function applyLook() {
   body.classList.toggle('ruhig', !motion);
   if (!small) tellShell('setAppearance', { theme: wanted }); // die Titelleiste passt sich an
   $('#namenknopf').setAttribute('aria-pressed', String(names));
+  body.classList.toggle('station', skin === 'station');
+  $('#skin').setAttribute('aria-pressed', String(skin === 'station'));
   const { stage } = app;
   if (!stage) return;
   stage.setTheme(theme);
+  stage.setSkin(skin)?.catch(() => notify('Die Sternenbasis ließ sich nicht laden. Du siehst weiter das Gehirn.'));
   stage.setMotion(motion);
   stage.setNames(names);
   if (route().name === 'gehirn') stage.setGlass(glass / 100);
@@ -72,6 +75,7 @@ export async function changeLook(changes) {
 }
 
 const turnLight = () => changeLook({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
+const turnSkin = () => changeLook({ skin: look().skin === 'station' ? 'gehirn' : 'station' });
 const turnNames = () => changeLook({ names: !look().names });
 
 // --- Orte -----------------------------------------------------------------------------------------------------------------------
@@ -352,7 +356,8 @@ function moreItems() {
   return [
     ...(gone('#wahl') ? [...brainItems(), null] : []),
     ...(gone('#licht') ? [['Namen anzeigen', turnNames, { on: look().names }],
-      [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight], null] : []),
+      [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight],
+      !list && ['Als Sternenbasis', turnSkin, { on: look().skin === 'station' }], null] : []),
     ['Gehirn', () => setView('gehirn'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
@@ -427,11 +432,12 @@ function oneUp() {
 }
 
 function wireHeader() {
-  for (const [id, name] of [['#suchen', 'search'], ['#neues', 'plus'], ['#namenknopf', 'eye'], ['#licht', 'light'], ['#mehr', 'menu'], ['#zeitknopf', 'clock']]) $(id).prepend(icon(name));
+  for (const [id, name] of [['#suchen', 'search'], ['#neues', 'plus'], ['#namenknopf', 'eye'], ['#skin', 'station'], ['#licht', 'light'], ['#mehr', 'menu'], ['#zeitknopf', 'clock']]) $(id).prepend(icon(name));
   $('#wahl').addEventListener('click', (e) => openMenu(e.currentTarget, brainItems()));
   $('#mehr').addEventListener('click', (e) => openMenu(e.currentTarget, moreItems()));
   $('#namenknopf').addEventListener('click', turnNames);
   $('#licht').addEventListener('click', turnLight);
+  $('#skin').addEventListener('click', turnSkin);
   $('#zeitknopf').addEventListener('click', timeTravel.start); // nur ohne offene Tafel zu sehen
   $('#glas').addEventListener('input', (e) => app.stage.setGlass(e.target.value / 100));
   $('#glas').addEventListener('change', (e) => remember({ appearance: { glass: Number(e.target.value) } }).catch((error) => notify(error.message)));

@@ -101,7 +101,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -111,7 +111,8 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        self.assertNotRegex(JS["shader.js"], r"\bflat\b")
+        for name in ("shader.js", "stationshader.js"):
+            self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
         seen, todo = set(), ["app.js"]

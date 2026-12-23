@@ -23,7 +23,7 @@ class StateTests(unittest.TestCase):
     def test_defaults(self):
         s = state.load(self.home)
         self.assertEqual(s["appearance"], {"theme": "system", "reading": "medium", "motion": True, "names": True,
-                                           "glass": 0})
+                                           "skin": "gehirn", "glass": 0})
         self.assertEqual((s["active_vault"], s["active_brain"], s["view"]), ("", "", "gehirn"))
         self.assertEqual((s["recent"], s["favorites"], s["trash_marks"], s["care_hidden"]), ({}, {}, {}, {}))
 
@@ -35,7 +35,7 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state.load(self.home), s)
 
     def test_bad_values_become_the_default(self):
-        s = state.save(self.home, {"appearance": {"theme": "bunt", "reading": 3, "motion": "nein", "names": 0,
+        s = state.save(self.home, {"appearance": {"theme": "bunt", "reading": 3, "motion": "nein", "names": 0, "skin": "x",
                                                   "glass": 400}, "view": "ring", "favorites": "kaputt",
                                    "active_brain": 7})
         self.assertEqual(s["appearance"], state.load(Path(self.tmp.name) / "leer")["appearance"])

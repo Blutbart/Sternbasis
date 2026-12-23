@@ -1,13 +1,13 @@
 // Programme für die Grafikkarte (GLSL). Gerechnet wird mit linearem Licht, erst „picture“ macht daraus Bildschirmfarben.
 
-const HEAD = `#version 300 es
+export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 `;
 
 // Richtung aus zwei Zahlen (Oktaeder-Abbildung), spart Platz im Modell
-const OCT = `
+export const OCT = `
 vec3 oct(vec2 e) {
   vec3 v = vec3(e, 1. - abs(e.x) - abs(e.y));
   if (v.z < 0.) v.xy = (1. - abs(v.yx)) * vec2(v.x >= 0. ? 1. : -1., v.y >= 0. ? 1. : -1.);
@@ -16,14 +16,16 @@ vec3 oct(vec2 e) {
 
 // --- Rinde, Kleinhirn und Stamm ------------------------------------------------------------------------------------
 // Bereiche 0 bis 17, dann 18 = Kleinhirn, 19 = ohne Bereich. uRegions: Farbe und Zustand (1 = normal, 2 = betont, 0 = gedämpft)
-const CORTEX_VERTEX = `${HEAD}
+export const CORTEX_INPUT = `
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec2 aNormal;
 layout(location = 2) in vec4 aSurface;   // Höhe (0 = Furche, 1 = Kuppe), Helligkeit der Mulde, Richtung zum offenen Himmel
 layout(location = 3) in uvec4 aRegion;   // eigener Bereich, nächster fremder Bereich, dessen Anteil
 uniform mat4 uView;
 uniform float uSide, uFold, uScale;
-uniform vec4 uRegions[20];
+uniform vec4 uRegions[20];`;
+const CORTEX_VERTEX = `${HEAD}
+${CORTEX_INPUT}
 uniform vec3 uKey;
 out vec3 vNormal, vWorld;
 out vec3 vSurface;
@@ -222,7 +224,7 @@ in vec2 vAt;
 in vec3 vColor;
 in float vMark, vSeed, vRing, vRadius, vShown;
 out vec4 color;
-uniform float uTime, uLight, uAlpha;
+uniform float uTime, uLight, uAlpha, uLamp; // uLamp = 1: Leuchte in einer dunklen Fassung (Sternenbasis)
 void main() {
   float r = length(vAt);
   if (r > 2.6) discard;
@@ -231,6 +233,11 @@ void main() {
   vec3 n = vec3(vAt, sqrt(max(0., 1. - min(r * r, 1.)))), L = normalize(vec3(-.45, .62, .64));
   vec3 c = mix(vColor, vec3(1.), .10 + .18 * strong) * (.42 + .78 * max(dot(n, L), 0.)) * mix(.72, 1., n.z);
   c += vec3(.55) * pow(max(reflect(-L, n).z, 0.), 28.);
+  if (uLamp > .5) {
+    float glass = 1. - smoothstep(.70 - px, .70 + px, r);
+    vec3 shell = vec3(.030, .034, .042) + .20 * smoothstep(.72, .98, r) * max(dot(normalize(vec3(vAt, .35)), L), 0.);
+    c = mix(shell, mix(vColor * 1.25, vec3(1.), .05 + .30 * strong + .40 * (1. - smoothstep(0., .5, r))) * (1. + .35 * strong), glass);
+  }
   float shadow = (1. - smoothstep(.85, 1.75, length(vAt - vec2(.16, -.22)))) * mix(.42, .30, uLight) * (1. - disc);
   // Welle: Diese Seite wird gerade gelesen oder geändert
   float phase = fract(uTime * .38 + vSeed);

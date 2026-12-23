@@ -35,6 +35,7 @@ export async function createStage({ open, lost }) {
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
+  let dress = 'gehirn', arrival = 0; // welche Ansicht gewünscht ist, Rest des Anflugs beim Wechsel zur Station (1 bis 0)
   let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
@@ -186,8 +187,10 @@ export async function createStage({ open, lost }) {
     const spot = mix(scaled(p, 0.34 + 0.5 * high), f.to.at, e * e);
     [goal.tx, goal.ty, goal.tz] = spot;
     goal.dist = f.dist * (1 - 0.5 * high);
+    brain.warp = high;
     if (t < 1) return;
     flight = null;
+    brain.warp = 0;
     brain.stiffness = 3.4;
     aim();
   }
@@ -440,8 +443,12 @@ export async function createStage({ open, lost }) {
     if (!measure(long, now)) return lost(true);
     const dt = Math.min(long / 1000, 0.05);
     if (flight) flyOn(dt);
+    else if (arrival > 0) {
+      arrival = Math.max(0, arrival - dt / 1.4);
+      brain.warp = arrival ** 2;
+    }
     sway(dt);
-    const moving = brain.step(dt) || flight || fingers.size || working || idle < REST;
+    const moving = brain.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
     size(moving ? quality : 1); // im Stillstand ein letztes Bild in voller Schärfe
     draw(dt);
     if (moving) frame = requestAnimationFrame(tick);
@@ -568,6 +575,25 @@ export async function createStage({ open, lost }) {
     setTheme(theme) {
       brain.palette(theme);
       wake();
+    },
+    /** 'gehirn' oder 'station': nur ein anderes Bild, alles andere bleibt. Misslingt das Laden, bleibt das Gehirn stehen. */
+    async setSkin(name) {
+      const wanted = name === 'station' ? `station ${brain.theme}` : 'gehirn'; // hell und dunkel haben eigene Bilder
+      if (wanted === dress) return;
+      const other = name !== brain.skin;
+      dress = wanted;
+      try {
+        if (!await brain.setSkin(name)) return;
+        if (other && scene && moves()) {
+          cam.fade = 0;
+          arrival = name === 'station' ? 1 : 0;
+        }
+      } catch (error) {
+        await brain.setSkin('gehirn');
+        throw error;
+      } finally {
+        wake();
+      }
     },
     panelMoved() {
       aim();

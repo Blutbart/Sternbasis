@@ -49,6 +49,6 @@ export function createList() {
     },
     pointTo: (point) => mark('gezeigt', point ? [point] : []),
     setWork: (on, points = []) => mark('neu', points),
-    preview: nothing, setGlass: nothing, setNames: nothing, setMotion: nothing, setTheme: nothing, panelMoved: nothing,
+    preview: nothing, setGlass: nothing, setNames: nothing, setMotion: nothing, setTheme: nothing, setSkin: nothing, panelMoved: nothing,
   };
 }

@@ -130,6 +130,8 @@ class AnswerTests(ServerBase):
         self.assertEqual(self.c.status("GET", "/static/modell/gehirn.json", If_None_Match='"alt"'), 200)
 
     def test_model_comes_packed(self):
+        r, data = self.c.ask("GET", "/static/sternenbasis/mond.webp")
+        self.assertEqual((r.status, r.getheader("Content-Type"), data[8:12]), (200, "image/webp", b"WEBP"))
         r, data = self.c.ask("GET", "/static/modell/gehirn.bin.gz")
         self.assertEqual((r.getheader("Content-Encoding"), r.getheader("Content-Type")), ("gzip", "application/octet-stream"))
         self.assertGreater(len(gzip.decompress(data)), len(data))

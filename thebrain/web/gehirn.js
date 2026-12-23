@@ -2,6 +2,7 @@
 // Wo eine Seite sitzt und welcher Bereich wie viel Rinde bekommt, legt der Kern fest (layout.py).
 import { PALETTES } from './farben.js';
 import { SHADERS } from './shader.js';
+import { createStation, loadStation } from './station.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -386,6 +387,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
   const regionState = new Float32Array(REGIONS).fill(1), regionFill = new Float32Array(REGIONS).fill(1), fillGoal = new Float32Array(REGIONS).fill(1);
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
+  let skin = 'gehirn', station = null, sight = null, warp = 0; // Ansicht, ihre Teile, der Blick in Zahlen
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -643,29 +645,39 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   function look() {
     eye = eyeOf(cam);
-    view = multiply(perspective(FIELD, width / height, 0.05, 30, cam.sx, cam.sy), lookAt(eye, [cam.tx, cam.ty, cam.tz]));
+    const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(FIELD / 2);
+    view = multiply(perspective(FIELD, width / height, 0.05, 30, cam.sx, cam.sy), turned);
+    // Das Hauptlicht kommt immer von links oben, egal wohin man das Gehirn dreht
+    const s = Math.sin(cam.az), k = Math.cos(cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
+    sight = { eye, view, width, height, time, tan, aspect: width / height, shift: [cam.sx, cam.sy], pixel: (2 * tan) / height,
+      right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
 
   function setCortex() {
-    const c = PALETTES[theme], at = use('cortex');
+    const c = PALETTES[theme], at = station ? station.hull(sight, windowsLit()) : use('cortex');
     for (let i = 0; i < REGIONS; i++) {
       const color = i === BACK ? gpu.light.source : i === NEUTRAL ? gpu.light.neutral : colors.subarray(i * 4, i * 4 + 3);
       regions.set([...mix(gpu.light.neutral, color, regionFill[i]), 1 + (regionState[i] - 1) * regionFill[i]], i * 4);
     }
-    // Das Hauptlicht kommt immer von links oben, egal wohin man das Gehirn dreht
-    const s = Math.sin(cam.az), k = Math.cos(cam.az);
-    gl.uniform3fv(at.uKey, unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]));
-    gl.uniformMatrix4fv(at.uView, false, view);
     gl.uniform4fv(at.uRegions, regions);
+    for (const [name, value] of [['uScale', model.head.scale], ['uFold', cam.fold], ['uGlass', cam.glass], ['uSleep', cam.sleep], ['uTime', time]]) {
+      gl.uniform1f(at[name], value);
+    }
+    if (station) return at;
+    gl.uniform3fv(at.uKey, sight.key);
+    gl.uniformMatrix4fv(at.uView, false, view);
     gl.uniform3fv(at.uEye, eye);
     for (const [name, value] of [['uKeyColor', c.key], ['uSky', c.sky], ['uGround', c.ground], ['uRim', c.rim], ['uCrown', c.crown], ['uDeep', c.deep]]) {
       gl.uniform3fv(at[name], value);
     }
     gl.uniform4fv(at.uMaterial, c.material);
-    for (const [name, value] of [['uScale', model.head.scale], ['uFold', cam.fold], ['uGlass', cam.glass], ['uSleep', cam.sleep],
-      ['uTime', time], ['uLight', theme === 'light' ? 1 : 0], ['uTint', c.tint]]) gl.uniform1f(at[name], value);
+    gl.uniform1f(at.uLight, theme === 'light' ? 1 : 0);
+    gl.uniform1f(at.uTint, c.tint);
     return at;
   }
+
+  /** Sternenbasis: Anteil heller Fenster je Bereich. In der Zeitreise gehen sie mit dem Wissen an. */
+  const windowsLit = () => regionFill.map((fill, i) => (0.10 + 0.62 * fill) * Math.min(1.25, 0.45 + 0.55 * regionState[i]));
 
   /** Beide Hälften. from/to: Teile des Modells (0 = Rinde, 1 = Kleinhirn, 2 = Stamm). */
   function drawCortex(at, from, to, back = false) {
@@ -674,7 +686,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.uniform1i(at.uStem, from === 2 ? 1 : 0);
     gl.bindVertexArray(gpu.cortex);
     gl.enable(gl.CULL_FACE);
-    for (const half of [0, 1]) {
+    for (const half of station && cam.glass <= 0.004 && eye[0] < 0 ? [1, 0] : [0, 1]) { // die nähere Hälfte zuerst, sie verdeckt die andere
       gl.uniform1f(at.uSide, half ? -1 : 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[half]);
       gl.enableVertexAttribArray(3);
@@ -714,7 +726,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.uniform3fv(at.uEye, eye);
     gl.uniform4fv(at.uColors, colors);
     for (const [name, value] of [['uZoom', height / 2 / Math.tan(FIELD / 2)], ['uGlass', cam.glass], ['uTime', time], ['uAlpha', alpha],
-      ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0]]) gl.uniform1f(at[name], value);
+      ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0], ['uLamp', station ? 1 : 0]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, pointState.texture);
     gl.uniform1i(at.uState, 0);
@@ -730,16 +742,12 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.clearDepth(1);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     for (const off of [gl.CULL_FACE, gl.DEPTH_TEST, gl.BLEND]) gl.disable(off);
-    const at = use('background');
-    gl.uniform3fv(at.uInner, gpu.background[0]);
-    gl.uniform3fv(at.uMiddle, gpu.background[1]);
-    gl.uniform3fv(at.uOuter, gpu.background[2]);
-    gl.uniform2f(at.uCenter, 0.5 + cam.sx / 2, 0.52 + cam.sy / 2);
-    gl.uniform1f(at.uAspect, width / height);
-    full();
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthFunc(gl.LEQUAL);
-    if (cam.glass > 0.004) drawGlass();
+    const glass = cam.glass > 0.004;
+    if (!station) backdrop();
+    else if (glass) surroundings();
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (glass) drawGlass();
     else drawSolid();
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
@@ -747,20 +755,44 @@ export function createBrain(canvas, model, { still = false } = {}) {
     present();
   }
 
+  function surroundings() {
+    station.fleet(sight);
+    station.sky(sight, warp, cam.glass);
+  }
+
+  function backdrop() {
+    const at = use('background');
+    gl.uniform3fv(at.uInner, gpu.background[0]);
+    gl.uniform3fv(at.uMiddle, gpu.background[1]);
+    gl.uniform3fv(at.uOuter, gpu.background[2]);
+    gl.uniform2f(at.uCenter, 0.5 + cam.sx / 2, 0.52 + cam.sy / 2);
+    gl.uniform1f(at.uAspect, width / height);
+    full();
+  }
+
   /** Undurchsichtig: Rinde und Kleinhirn in einem Durchgang, dann Wurzeln, Stamm und Punkte. */
   function drawSolid() {
     gl.enable(gl.DEPTH_TEST);
     drawCortex(setCortex(), 0, 1);
+    if (station) {
+      drawCortex(setCortex(), 2, 2); // der Turm ist fest, das Gehirn läuft dort in Fasern aus
+      surroundings(); // zuletzt, dann wird nur gerechnet, was man sieht
+      gl.enable(gl.DEPTH_TEST);
+    }
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     fibres(setFibres(), true, 1.6 * cam.pages);
-    drawCortex(setCortex(), 2, 2);
+    if (!station) drawCortex(setCortex(), 2, 2);
     if (cam.pages > 0.01) points(cam.pages);
   }
 
   /** Gläsern: Rückseite, alle Fasern, dann die Vorderseite nur einmal je Bildpunkt (erst Tiefe, dann Farbe). */
   function drawGlass() {
     gl.enable(gl.BLEND);
+    if (station) { // Dockring und Schiffe bleiben fest und verdecken, was dahinter liegt
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+    }
     let at = setCortex();
     drawCortex(at, 0, 1, true);
     drawCortex(at, 2, 2, true);
@@ -768,6 +800,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     fibres(lines, false, cam.glass * cam.pages);
     fibres(lines, true, 1.6 * cam.pages);
     gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
     gl.colorMask(false, false, false, false);
     at = setCortex();
     drawCortex(at, 0, 1);
@@ -792,8 +825,23 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, target.image);
     gl.uniform1i(at.uImage, 0);
     gl.uniform1f(at.uFade, cam.fade);
-    gl.uniform3fv(at.uFadeColor, gpu.background[2]);
+    gl.uniform3fv(at.uFadeColor, station ? station.background : gpu.background[2]);
     full();
+  }
+
+  // --- Ansicht wechseln
+  /** 'gehirn' oder 'station'. Was die Station braucht, wird beim ersten Mal geladen. true, wenn sie jetzt zu sehen ist. */
+  async function setSkin(name) {
+    skin = name;
+    if (name === 'station') {
+      const files = await loadStation(theme);
+      if (skin !== name || gl.isContextLost()) return false;
+      gpu.station ??= createStation({ gl, program, buffer, random: sequence }, files);
+      gpu.station.add(files);
+      gpu.station.setTheme(theme);
+    }
+    station = name === 'station' ? gpu.station : null;
+    return true;
   }
 
   // --- Umrechnen und Treffen
@@ -877,7 +925,9 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   prepare();
   return {
-    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle, render, look, project, facing, visible, pick, pickArea, mark, rings, setDay,
+    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle, render, look, project, facing, visible, pick, pickArea, mark, rings, setDay, setSkin,
+    get skin() { return skin; },
+    set warp(value) { warp = value; },
     get scene() { return scene; },
     get lost() { return gl.isContextLost(); },
     get preview() { return preview; },
@@ -895,9 +945,10 @@ export function createBrain(canvas, model, { still = false } = {}) {
     restore() {
       const old = scene;
       scene = null;
-      preview = null;
+      preview = station = null;
       prepare();
       if (old) show(old);
+      if (skin !== 'gehirn') setSkin(skin).catch(() => {});
     },
   };
 }

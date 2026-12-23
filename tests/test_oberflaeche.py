@@ -367,6 +367,41 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
           return [await click({ button: 2 }), await click({ ctrlKey: true }), await click()];""", "#/alle", stage=True)
         self.assertEqual(out, ["#/alle", "#/alle", "#/"])
 
+    STATION = """window.createImageBitmap = async () => ({});
+const saved = async () => (await (await fetch('/api/app')).json()).state.appearance.skin;
+const shown = () => $('#skin').getAttribute('aria-pressed');
+"""
+
+    def test_brain_or_station(self):
+        """Nur das Bild wechselt. Die Wahl bleibt gespeichert, und hell und dunkel laden ihre eigenen Bilder."""
+        out = self.window(self.STATION + """const seen = [shown()], loaded = (name) => asked.filter((a) => a.endsWith(`${name}.webp`)).length;
+          press('Als Sternenbasis zeigen');
+          await until(async () => await saved() === 'station');
+          await quiet();
+          seen.push(shown(), loaded('planet-tag'), loaded('planet-nacht'));
+          press('Hell oder dunkel');
+          await until(() => loaded('planet-nacht') === 1);
+          await quiet();
+          seen.push(loaded('mond'), location.hash, $$('#namen .bereich').length > 0);
+          press('Als Sternenbasis zeigen');
+          await until(async () => await saved() === 'gehirn');
+          await quiet();
+          return [...seen, shown(), text('#meldung')];""", stage=True)
+        self.assertEqual(out[:-1], ["false", "true", 1, 0, 1, "", True, "false"])
+        self.assertFalse(out[-1])
+
+    def test_without_its_pictures_the_brain_stays(self):
+        out = self.window(self.STATION + """window.createImageBitmap = async () => { throw new Error('kaputt'); };
+          press('Als Sternenbasis zeigen');
+          await until(() => text('#meldung'));
+          await quiet();
+          const before = $('#buehne').card.pictures;
+          TheBrain.go('#/alle');
+          await quiet();
+          return [text('#meldung'), $('#buehne').card.pictures > before, document.body.classList.contains('alsliste')];""", stage=True)
+        self.assertIn("weiter das Gehirn", out[0])
+        self.assertEqual(out[1:], [True, False])
+
     def test_the_graphics_card_may_come_back_later(self):
         out = self.window("""const card = $('#buehne').card, list = () => document.body.classList.contains('alsliste');
           const seen = [list()];
