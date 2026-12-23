@@ -1,4 +1,5 @@
 // Programme für die Ansicht „Sternenbasis“ (GLSL). Gerechnet wird mit linearem Licht wie in shader.js.
+import { SHADE } from './optik.js';
 import { HEAD, OCT } from './shader.js';
 
 // Bilder tragen die Wurzel der Helligkeit (siehe werkzeuge/sternenbasis/planet.py)
@@ -39,7 +40,7 @@ Plate plates(vec3 p, vec3 dx, vec3 dy, vec3 n, float scale, float far) {
 }`;
 
 // Licht auf lackiertem Metall: Hauptlicht von links oben, die Sonne am Horizont, der Widerschein des Planeten
-const METAL = `
+const METAL = `${SHADE}
 uniform vec3 uEye, uKey, uKeyColor, uSky, uGround, uSun, uSunColor, uPlanet;
 uniform float uDay, uEdge;                // uEdge: Kosinus des Winkels zwischen Planetenmitte und Horizont
 float spread(float nh, float a2) { float d = nh * nh * (a2 - 1.) + 1.; return a2 / (3.14159 * d * d); }
@@ -62,6 +63,45 @@ vec3 metal(vec3 base, float rough, vec3 N, vec3 V, float open, float lit, float 
     + uSunColor * .10 * pow(side, 6.) * exp(-abs(q - edge) * mix(26., 7., rough));
   light += around * (f0 + (1. - f0) * pow(1. - ndv, 5.) * (1. - rough * .6)) * open * open * 1.6;
   return light;
+}`;
+
+// --- Räume hinter den Scheiben -------------------------------------------------------------------------------------------
+// Hinter jeder Scheibe liegt ein gerechneter Raum mit Decke, Boden, Rückwand und Licht. at: Stelle auf der Scheibe, ray: Blick
+// (quer, hoch, hinein), size: Breite, Höhe und Tiefe eines Raums. Ein Teil der Räume ist dunkel, in manchen steht jemand.
+const ROOMS = `
+float chance(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 rooms(vec2 at, vec3 ray, vec3 size, float share, vec3 own, float time) {
+  vec2 cell = floor(at / size.xy), in_ = at - cell * size.xy, blur = fwidth(at / size.xy);
+  float seed = chance(cell + 7.3), kind = chance(cell * 1.7 + 3.1), on = step(seed, share), far = smoothstep(.35, .9, max(blur.x, blur.y));
+  vec3 lamp = mix(vec3(1., .74, .46), mix(vec3(.80, .90, 1.), own * 1.3 + .12, step(.86, kind)), step(.62, kind));
+  ray.z = max(ray.z, .05);
+  vec3 t = vec3((ray.x > 0. ? size.x - in_.x : -in_.x) / (abs(ray.x) < 1e-4 ? 1e-4 : ray.x), (ray.y > 0. ? size.y - in_.y : -in_.y) / (abs(ray.y) < 1e-4 ? 1e-4 : ray.y), size.z / ray.z);
+  float near = min(t.x, min(t.y, t.z));
+  vec3 p = vec3(in_, 0.) + ray * near, q = p / size;       // q: Stelle im Raum, 0 bis 1
+  vec3 wall = mix(vec3(.30, .29, .28), lamp * .42, .35);
+  float light = mix(.42, 1.05, q.y) * mix(1., .62, q.z);
+  vec3 c;
+  if (near == t.y) {
+    if (ray.y > 0.) c = lamp * (.35 + 2.1 * smoothstep(.10, .06, abs(q.x - .5)) * step(.12, q.z) * step(q.z, .85)); // Decke mit Lichtband
+    else c = lamp * mix(.10, .20, smoothstep(.45, .0, abs(q.x - .5))) * mix(1., .5, q.z);                             // Boden, unter der Lampe heller
+  } else if (near == t.z) {
+    c = wall * light * (.85 + .25 * step(.5, fract(q.x * 2. + kind)));
+    float desk = step(q.y, .34) * step(.12, q.x) * step(q.x, .88);
+    c = mix(c, vec3(.05, .055, .065), desk * step(.35, kind));
+    float screen = step(.40, q.y) * step(q.y, .66) * step(.2 + .2 * kind, q.x) * step(q.x, .62 + .2 * seed);
+    c = mix(c, mix(own, vec3(.35, .75, 1.), .5) * (1.0 + .25 * sin(time * (1. + kind) + q.x * 30.)) * (.45 + .55 * step(.4, fract(q.y * 22.))), screen * step(kind, .55));
+  } else c = wall * light * (.75 + .25 * step(.12, abs(q.z - .55)));
+  // jemand im Raum: ein Umriss, der ab und zu ein paar Schritte geht
+  float plane = size.z * .38, reach = plane / ray.z;
+  if (reach < near && seed > share * .55) {
+    vec2 s = in_ + ray.xy * reach;
+    float x = size.x * (.5 + .34 * sin(time * (.05 + .10 * kind) + seed * 60.)), tall = size.y * .62;
+    vec2 d = vec2(s.x - x, s.y) / tall;
+    float body = step(length((d - vec2(0., clamp(d.y, .08, .72))) * vec2(1., 1.)), .105), head = step(length(d - vec2(0., .90)), .078);
+    c = mix(c, lamp * .045, max(body, head));
+  }
+  c = mix(c * 1.25, lamp * .62, far);
+  return c * on + (1. - on) * vec3(.006, .008, .012);
 }`;
 
 const HULL_VERTEX = `${HEAD}
@@ -102,6 +142,7 @@ uniform float uGlass, uTime, uSleep, uTint;
 uniform bool uBack;
 ${PLATES}
 ${METAL}
+${ROOMS}
 void main() {
   vec3 N = normalize(vNormal), V = uEye - vWorld;
   float far = length(V);
@@ -120,10 +161,18 @@ void main() {
   vec3 q = vec3(atan(vWorld.x, vWorld.z) * ring, vWorld.y, r);
   vec3 qx = vec3(dot(gx, along) * ring / r, gx.y, dot(gx, outward)), qy = vec3(dot(gy, along) * ring / r, gy.y, dot(gy, outward));
 
-  vec3 light = vec3(0.);
+  vec3 light = vec3(0.), shine = vec3(0.); // shine: was selbst leuchtet, dort dunkeln Winkel nicht nach
   if (solid > .004 && !uBack) {
     Plate o = plates(q, qx, qy, vec3(dot(N, along), N.y, dot(N, outward)), 2.4, far);
     vec3 bump = normalize(along * o.normal.x + vec3(0., o.normal.y, 0.) + outward * o.normal.z);
+    if (far < 1.7) { // aus der Nähe kommt eine zweite, feinere Lage Platten dazu
+      Plate m = plates(q * 1.37 + 3.7, qx * 1.37, qy * 1.37, vec3(dot(N, along), N.y, dot(N, outward)), 9.1, far * .27);
+      float close = smoothstep(1.7, .7, far) * (1. - smoothstep(.02, .3, o.lamps.r));
+      vec3 more = along * m.normal.x + vec3(0., m.normal.y, 0.) + outward * m.normal.z - N;
+      bump = normalize(bump + more * .55 * close);
+      o.stuff.r = mix(o.stuff.r, o.stuff.r + (m.stuff.r - .5) * .5, close);
+      o.shade *= mix(1., m.shade, .7 * close);
+    }
     if (stuff != 0) bump = normalize(mix(N, bump, .3));
     vec3 base = uCrown * (.42 + 1.16 * o.stuff.r), glow = vec3(0.);
     float gray = dot(base, vec3(.3, .6, .1)), rough = clamp(o.stuff.g + .05, .12, .9);
@@ -131,20 +180,31 @@ void main() {
     base = mix(base, region * mix(.62, .85, strong), o.stuff.b * .8 * (1. - .7 * weak));
     base *= mix(1., .55, o.rib) * mix(1., .55, weak);
     if (stuff == 4) { base = uDeep * .5 * (.5 + .8 * o.stuff.r); rough = .5; }
-    float pane = smoothstep(.10, .16, abs(fract(q.x * 34.) - .5)) * smoothstep(.06, .12, .5 - abs(fract((abs(N.y) < .7 ? q.y : q.z) * 40. + .5) - .5));
-    if (stuff == 3) { base = vec3(.12); glow = mix(vec3(1., .80, .54), region * 1.5, .45) * (1. + strong) * (1. - .7 * weak) * (.10 + .90 * pane) * (.55 + .6 * fract(sin(floor(q.x * 34. + .5) * 12.9898) * 43758.5)); }
+    if (stuff == 3) {
+      // Fensterband: Räume in voller Tiefe, davor Streben. Auf waagerechten Flächen läuft das Band nach außen
+      bool upright = abs(N.y) < .7;
+      vec2 at = vec2(q.x, upright ? q.y : q.z), wide = fwidth(at);
+      vec3 ray = -V, up = upright ? vec3(0., 1., 0.) : outward;
+      ray = vec3(dot(ray, along), dot(ray, up), -dot(ray, N));
+      float bar = abs(fract(at.x * 52.5 + .5) - .5) / 52.5, frame = 1. - smoothstep(.0011, .0011 + wide.x * 1.4, bar);
+      glow = rooms(at + vec2(9.5, .0100 + 9. * .0205), ray, vec3(2. / 52.5, .0205, .034), vLit + .10, region, uTime) * mix(1.35, .4, uDay) * (1. - frame) * (1. + .5 * strong) * (1. - .5 * weak);
+      base = mix(vec3(.012), uCrown * .5, frame);
+      rough = mix(.14, .45, frame);
+      bump = N;
+    }
     if (stuff == 1) { base = vec3(.02, .05, .1); glow = uLine * (1.1 + .25 * sin(uTime * 1.7 + q.y * 30.)) + .25; }
     if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * (.35 + 1.3 * step(.86, fract(uTime * .55 + r * 3.1)));
-    light = metal(base, rough, bump, V, open * o.shade, surface.y, 1. - .55 * uSleep);
+    light = metal(base, rough, bump, V, open * o.shade, shadowed(vWorld, N), 1. - .55 * uSleep);
     if (stuff == 0) {
       // Fenster: Räume mit warmem oder kühlem Licht. Je mehr Wissen im Bereich, desto mehr sind besetzt.
       float on = 1. - smoothstep(vLit - .03, vLit + .03, o.lamps.g);
       vec3 room = mix(vec3(1., .70, .38), vec3(.70, .86, 1.), step(.62, fract(o.lamps.g * 7.13))) * (.55 + 1.1 * fract(o.lamps.g * 13.7));
-      light += room * o.lamps.r * on * mix(1.9, .10, uDay) * mix(1., .45, weak);
+      shine += room * o.lamps.r * on * mix(1.9, .10, uDay) * mix(1., .45, weak);
       // Leisten am Fuß der Platten tragen die Farbe des Bereichs
-      light += region * o.lamps.b * mix(1.7, .55, uDay) * (1. + 1.4 * strong) * (1. - .85 * weak);
+      shine += region * o.lamps.b * mix(1.7, .55, uDay) * (1. + 1.4 * strong) * (1. - .85 * weak);
     }
-    light += glow * mix(.55, 1.15, night);
+    shine += glow * mix(.55, 1.15, night);
+    light += shine;
   }
 
   // Schnittbild: Decks als feine Linien, dazu der Umriss
@@ -161,7 +221,7 @@ void main() {
     if (uBack) { whole = alpha * uGlass; body *= uGlass; }
     light = uBack ? body : mix(light, body, smoothstep(0., 1., uGlass));
     color = vec4(light, whole);
-  } else color = vec4(light, 1.);
+  } else color = vec4(light, clamp(max(max(shine.r, shine.g), shine.b) * 1.4, 0., 1.));
 
   // Claude arbeitet: Ein Sensorstrahl wandert von vorn nach hinten durch die Station
   float at = vWorld.z - (1.35 - 2.7 * fract(uTime * .11));
@@ -221,13 +281,126 @@ void main() {
   if (stuff == 5) { float f = pow(max(dot(o.normal, V), 0.), 2.); glow = mix(vec3(.05, .24, .75), vec3(.55, .85, 1.3), f) * 1.2; base = vec3(.02, .03, .05); }
   if (stuff == 6) { glow = vec3(1.5, .40, .13); base = vec3(.05); }
   if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * uBlink;
-  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, mix(.45, 1., smoothstep(.2, .8, vOpen)), 1.);
+  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, normalize(vNormal)), 1.);
   if (stuff == 0) {
     vec3 room = mix(vec3(1., .72, .42), vec3(.72, .87, 1.), step(.6, fract(o.lamps.g * 7.13)));
-    light += room * o.lamps.r * (1. - smoothstep(uLit - .03, uLit + .03, o.lamps.g)) * mix(.10, 1.7, night);
+    glow += room * o.lamps.r * (1. - smoothstep(uLit - .03, uLit + .03, o.lamps.g)) * mix(.13, 1.7, night);
   }
-  color = vec4(light + glow * mix(.75, 1., night), 1.);
+  glow *= mix(.75, 1., night);
+  color = vec4(light + glow, clamp(max(max(glow.r, glow.g), glow.b) * 1.4, 0., 1.));
 }`;
+
+// --- Bauteile auf der Hülle ------------------------------------------------------------------------------------------------
+// Ort, Größe, Achsen und freier Himmel stehen in einer Textur (bauteile.js), aPart nennt die Nummer und den Bereich
+const PART_PLACE = `
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in uint aPart;
+uniform sampler2D uTable;
+uniform mat4 uView;
+uniform float uSize, uFold, uAway;        // uAway: Im Schnittbild ziehen sich die Teile in die Hülle zurück
+struct Part { vec3 at, x, y, z; float size, open, chance; uint region; };
+Part part() {
+  int k = int(aPart & 0xffffffu) * 3;
+  vec4 a = texelFetch(uTable, ivec2(k % 768, k / 768), 0), b = texelFetch(uTable, ivec2((k + 1) % 768, k / 768), 0), c = texelFetch(uTable, ivec2((k + 2) % 768, k / 768), 0);
+  float apart = 1. - uFold;
+  a.xz *= 1. + apart * apart * .5 * smoothstep(.3, 1., length(a.xz));
+  a.y *= 1. + apart * apart * .35;
+  return Part(a.xyz - c.xyz * uAway * .05, b.xyz, c.xyz, cross(b.xyz, c.xyz), a.w * (1. - uAway), b.w, c.w, aPart >> 24);
+}`;
+const PART_VERTEX = `${HEAD}
+${PART_PLACE}
+layout(location = 1) in vec2 aNormal;
+layout(location = 2) in vec2 aStuff;
+uniform vec4 uRegions[20];
+uniform float uLit[20];
+out vec3 vNormal, vWorld, vOwn;
+out vec3 vX, vY;
+out vec4 vInfo;                          // Schatten im Teil, Stoff, freier Himmel, Zufallszahl
+out vec4 vRegion;
+out float vLit;
+${OCT}
+void main() {
+  Part t = part();
+  vec3 p = aPosition * uSize * t.size, n = oct(aNormal);
+  mat3 turn = mat3(t.x, t.y, t.z);
+  vWorld = t.at + turn * p;
+  vNormal = turn * n;
+  vOwn = p;
+  vX = t.x; vY = t.y;
+  vInfo = vec4(aStuff.x, aStuff.y * 255., t.open, t.chance);
+  vRegion = uRegions[t.region];
+  vLit = uLit[t.region];
+  gl_Position = uView * vec4(vWorld, 1.);
+}`;
+const PART_FRAGMENT = `${HEAD}
+in vec3 vNormal, vWorld, vOwn;
+in vec3 vX, vY;
+in vec4 vInfo;
+in vec4 vRegion;
+in float vLit;
+out vec4 color;
+uniform vec3 uCrown;
+uniform float uTime, uTint, uSleep;
+uniform sampler2D uForm, uStuff;
+${METAL}
+${ROOMS}
+void main() {
+  int stuff = int(vInfo.y + .5);
+  vec3 V = normalize(uEye - vWorld), N = normalize(vNormal), Z = cross(vX, vY);
+  float strong = clamp(vRegion.a - 1., 0., 1.), weak = clamp(1. - vRegion.a, 0., 1.), night = 1. - uDay;
+  // feine Gebrauchsspuren: die Außenhaut in klein, je nach Fläche von oben oder von der Seite
+  vec3 own = vec3(dot(N, vX), dot(N, vY), dot(N, Z)), w = abs(own);
+  vec2 uv = (w.y > max(w.x, w.z) ? vOwn.xz : w.x > w.z ? vOwn.zy : vOwn.xy) * 7. + vInfo.w * vec2(3.1, 5.7);
+  vec3 worn = texture(uStuff, uv).rgb;
+  vec2 dent = (texture(uForm, uv).xy * 2. - 1.) * .35;
+  N = normalize(N + vX * dent.x * (1. - w.x) + (w.y > .7 ? Z : vY) * dent.y);
+  if (dot(N, V) < .02) N = normalize(N + V * (.02 - dot(N, V)));
+  float open = vInfo.x * mix(.35, 1., vInfo.z), rough = clamp(worn.g + .02, .2, .8), tone = .62 + .76 * worn.r;
+  vec3 region = vRegion.rgb, base = uCrown * tone * mix(.82, 1.12, vInfo.w), glow = vec3(0.);
+  base = mix(base, region * dot(base, vec3(.3, .6, .1)) * 2.2, uTint * (1. - weak));
+  if (stuff == 9) { base = region * tone * mix(.52, .80, strong); rough = .42; }
+  else if (stuff == 10) { base = vec3(.50, .52, .55) * tone; rough = .30; }
+  else if (stuff == 4) { base = vec3(.060, .064, .072) * tone; rough = .55; }
+  else if (stuff == 11) { base = mix(vec3(.045), vec3(.62, .36, .05), step(.5, fract((vOwn.x + vOwn.z + vOwn.y) * 190.))) * tone; rough = .5; }
+  else if (stuff == 3) { glow = mix(vec3(1., .80, .54), region * 1.4, .25) * 1.5; base = vec3(.1); }
+  else if (stuff == 7) { glow = (vInfo.w < .5 ? vec3(1.9, .22, .12) : vec3(1.6, 1.65, 1.8)) * (.12 + 1.5 * step(.88, fract(uTime * .5 + vInfo.w * 7.))); base = vec3(.1); }
+  base *= mix(1., .55, weak);
+  if (stuff == 8) {
+    vec3 ray = vec3(-dot(V, vX), dot(V, Z), dot(V, N));
+    vec3 inside = rooms(vec2(vOwn.x + .5, .0075 - vOwn.z), ray, vec3(.0190, .0150, .020), vLit + .12, region, uTime);
+    glow = inside * mix(1.25, .35, uDay) * mix(1., .5, weak);
+    base = vec3(.012); rough = .16;
+  }
+  vec3 light = metal(base, rough, N, V, open, shadowed(vWorld, normalize(vNormal)), 1. - .55 * uSleep);
+  glow *= stuff == 8 ? 1. : mix(.55, 1.15, night);
+  color = vec4(light + glow, clamp(max(max(glow.r, glow.g), glow.b) * 1.4, 0., 1.));
+}`;
+
+// --- Schattenkarte: nur die Form, gesehen vom Hauptlicht aus --------------------------------------------------------------
+const CAST_HULL_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uView;
+uniform float uScale, uFold;
+void main() {
+  vec3 p = aPosition * uScale;
+  float apart = 1. - uFold;
+  p.xz *= 1. + apart * apart * .5 * smoothstep(.3, 1., length(p.xz));
+  p.y *= 1. + apart * apart * .35;
+  gl_Position = uView * vec4(p, 1.);
+}`;
+const CAST_CRAFT_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uView, uModel;
+uniform float uSize;
+void main() { gl_Position = uView * uModel * vec4(aPosition * uSize, 1.); }`;
+const CAST_PART_VERTEX = `${HEAD}
+${PART_PLACE}
+void main() {
+  Part t = part();
+  gl_Position = uView * vec4(t.at + mat3(t.x, t.y, t.z) * aPosition * uSize * t.size, 1.);
+}`;
+const CAST_FRAGMENT = `${HEAD}
+void main() {}`;
 
 // --- Himmel ------------------------------------------------------------------------------------------------------------
 const SKY_VERTEX = `${HEAD}
@@ -348,6 +521,10 @@ void main() {
 export const STATION_SHADERS = {
   hull: [HULL_VERTEX, HULL_FRAGMENT],
   craft: [CRAFT_VERTEX, CRAFT_FRAGMENT],
+  part: [PART_VERTEX, PART_FRAGMENT],
+  castPart: [CAST_PART_VERTEX, CAST_FRAGMENT],
+  castHull: [CAST_HULL_VERTEX, CAST_FRAGMENT],
+  castCraft: [CAST_CRAFT_VERTEX, CAST_FRAGMENT],
   sky: [SKY_VERTEX, SKY_FRAGMENT],
   star: [STAR_VERTEX, STAR_FRAGMENT],
   body: [BODY_VERTEX, BODY_FRAGMENT],

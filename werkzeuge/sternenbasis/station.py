@@ -10,6 +10,7 @@ station.bin.gz   Spalten, je Wert der Unterschied zum Vorgänger, Bytes nach Ste
                  Normale 2 × int8, freie Richtung 2 × int8, Schatten uint8, Stoff uint8), Dreiecke (uint32), Plätze (Ort und
                  Richtung 6 × int16)
 station.json     Zahl der Punkte, Dreiecke und Plätze, Maßstab
+Dazu bauteile.bin.gz und bauteile.json (siehe bauteile.py): die feinen Teile auf der Außenhaut.
 Platz: 0 bis 3367 wie in layout.py, 65534 Lager der Quellen, 65535 ohne Bereich. Stoffe wie in modelle.py.
 """
 import gzip
@@ -19,6 +20,7 @@ from math import cos, pi, radians, sin
 from pathlib import Path
 
 import modelle  # zuerst: lädt bpy
+import bauteile
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -30,6 +32,7 @@ SCALE = 1.3
 STORE, NONE = 65534, 65535
 DOCKING, LIVING = 1.10, 0.60  # Radien der beiden Ringe
 
+sections = []   # zu welchem Abschnitt ein Teil gehört, eine Angabe je Eintrag in solids
 solids = []     # (Ecken, Flächen, Stoffe, Kante in Grad, Zelle je Fläche: ab 0 gezählt, -1 = die nächste, STORE oder NONE)
 cells = 0       # so viele Zellen sind vergeben. Jede wird höchstens ein Platz
 stores = []     # Zellen des Lagers: (Nummer der Fläche ...) je Platz
@@ -402,14 +405,17 @@ def finish():
         sky.append(seen[key][1])
     print(len(P), "Punkte", len(tris), "Dreiecke, Reichweite", np.abs(np.array(P)).max(0))
     places = [(middle[c], facing[c]) for c in (*chosen, *held)]
-    return dict(p=np.array(P), n=np.array(N), k=np.array(K), s=np.array(S), t=np.array(tris), shade=np.array(shade), sky=np.array([tuple(d) for d in sky]), places=places)
+    return dict(p=np.array(P), n=np.array(N), k=np.array(K), s=np.array(S), t=np.array(tris), shade=np.array(shade), sky=np.array([tuple(d) for d in sky]), places=places,
+                tree=tree, near=lambda p: int(near.query(p)[1]) if p[1] > -0.17 or np.hypot(p[0], p[2]) > 0.3 else STORE)
+
+
+def small(values, kind):
+    steps = np.diff(np.asarray(values).astype(kind), prepend=np.zeros(1, kind)).astype(kind)
+    return steps.view(np.uint8).reshape(len(steps), -1).T.tobytes()
 
 
 def write(target, m):
     """Spalte für Spalte und als Unterschied zum Vorgänger, erst alle unteren, dann alle oberen Bytes: So packt es sich klein."""
-    def small(values, kind):
-        steps = np.diff(np.asarray(values).astype(kind), prepend=np.zeros(1, kind)).astype(kind)
-        return steps.view(np.uint8).reshape(len(steps), -1).T.tobytes()
     order, fresh = np.full(len(m["p"]), -1), []  # Punkte in der Reihenfolge, in der die Dreiecke sie brauchen
     for v in m["t"].ravel():
         if order[v] < 0:
@@ -427,5 +433,8 @@ def write(target, m):
 if __name__ == "__main__":
     for build in (docking_ring, living_ring, core, bridges, arms, hold):
         build()
-    station = finish()
-    write(Path(sys.argv[1]), station)
+        sections += [build.__name__] * (len(solids) - len(sections))
+    station, target = finish(), Path(sys.argv[1])
+    write(target, station)
+    placed = bauteile.verteilen(solids, sections, station["tree"], station["near"])
+    bauteile.write(target, bauteile.models(), placed, SCALE, small)

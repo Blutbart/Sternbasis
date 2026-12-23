@@ -46,15 +46,13 @@ export function unpackStation({ points, indices, places, scale }, data) {
   return { vertices: bytes, index, slot, seats, scale };
 }
 
-/** Bereich je Punkt des Netzes (Nummern wie in raum.js: store für das Lager, neutral ohne Bereich) */
-export function stationRegions(slot, region, { store, neutral }) {
-  const out = new Uint8Array(slot.length);
-  for (let i = 0; i < slot.length; i++) {
-    const letter = slot[i] < PAGES ? region.charCodeAt(slot[i]) - 65 : -1;
-    out[i] = slot[i] === STORE ? store : letter >= 0 && letter < store ? letter : neutral;
-  }
-  return out;
+/** Bereich zu einem Platz (Nummern wie in raum.js: store für das Lager, neutral ohne Bereich) */
+export function regionOf(slot, region, { store, neutral }) {
+  const letter = slot < PAGES ? region.charCodeAt(slot) - 65 : -1;
+  return slot === STORE ? store : letter >= 0 && letter < store ? letter : neutral;
 }
+/** Bereich je Punkt des Netzes */
+export const stationRegions = (slots, region, numbers) => Uint8Array.from(slots, (slot) => regionOf(slot, region, numbers));
 
 /** Wohin die Kamera schaut, um einen Platz zu sehen: schräg von außen und oben, auch wenn er nach innen oder unten zeigt */
 const viewOf = (p, n) => {

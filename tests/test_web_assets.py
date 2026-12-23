@@ -101,7 +101,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -111,7 +111,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js"):
+        for name in ("shader.js", "stationshader.js", "optik.js"):
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -319,6 +319,33 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertLess(out["longest"], 0.13)
         self.assertEqual(out["kinds"], [0, 1, 18, 19])
         self.assertEqual(out["anchors"], 2)
+
+    def test_the_small_parts_sit_on_the_station_and_make_room_for_pages(self):
+        """Jedes Bauteil hat einen Ort und eine Richtung. Liegt dort eine Seite, wird es ausgeblendet."""
+        folder = json.dumps(str(WEB / "sternenbasis"))
+        out = self.run_js("bauteile.js", "hiddenBy, unpackParts", f"""await (async () => {{
+          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
+          const read = (name) => readFileSync({folder} + '/' + name), head = JSON.parse(read('bauteile.json')), data = new Uint8Array(gunzipSync(read('bauteile.bin.gz')));
+          const parts = unpackParts(head, data.buffer, JSON.parse(read('station.json')).scale), size = (a) => Math.hypot(...a);
+          const high = parts.findIndex((p) => p.high > 0.01), spot = parts[high].p, away = spot.map((v) => v * 3);
+          return {{ count: [parts.length, head.liste], shapes: Object.keys(head.teile).every((name) => head.modelle[name].count > head.modelle[name + '-grob'].count),
+            straight: parts.every((p) => Math.abs(size(p.n) - 1) < 1e-6 && Math.abs(size(p.x) - 1) < 1e-6 && Math.abs(p.n[0] * p.x[0] + p.n[1] * p.x[1] + p.n[2] * p.x[2]) < 1e-6),
+            inside: parts.every((p) => size(p.p) < 1.6 && (p.slot < 3368 || p.slot >= 65534) && p.reach > 0),
+            hidden: [hiddenBy(parts, [spot])[high], hiddenBy(parts, [away])[high]] }};
+        }})()""")
+        self.assertEqual(out["count"][0], out["count"][1])
+        self.assertGreater(out["count"][0], 2000)
+        self.assertTrue(out["shapes"], "die grobe Form muss einfacher sein")
+        self.assertTrue(out["straight"] and out["inside"])
+        self.assertEqual(out["hidden"], [1, 0])
+
+    def test_the_shadow_map_covers_the_station(self):
+        out = self.run_js("optik.js", "SHADOW, shadowView", """(() => {
+          const view = shadowView([0.6, 0.64, 0.48], SHADOW.middle, SHADOW.reach), at = (p) => [0, 1, 2].map((r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r]);
+          return { middle: at(SHADOW.middle), nearer: at([0.6, 0.6, 0.48])[2] < at([0, 0, 0])[2], ring: [0, 1, 2, 3, 4, 5].every((k) => at([Math.sin(k) * 1.25, 0, Math.cos(k) * 1.25]).every((v) => Math.abs(v) < 1)) };
+        })()""")
+        self.assertTrue(all(abs(v) < 1e-6 for v in out["middle"]))
+        self.assertTrue(out["nearer"] and out["ring"])
 
     def test_dates_read_like_speech(self):
         out = self.run_js("basis.js", "ago, today, dayOf, longDate, moment, lasting, plural, listed, bytes", """{

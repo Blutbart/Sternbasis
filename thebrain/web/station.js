@@ -1,6 +1,7 @@
 // Die Raumstation im Orbit: Himmel, Schiffe und die Werte für die Außenhaut. Wo Seiten und Verbindungen auf ihr liegen,
 // steht in stationsbau.js, den Ablauf je Bild bestimmt raum.js.
 // Die Bilder und Modelle dazu erzeugen die Programme in werkzeuge/sternenbasis.
+import { createParts, hiddenBy, unpackParts } from './bauteile.js';
 import { STATION_SHADERS } from './stationshader.js';
 
 const PATH = '/static/sternenbasis/';
@@ -12,14 +13,14 @@ const LOOKS = {
   dark: {
     scene: 'nacht', day: 0,
     key: [1.27, 1.34, 1.46], sky: [0.085, 0.10, 0.135], ground: [0.16, 0.25, 0.38], sun: [2.7, 2.15, 1.55],
-    crown: [0.42, 0.445, 0.48], craft: [0.42, 0.445, 0.48], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.22,
+    crown: [0.42, 0.445, 0.48], craft: [0.42, 0.445, 0.48], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.11,
     planet: { half: 42, left: 20, up: -50, sunTurn: 75, sun: 62, bakedTurn: -62, high: 0.03, gain: 0.85 },
     nebula: 0.105, shade: [0.50, 0.45, 0.80, 0.21], shadeColor: [0.004, 0.006, 0.010], stars: true, body: [1, 1],
   },
   light: { // über den Wolken
     scene: 'tag', day: 1,
     key: [1.62, 1.57, 1.47], sky: [0.34, 0.42, 0.55], ground: [0.40, 0.42, 0.45], sun: [0.9, 0.83, 0.70],
-    crown: [0.50, 0.515, 0.535], craft: [0.36, 0.375, 0.395], deep: [0.30, 0.32, 0.35], line: [0.05, 0.30, 0.55], tint: 0.14,
+    crown: [0.50, 0.515, 0.535], craft: [0.36, 0.375, 0.395], deep: [0.30, 0.32, 0.35], line: [0.05, 0.30, 0.55], tint: 0.08,
     planet: { half: 97, left: 0, up: -89.99, sunTurn: -64, sun: 123, bakedTurn: 118, high: 83 * DEGREE, gain: 1 },
     nebula: 0, shade: [0.42, 0.20, 0.34, 0.20], shadeColor: [0.86, 0.90, 0.93], stars: false, body: [0.42, 0.22],
   },
@@ -101,11 +102,17 @@ export const loadBuilding = () => once('station', async () => {
   return { head, data };
 });
 
+/** Die feinen Teile auf der Hülle */
+const fittings = (scale) => once('bauteile', async () => {
+  const [head, data] = await Promise.all([fetched('bauteile.json').then((r) => r.json()), fetched('bauteile.bin.gz').then((r) => r.arrayBuffer())]);
+  return { head, data, parts: unpackParts(head, data, scale) };
+});
+
 /** Alles, was eine Fassung (hell oder dunkel) braucht, aus dem Netz holen. */
-export async function loadStation(theme) {
+export async function loadStation(theme, scale) {
   const { scene } = LOOKS[theme], names = ['huelle-form', 'huelle-stoff', 'huelle-licht', 'nebel', 'mond', 'ringplanet', `planet-${scene}`, `rand-${scene}`];
-  const [geometry, ...images] = await Promise.all([models(), ...names.map(image)]);
-  return { geometry, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
+  const [geometry, small, ...images] = await Promise.all([models(), fittings(scale), ...names.map(image)]);
+  return { geometry, small, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
 }
 
 // --- Zeichnen ------------------------------------------------------------------------------------------------------------
@@ -152,6 +159,8 @@ export function createStation({ gl, program, buffer, random }, files, model) {
   }
   buffer(gl.ELEMENT_ARRAY_BUFFER, model.index);
   gl.bindVertexArray(null);
+
+  const { parts } = files.small, small = createParts({ gl, buffer }, files.small.head, files.small.data, parts);
 
   const skies = {}, stars = {};
   const MOON = { at: heading(-14.5, 1.2), size: 1.35, gain: 0.8, round: true, name: 'mond', shape: 1 };
@@ -212,6 +221,12 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       uSunColor: times(look.sun, 1 - 0.68 * facing), uPlanet: sky.at });
     numbers(at, { uDay: look.day, uPixel: v.pixel, uEdge: Math.cos(look.planet.half * DEGREE) });
     bind(at, PLATES);
+    gl.activeTexture(gl.TEXTURE0 + 7);
+    gl.bindTexture(gl.TEXTURE_2D, v.shadow.map);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(at.uShadow, 7);
+    gl.uniformMatrix4fv(at.uShadowView, false, v.shadow.view);
+    gl.uniform2fv(at.uShadowSoft, v.shadow.soft);
     gl.uniformMatrix4fv(at.uView, false, v.view);
   }
 
@@ -241,6 +256,49 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       gl.cullFace(back ? gl.FRONT : gl.BACK);
       gl.drawElements(gl.TRIANGLES, model.index.length, gl.UNSIGNED_INT, 0);
       gl.disable(gl.CULL_FACE);
+    },
+
+    /** Alles, was Schatten wirft, aus Sicht des Lichts. shape: setzt die Regler, die die Form ändern */
+    cast(from, v, shape, away) {
+      let at = use('castHull');
+      gl.uniformMatrix4fv(at.uView, false, from);
+      shape(at);
+      gl.bindVertexArray(hull);
+      gl.drawElements(gl.TRIANGLES, model.index.length, gl.UNSIGNED_INT, 0);
+      if (away < 0.99) {
+        at = use('castPart');
+        gl.uniformMatrix4fv(at.uView, false, from);
+        shape(at);
+        gl.uniform1f(at.uAway, away);
+        small.draw(at, true);
+      }
+      at = use('castCraft');
+      gl.uniformMatrix4fv(at.uView, false, from);
+      gl.bindVertexArray(crafts);
+      for (const craft of FLEET) {
+        const m = head.modelle[craft.model];
+        gl.uniformMatrix4fv(at.uModel, false, craft.at(v.time));
+        gl.uniform1f(at.uSize, m.scale);
+        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, m.start * 4);
+      }
+    },
+
+    /** Bauteile neu einteilen. regionOf: Platz der Station → Bereich, spots: Orte, an denen eine Seite liegt */
+    lay(regionOf, spots) {
+      small.lay(Uint8Array.from(parts, (part) => regionOf(part.slot)), hiddenBy(parts, spots));
+    },
+    choose: (v, coarse) => small.choose(v, coarse),
+
+    /** Die feinen Teile auf der Hülle, away: 0 bis 1, wie weit sie eingezogen sind */
+    fittings(v, lit, regions, fold, away) {
+      const at = use('part');
+      light(at, v);
+      gl.uniform3fv(at.uCrown, look.crown);
+      numbers(at, { uTint: look.tint, uTime: v.time, uFold: fold, uAway: away });
+      gl.uniform4fv(at.uRegions, regions);
+      gl.uniform1fv(at.uLit, lit);
+      gl.enable(gl.DEPTH_TEST);
+      small.draw(at);
     },
 
     /** Himmel samt Planet, Sternen, Mond und Ringplanet, nur wo noch nichts anderes steht. warp: 0 bis 1 während eines Flugs. Hinter Fasern (glass) wird es ruhiger. */

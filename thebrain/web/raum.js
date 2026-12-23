@@ -2,9 +2,10 @@
 // Welchen Platz eine Seite hat und welcher Abschnitt zu welchem Bereich gehört, legt der Kern fest (layout.py). Wo dieser
 // Platz auf der Station liegt, steht in stationsbau.js. Himmel, Außenhaut und Schiffe zeichnet station.js.
 import { PALETTES } from './farben.js';
+import { createOptics } from './optik.js';
 import { SHADERS } from './shader.js';
 import { createStation, loadBuilding, loadStation } from './station.js';
-import { PAGES, stationRegions, stationShape, unpackStation } from './stationsbau.js';
+import { PAGES, regionOf, stationRegions, stationShape, unpackStation } from './stationsbau.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -196,9 +197,11 @@ export function createSpace(canvas, model, { still = false } = {}) {
   if (!gl || gl.isContextLost()) return null;
 
   // Kamera und Regler. Alles läuft gedämpft auf sein Ziel zu.
-  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1 };
+  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1, focus: 5.2, blur: 0 };
+  // focus: Entfernung, in der das Bild scharf ist, blur: wie stark es davor und dahinter verschwimmt (0 = überall scharf)
   const goal = { ...cam }, speed = Object.fromEntries(Object.keys(cam).map((k) => [k, 0]));
   const FIELD = 0.5; // Öffnungswinkel
+  const coarse = matchMedia('(pointer: coarse)').matches ? 1.7 : 1; // iPhone und iPad: feine Teile erst aus der Nähe
   let gpu = null, scene = null, theme = 'dark', time = 0, stiffness = 3.4, view = null, eye = [0, 0, 5];
   let width = 0, height = 0, target = null;
   let hover = -1, focus = -1, travel = [-1, 0, 1], travelSpeed = 0, preview = null;
@@ -206,7 +209,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
   const shape = shapeOf(model);
-  let station = null, dressed = null, sight = null, warp = 0; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen
+  let optics = null, station = null, dressed = null, sight = null, warp = 0; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -237,10 +240,11 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   function prepare() {
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
-    gpu = { format: float ? gl.RGBA16F : gl.RGBA8, empty: gl.createVertexArray(), regions: null };
+    gpu = { format: float ? gl.RGBA16F : gl.RGBA8, regions: null };
     for (const [name, source] of Object.entries(SHADERS)) gpu[name + 'Program'] = program(source);
     target = null;
     width = height = 0;
+    optics = createOptics({ gl, program, sampling }, { format: gpu.format, small: coarse > 1 });
   }
 
   /** Zustand je Verbindung oder Punkt als kleine Textur: Hervorhebung, Wellenring, sichtbar. */
@@ -286,6 +290,13 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   /** Bereich je Punkt des Netzes */
   const regionBuffer = (region) => buffer(gl.ARRAY_BUFFER, stationRegions(model.slot, region, { store: STORE, neutral: NEUTRAL }));
+
+  /** Bauteile: Farbe nach Bereich, und wo eine Seite liegt, macht das Teil Platz */
+  function layParts() {
+    if (!station || !scene) return;
+    const region = preview?.region ?? scene.region, spots = preview ? [] : scene.points.filter((p) => p.kind === 'page' || p.kind === 'source').map((p) => p.p);
+    station.lay((slot) => regionOf(slot, region, { store: STORE, neutral: NEUTRAL }), spots);
+  }
 
   /** Punkte und Fasern als wiederholte Vierecke. offset: ab dem wievielten Eintrag. */
   function instances(vao, data, fields) {
@@ -337,6 +348,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     const rows = new Float32Array(scene.points.length * 8), KINDS = { page: 0, core: 1, source: 2, raw: 3 };
     scene.points.forEach((p, i) => rows.set([...p.p, p.size, p.color, i, (i * 0.61803) % 1, KINDS[p.kind]], i * 8));
     gpu.drawPoints = instances(gpu.pointArray, rows, [[0, 0], [1, 16]]);
+    layParts();
   }
 
   function release() {
@@ -348,6 +360,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   function showPreview(view) {
     if (preview) gl.deleteBuffer(preview.buffer);
     preview = view && { areas: view.areas, region: view.region, buffer: regionBuffer(view.region) };
+    layParts();
     palette(theme);
   }
 
@@ -373,15 +386,17 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.deleteRenderbuffer(target.color);
       gl.deleteRenderbuffer(target.depth);
       gl.deleteTexture(target.image);
+      gl.deleteTexture(target.deep);
     }
     target = framebuffers(gpu.format) ?? framebuffers((gpu.format = gl.RGBA8));
+    optics.resize(width, height);
   }
 
   /** Bild mit Kantenglättung und Tiefe, dazu die Textur fürs fertige Bild. null, wenn die Karte das Format nicht kann. */
   function framebuffers(format) {
     const steps = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? [];
     const samples = [...steps].filter((n) => n <= 4).sort((a, b) => b - a)[0] ?? 0;
-    const out = { draw: gl.createFramebuffer(), read: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), image: gl.createTexture() };
+    const out = { draw: gl.createFramebuffer(), read: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), image: gl.createTexture(), deep: gl.createTexture() };
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.draw);
     for (const [b, kind, place] of [[out.color, format, gl.COLOR_ATTACHMENT0], [out.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, b);
@@ -394,6 +409,10 @@ export function createSpace(canvas, model, { still = false } = {}) {
     sampling(gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.read);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out.image, 0);
+    gl.bindTexture(gl.TEXTURE_2D, out.deep);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, width, height);
+    sampling(gl.NEAREST);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, out.deep, 0);
     const readable = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     return (drawable && readable) || format === gl.RGBA8 ? out : null;
   }
@@ -448,11 +467,6 @@ export function createSpace(canvas, model, { still = false } = {}) {
     return [c.tx + Math.sin(c.az) * ring, c.ty + Math.sin(c.el) * c.dist, c.tz + Math.cos(c.az) * ring];
   };
 
-  function full() {
-    gl.bindVertexArray(gpu.empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
   function use(name) {
     const { p, at } = gpu[name + 'Program'];
     gl.useProgram(p);
@@ -469,6 +483,16 @@ export function createSpace(canvas, model, { still = false } = {}) {
       right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
 
+  /** Im Schnittbild ziehen sich die Bauteile in die Hülle zurück */
+  const away = () => clamp(cam.glass * 3, 0, 1);
+
+  /** Der Teil der Regler, der die Form ändert. Die Schattenkarte braucht ihn auch. */
+  function setCast(at) {
+    const fold = lerp(1, cam.fold, 1 - cam.pages); // die Ringe fahren nur ohne Seiten heran, die Punkte kämen nicht mit
+    gl.uniform1f(at.uFold, fold);
+    gl.uniform1f(at.uScale, model.scale);
+  }
+
   function setHull() {
     const at = station.hull(sight, windowsLit());
     for (let i = 0; i < REGIONS; i++) {
@@ -476,8 +500,8 @@ export function createSpace(canvas, model, { still = false } = {}) {
       regions.set([...mix(gpu.light.neutral, color, regionFill[i]), 1 + (regionState[i] - 1) * regionFill[i]], i * 4);
     }
     gl.uniform4fv(at.uRegions, regions);
-    const fold = lerp(1, cam.fold, 1 - cam.pages); // die Ringe fahren nur ohne Seiten heran, die Punkte kämen nicht mit
-    for (const [name, value] of [['uScale', model.scale], ['uFold', fold], ['uGlass', cam.glass], ['uSleep', cam.sleep], ['uTime', time]]) gl.uniform1f(at[name], value);
+    setCast(at);
+    for (const [name, value] of [['uGlass', cam.glass], ['uSleep', cam.sleep], ['uTime', time]]) gl.uniform1f(at[name], value);
     return at;
   }
 
@@ -525,6 +549,9 @@ export function createSpace(canvas, model, { still = false } = {}) {
     if (!scene || !target || gl.isContextLost()) return;
     look();
     if (!station) return; // die Bilder sind noch unterwegs
+    for (const off of [gl.CULL_FACE, gl.DEPTH_TEST, gl.BLEND]) gl.disable(off);
+    station.choose(sight, coarse);
+    sight.shadow = optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away()));
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.draw);
     gl.viewport(0, 0, width, height);
     gl.depthMask(true);
@@ -552,6 +579,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   function drawSolid() {
     gl.enable(gl.DEPTH_TEST);
     drawHull(setHull());
+    station.fittings(sight, windowsLit(), regions, lerp(1, cam.fold, 1 - cam.pages), away());
     surroundings();
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
@@ -586,25 +614,20 @@ export function createSpace(canvas, model, { still = false } = {}) {
   function present() {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.draw);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.read);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const at = use('picture');
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, target.image);
-    gl.uniform1i(at.uImage, 0);
-    gl.uniform1f(at.uFade, cam.fade);
-    gl.uniform3fv(at.uFadeColor, station.background);
-    full();
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    optics.finish({ image: target.image, depth: target.deep, width, height }, { tan: [sight.tan * sight.aspect, sight.tan],
+      focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background });
   }
 
   // --- Bilder laden
   /** Holt, was die Station in hell oder dunkel braucht. false: Inzwischen gilt die andere Fassung. */
   async function dress(name) {
-    const files = await loadStation(name);
+    const files = await loadStation(name, model.scale);
     if (theme !== name || gl.isContextLost()) return false;
     station ??= createStation({ gl, program, buffer, random: sequence }, files, model);
     station.add(files);
     station.setTheme(name);
+    layParts();
     dressed = name;
     return true;
   }

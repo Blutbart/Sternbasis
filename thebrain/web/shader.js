@@ -1,9 +1,10 @@
-// Programme für die Grafikkarte (GLSL). Gerechnet wird mit linearem Licht, erst „picture“ macht daraus Bildschirmfarben.
+// Programme für die Grafikkarte (GLSL). Gerechnet wird mit linearem Licht, erst optik.js macht daraus Bildschirmfarben.
 
 export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+precision highp sampler2DShadow;
 `;
 
 // Richtung aus zwei Zahlen (Oktaeder-Abbildung), spart Platz im Modell
@@ -151,8 +152,8 @@ void main() {
   color = vec4(c * a, a);
 }`;
 
-// --- Fertiges Bild -------------------------------------------------------------------------------------
-const FULL_VERTEX = `${HEAD}
+// --- Dreieck über die ganze Leinwand, für optik.js ----------------------------------------------------
+export const FULL_VERTEX = `${HEAD}
 out vec2 vAt;
 void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.);
@@ -160,27 +161,7 @@ void main() {
   gl_Position = vec4(p, 0., 1.);
 }`;
 
-const PICTURE_FRAGMENT = `${HEAD}
-in vec2 vAt;
-out vec4 color;
-uniform sampler2D uImage;
-uniform float uFade;
-uniform vec3 uFadeColor;
-vec3 soften(vec3 c) {                    // sehr helle Stellen weich begrenzen, ohne den Farbton zu ändern
-  float peak = max(c.r, max(c.g, c.b));
-  if (peak < .62) return c;
-  float top = 1. - .1444 / (peak - .24);
-  return mix(c * top / peak, vec3(top), 1. - 1. / (.12 * (peak - top) + 1.));
-}
-void main() {
-  vec3 c = mix(uFadeColor, clamp(soften(texture(uImage, vAt).rgb), 0., 1.), uFade);
-  c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(vec3(.0031308), c));
-  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); // gegen Streifen im Verlauf
-  color = vec4(c + (noise - .5) / 170., 1.);
-}`;
-
 export const SHADERS = {
   fibre: [FIBRE_VERTEX, FIBRE_FRAGMENT],
   point: [POINT_VERTEX, POINT_FRAGMENT],
-  picture: [FULL_VERTEX, PICTURE_FRAGMENT],
 };

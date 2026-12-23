@@ -186,8 +186,8 @@ def shuttle():
 
 
 # --- Ausgabe --------------------------------------------------------------------------------------------------------------------
-def finish(name, scale, reach):
-    """Teile verbinden, harte Kanten trennen, Schatten aus der Umgebung rechnen."""
+def finish(name, scale, reach, ground=False):
+    """Teile verbinden, harte Kanten trennen, Schatten aus der Umgebung rechnen. ground: Das Teil steht auf einer Fläche."""
     corner_p, corner_n, corner_k, tris, count = [], [], [], [], 0
     whole_v, whole_f = [], []
     for verts, faces, kinds, angle in parts:
@@ -223,6 +223,9 @@ def finish(name, scale, reach):
                 tris.append((ids[0], ids[i], ids[i + 1]))
             whole_f.append([base + v for v in p.vertices])
         bpy.data.meshes.remove(mesh)
+    if ground:
+        whole_f.append([len(whole_v) + i for i in range(4)])
+        whole_v += [(-1, 0, -1), (-1, 0, 1), (1, 0, 1), (1, 0, -1)]
     tree = BVHTree.FromPolygons(whole_v, whole_f, all_triangles=False)
     rays = []
     for i in range(48):
@@ -250,7 +253,8 @@ def oct8(n):
     return np.round(np.clip(xy, -1, 1) * 127).astype(np.int8)
 
 
-def write(target, models):
+def packed(models):
+    """Modelle hintereinander: Verzeichnis, Punkte, Dreiecke"""
     head, points, indices, at_p, at_t = {}, [], [], 0, 0
     for m in models:
         row = np.zeros(len(m["p"]), dtype=[("p", "<i2", 3), ("n", "i1", 2), ("s", "u1"), ("k", "u1"), ("x", "<u2")])
@@ -260,8 +264,13 @@ def write(target, models):
         assert len(m["p"]) < 65536
         head[m["name"]] = dict(scale=m["scale"], first=at_p, points=len(m["p"]), start=at_t, count=m["t"].size)
         at_p, at_t = at_p + len(m["p"]), at_t + m["t"].size
-    (target / "modelle.bin.gz").write_bytes(gzip.compress(b"".join(points + indices), 9, mtime=0))
-    (target / "modelle.json").write_text(json.dumps(dict(points=at_p, indices=at_t, modelle=head)), encoding="utf-8")
+    return dict(points=at_p, indices=at_t, modelle=head), b"".join(points), b"".join(indices)
+
+
+def write(target, models):
+    head, points, indices = packed(models)
+    (target / "modelle.bin.gz").write_bytes(gzip.compress(points + indices, 9, mtime=0))
+    (target / "modelle.json").write_text(json.dumps(head), encoding="utf-8")
 
 
 if __name__ == "__main__":
