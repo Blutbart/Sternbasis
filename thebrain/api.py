@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
-from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, pdftext,
-               runs, settings, state, trash, vaultwrite, vorschlag, woerter)
+from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, ort, pdftext,
+               runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .note import Note, parse_note
 from .render import RenderContext, render_markdown
@@ -212,11 +212,14 @@ def app_view(c: Call) -> dict:
         vaults, error = config.load_registry(c.home), ""
     except ValueError as e:
         vaults, error = [], str(e)
-    out = {"version": __version__, "device": c.device, "state": state.load(c.home), "error": error,
+    out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": state.load(c.home), "error": error,
            "vaults": [vault_info(c, v) for v in vaults]}
     if not c.device:
         stored = settings.load(c.home)
-        out.update(settings=stored, claude=stored["claude_path"] or stored["claude_found"], trash=c.services.trash is not None)
+        given = os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else ""
+        out.update(settings=stored, claude=stored["claude_path"] or given or stored["claude_found"], trash=c.services.trash is not None)
+        if ort.on_nas():
+            out["schluessel"] = schluessel.status(c.home, c.clock().date())
     return out
 
 

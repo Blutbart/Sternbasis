@@ -6,8 +6,8 @@ import os
 import time
 from pathlib import Path
 
-from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, pflege, runs, settings, skills, trash,
-               update)
+from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, ort, pflege, runs, schluessel, settings,
+               skills, trash, update)
 from .api import NO_DRIVE, ApiError, Call, route, vault_info
 
 NO_LIMIT = (float("inf"), float("inf"))
@@ -26,7 +26,18 @@ def claude_check(c: Call) -> dict:
         path = claude_code.locate(c.home)
     except claude_code.ClaudeCodeError as e:
         return {"path": "", "version": "", "angemeldet": None, "error": str(e)}
+    if ort.on_nas():    # ob der Schlüssel gilt, zeigt erst /api/claude/try
+        key = schluessel.status(c.home, c.clock().date())
+        return {"path": path, "version": claude_code.version(path), "angemeldet": None if key["da"] else False, "schluessel": key,
+                "error": ""}
     return {"path": path, "version": claude_code.version(path), "angemeldet": claude_code.signed_in(path), "error": ""}
+
+
+@route("POST", "/api/claude/try")
+def claude_try(c: Call) -> dict:
+    """Stellt Claude eine winzige Frage und meldet, ob eine Antwort kam."""
+    claude_code.try_out(claude_code.locate(c.home), c.home, popen=c.services.popen)
+    return {"ok": True}
 
 
 @route("GET", "/api/skills")

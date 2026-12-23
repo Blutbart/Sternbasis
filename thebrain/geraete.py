@@ -18,7 +18,7 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import config, qr
+from . import config, ort, qr
 
 log = logging.getLogger("thebrain")
 PORT = 27246                    # „BRAIN“ auf der Telefontastatur
@@ -47,7 +47,8 @@ def is_near(address: str) -> bool:
 def host_ok(host: str, port: int) -> bool:
     """Nur der eigene Rechnername oder eine Adresse im eigenen Netz. So kann keine fremde Webseite die App ansprechen."""
     name, sep, given = host.rpartition(":")
-    return bool(sep) and given == str(port) and (is_near(name) or bool(re.fullmatch(r"[a-z0-9-]+\.local", name.lower())))
+    return bool(sep) and given == str(port) and (is_near(name) or name.lower() in ort.names()
+                                                or bool(re.fullmatch(r"[a-z0-9-]+\.local", name.lower())))
 
 
 def _ask(args) -> str:
@@ -58,7 +59,10 @@ def _ask(args) -> str:
 
 
 def local_name(ask=_ask) -> str:
-    """Name, unter dem dieser Mac im Heimnetz zu finden ist (Systemeinstellungen → Allgemein → Teilen)."""
+    """Name, unter dem dieser Mac im Heimnetz zu finden ist (Systemeinstellungen → Allgemein → Teilen). Auf der NAS steht er
+    in der Einrichtung, "" = keiner."""
+    if ort.on_nas():
+        return next(iter(ort.names()), "")
     for name in (ask(["scutil", "--get", "LocalHostName"]).strip(), socket.gethostname().split(".")[0], "mac"):
         if re.fullmatch(r"[A-Za-z0-9-]{1,63}", name):
             break
@@ -67,6 +71,8 @@ def local_name(ask=_ask) -> str:
 
 def local_address() -> str:
     """Adresse dieses Macs im Heimnetz oder "". Es wird nichts gesendet, nur nachgesehen, welcher Anschluss dran wäre."""
+    if ort.on_nas():
+        return ort.address() if is_near(ort.address()) else ""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             s.connect(("192.0.2.1", 9))
@@ -124,7 +130,8 @@ class Devices:
                 self.close, self.error = self.open_server(self.data["port"]), ""
             except OSError as e:
                 log.error("Zugang für iPhone und iPad: %s", e)
-                self.error = f"Der Anschluss {self.data['port']} ist gerade belegt. Wähl einen anderen oder starte den Mac neu."
+                self.error = (f"Der Anschluss {self.data['port']} ist gerade belegt. Wähl einen anderen oder "
+                              + ort.wording("starte den Mac neu.", "starte den Container neu."))
 
     def stop(self) -> None:
         with self.lock:
@@ -161,6 +168,10 @@ class Devices:
             self.code = {"code": text, "bis": self.clock() + CODE_FOR, "versuche": 0}
         shown = f"{text[:4]}-{text[4:]}"
         url = lambda host: f"http://{host}:{self.data['port']}/#koppeln={shown}" if host else ""
+        if not name:        # auf der NAS steht vielleicht nur die Adresse fest
+            name, address = address, ""
+        if not name:
+            raise ValueError("In der Einrichtung der NAS fehlt THEBRAIN_ADRESSE. Trag sie in der Datei .env ein.")
         return {"code": shown, "bis": self.code["bis"].isoformat(timespec="seconds"), "url": url(name), "url_ip": url(address),
                 "rows": qr.rows(url(name)), "rows_ip": qr.rows(url(address)) if address else []}
 

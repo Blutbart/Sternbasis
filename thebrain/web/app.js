@@ -1,5 +1,5 @@
 // Einstieg: Kopf, Orte, Tafel, Menüs und der Takt, in dem die Oberfläche beim Kern nachfragt.
-import { $, $$, ApiError, button, get, h, icon, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
+import { $, $$, ApiError, button, dayOf, get, h, icon, longDate, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
 import { openArea, openShelf } from './bereich.js';
 import { createStage } from './buehne.js';
 import { acceptDrops, openInbox } from './eingang.js';
@@ -464,6 +464,13 @@ window.TheBrain = {
   folderDropped: (path) => go(`#/neu/ordner?pfad=${encodeURIComponent(path)}`),
 };
 
+/** Auf der NAS gilt der Schlüssel für Claude ein Jahr. Fehlt er oder läuft er bald ab, steht das beim Start da. */
+function keyReminder(key) {
+  if (!key || (key.da && !key.bald)) return;
+  notify(key.da ? `Der Schlüssel für Claude läuft etwa am ${longDate(dayOf(key.bis))} ab. Wie du ihn erneuerst, steht unter „Einstellungen“, „Claude“.`
+    : 'Der Schlüssel für Claude fehlt auf der NAS. Wie du ihn einträgst, steht unter „Einstellungen“, „Claude“.');
+}
+
 // --- Start --------------------------------------------------------------------------------------------------------------------------------------------------------
 async function start() {
   document.documentElement.dataset.theme = darkness.matches ? 'dark' : 'light'; // bis die eigene Wahl bekannt ist
@@ -494,6 +501,7 @@ async function start() {
   await enter();
   body.classList.remove('laedt');
   if (app.info.error) notify(app.info.error);
+  else keyReminder(app.info.schluessel);
   tellShell('uiReady');
   timer = setTimeout(pulse, 1000);
 }

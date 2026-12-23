@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import ort
 from .config import effective_exclude, get_vault, load_registry
 from .scan import scan_vault
 
@@ -67,8 +68,10 @@ class Watcher:
 
 
 def pause(seconds: float) -> float:
-    """Wartezeit bis zum nächsten Blick: das Zehnfache dessen, was der letzte gedauert hat (schont eine NAS)."""
-    return min(PAUSE_MAX, max(INTERVAL, 10 * seconds))
+    """Wartezeit bis zum nächsten Blick: das Zehnfache dessen, was der letzte gedauert hat (schont eine NAS). Läuft der
+    Kern auf der NAS, liegt mehr dazwischen, sonst schliefen ihre Platten nie."""
+    usual = ort.interval(INTERVAL)
+    return max(usual, min(PAUSE_MAX, 10 * seconds))
 
 
 def run(watcher: Watcher, stop: threading.Event) -> None:

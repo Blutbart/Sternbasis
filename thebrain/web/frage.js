@@ -1,7 +1,7 @@
 // Frag dein Brain: Frage stellen, beim Lesen zusehen, Antwort mit ihren Seiten, Nachfragen und ins Brain übernehmen.
 import { $, api, ask, button, busy, gently, get, h, moment, notify, post, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, paintLinks } from './bereich.js';
-import { app, draft, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref } from './zustand.js';
+import { app, draft, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref, wording } from './zustand.js';
 
 const LONGEST = 2000;
 
@@ -42,7 +42,7 @@ function questionForm({ kept, previous, label, placeholder }) {
 /** Ohne Claude Code geht hier nichts: Dann steht hier, was zu tun ist. */
 export function claudeMissing() {
   if (isDevice() || app.info.claude) return null;
-  return h('div.hinweis', h('p', 'Claude Code fehlt auf diesem Mac. The Brain nutzt es mit deinem Claude-Abo zum Lesen und Pflegen.'), h('a.knopf', { href: '#/einstellungen/claude' }, 'Einrichten'));
+  return h('div.hinweis', h('p', wording('Claude Code fehlt auf diesem Mac.', 'Claude Code fehlt noch auf der NAS.'), ' The Brain nutzt es mit deinem Claude-Abo zum Lesen und Pflegen.'), h('a.knopf', { href: '#/einstellungen/claude' }, 'Einrichten'));
 }
 
 export async function openQuestions(room, { query, alive }) {

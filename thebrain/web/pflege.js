@@ -2,7 +2,7 @@
 import { $, ago, basename, bytes, button, dayOf, gently, get, h, lasting, listed, longDate, moment, notify, plural, post, api, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
 import { claudeMissing } from './frage.js';
-import { app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref } from './zustand.js';
+import { app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref, wording } from './zustand.js';
 
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const idOf = (path) => path.replace(/\.md$/i, '');
@@ -83,7 +83,7 @@ export async function openCare(room, { alive }) {
       an && h('div.felder',
         h('label', 'am ', h('select', { value: String(tag), onchange: (e) => plan({ tag: Number(e.target.value) }) }, DAYS.map((day, i) => h('option', { value: String(i), selected: i === tag }, day)))),
         h('label', 'um ', h('input', { type: 'time', value: zeit, onblur: ({ target: { value } }) => value && value !== zeit && plan({ zeit: value }, update) }), ' Uhr')), // beim Tippen ist jede Zwischenstufe eine Uhrzeit
-      h('p.leise', an ? [`Nächster Lauf: ${moment(naechster)}. `, 'War der Mac aus oder der Ordner nicht verbunden, holt die App ihn nach.']
+      h('p.leise', an ? [`Nächster Lauf: ${moment(naechster)}. `, wording('War der Mac aus oder der Ordner nicht verbunden, holt die App ihn nach.', 'Er läuft auf der NAS, dein Mac darf dabei aus sein.')]
         : 'Läuft die Wochenpflege dieses Brains schon anderswo, lass den Schalter aus. Was dabei herauskommt, siehst du trotzdem hier.'),
       an && (fehler || warten) && h('p.hinweis', fehler || warten));
   }
@@ -195,7 +195,7 @@ export async function openCare(room, { alive }) {
     removal = null;
     await mark((list) => list.filter((id) => !gone.some((r) => r.id === id)));
     if (alive()) draw();
-    const words = [gone.length > 0 && `${upperFirst(counted(gone.length, 'Datei liegt', 'Dateien liegen'))} im Papierkorb.`, trouble(done.results.filter((r) => r.status !== 'deleted')), done.warning];
+    const words = [gone.length > 0 && `${upperFirst(counted(gone.length, 'Datei liegt', 'Dateien liegen'))} ${wording('im Papierkorb', 'im Papierkorb auf der NAS')}.`, trouble(done.results.filter((r) => r.status !== 'deleted')), done.warning];
     notify(words.filter(Boolean).join(' '), done.undo && ['Rückgängig', async () => {
       const { results } = await post(undo, { token: done.undo }), back = results.filter((r) => r.status === 'restored').map((r) => r.path);
       const again = gone.filter((r) => r.id && back.includes(r.path)).map((r) => r.id);

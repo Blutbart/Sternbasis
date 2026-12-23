@@ -1,7 +1,7 @@
 // Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, Skills und MCP-Server, die App selbst.
-import { api, ask, bytes, button, copy, diffView, get, h, icon, listed, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
+import { api, ask, bytes, button, copy, dayOf, diffView, get, h, icon, listed, longDate, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
-import { app, inVault, look, vaultUrl } from './zustand.js';
+import { app, inVault, look, vaultUrl, wording } from './zustand.js';
 
 const PARTS = {
   ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], claude: ['Claude Code', claude], sicherungen: ['Sicherungen', backups],
@@ -92,7 +92,7 @@ function folders(box) {
           h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann im Gehirn, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
-        tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), 'Das macht dein Mac selbst, nichts wird verschickt.'),
+        tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), wording('Das macht dein Mac selbst, nichts wird verschickt.', 'Das macht deine NAS selbst, nichts wird verschickt.')),
         tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), 'Für Programme ohne The Brain. Claude braucht sie nicht.'),
         field('Ordner für Korrekturen', settings.comment_dir, (name) => change({ comment_dir: name }), { below: 'Entsteht erst, wenn du eine Korrektur meldest.' })),
       h('div.reihe', button('Neu einlesen', async () => {
@@ -132,10 +132,12 @@ function claude(box, { alive }) {
   };
 
   async function check() {
+    const nas = wording(false, true);
     show(status, h('p.leise.arbeitet', 'Claude Code wird gesucht.'));
     const found = await post('/api/claude/check').catch((error) => ({ path: '', error: error.message }));
     if (!alive()) return;
     app.info.claude = found.path;
+    if (nas) return show(status, nasView(found));
     if (!found.path) {
       show(status, h('p.hinweis', app.info.settings.claude_path ? found.error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
         h('li', 'Installiere Claude Code nach der Anleitung von Anthropic auf claude.com/claude-code.'),
@@ -148,16 +150,37 @@ function claude(box, { alive }) {
         : found.angemeldet && h('li', icon('check'), h('div', h('b', 'Angemeldet'), h('p.leise', 'The Brain nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.')))));
   }
 
-  show(box, h('p', 'Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.'), status,
-    h('div.reihe', button('Noch einmal suchen', check, { kind: 'still' })),
+  /** Auf der NAS meldet sich Claude Code mit einem Schlüssel aus der Datei .env an. */
+  function nasView({ path, version, schluessel: key, error }) {
+    if (!path) return h('p.hinweis', error);
+    const answer = h('p.leise');
+    return [h('ul.pruef', h('li', icon('check'), h('div', h('b', 'Gefunden'), h('p.leise', `Version ${version}`))),
+      key.da ? h(key.bald ? 'li.offen' : 'li', icon(key.bald ? 'open' : 'check'), h('div', h('b', key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen'), h('p.leise', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`)))
+        : h('li.offen', icon('open'), h('div', h('b', 'Der Schlüssel fehlt')))),
+    (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
+      h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
+      h('li', 'Starte den Container neu.')),
+    key.da && h('div.reihe', button('Verbindung prüfen', async () => {
+      show(answer, 'Claude bekommt eine winzige Frage.');
+      try {
+        await post('/api/claude/try');
+        show(answer, 'Claude hat geantwortet. Alles in Ordnung.');
+      } catch (problem) {
+        show(answer, problem.message);
+      }
+    }, { kind: 'still' })), answer];
+  }
+
+  show(box, h('p', wording('Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.', 'Alles mit KI läuft über Claude Code auf deiner NAS und zählt zu deinem Abo.')), status,
+    wording(h('div.reihe', button('Noch einmal suchen', check, { kind: 'still' })), null),
     h('h2', 'Modell'), h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.'),
     select('Für Fragen', MODELS, settings.model_ask, (model) => save({ model_ask: model })),
     select('Für Wochenlauf, Neues und Korrekturen', MODELS, settings.model_care, (model) => save({ model_care: model })),
     h('h2', 'Läufe'),
     field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
     tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
-    h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
-      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht The Brain selbst', spellcheck: 'false' })));
+    wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
+      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht The Brain selbst', spellcheck: 'false' })), null));
   check();
   return {};
 }
@@ -170,10 +193,10 @@ async function backups(box, { rest: id, alive }) {
   async function draw() {
     const { keep, backups: list } = await get(inVault('backups'));
     if (!alive()) return;
-    show(box, h('p', 'Vor jedem Lauf und vor jeder Änderung sichert The Brain die Seiten auf diesem Mac. Hier holst du einen alten Stand zurück.'), whichFolder(draw),
+    show(box, h('p', `Vor jedem Lauf und vor jeder Änderung sichert The Brain die Seiten auf ${wording('diesem Mac', 'der NAS')}. Hier holst du einen alten Stand zurück.`), whichFolder(draw),
       list.length ? h('ul.liste', list.map((b) => h('li', h('a.treffer', { href: `#/einstellungen/sicherungen/${b.id}` }, h('b', upperFirst(moment(b.created))), h('span', plural(b.count, 'Datei', 'Dateien')), b.reason && h('p', upperFirst(b.reason))))))
         : h('p.leise', 'Noch keine Sicherung.'),
-      h('div.reihe', button('Jetzt sichern', () => make(false)), button('Im Finder zeigen', () => post(inVault('backups/folder')), { kind: 'still' })),
+      h('div.reihe', button('Jetzt sichern', () => make(false)), wording(button('Im Finder zeigen', () => post(inVault('backups/folder')), { kind: 'still' }), null)),
       field('So viele Sicherungen behalten', String(keep), async (text) => {
         await api('PATCH', vaultUrl(app.vault.id), { backup_keep: Number(text) });
         notify('Gespeichert.');
@@ -267,17 +290,17 @@ async function devices(box, { alive }) {
 
   function codeView() {
     const url = byAddress ? code.url_ip : code.url, rows = byAddress ? code.rows_ip : code.rows;
-    return h('section.koppeln', qrCode(rows), h('div', h('ol.anleitung', h('li', 'Verbinde das iPhone oder iPad mit demselben WLAN wie diesen Mac.'), h('li', 'Öffne dort die Kamera und halte sie auf den Code.'), h('li', 'Tippe auf den Link und dann auf „Koppeln“.')),
+    return h('section.koppeln', qrCode(rows), h('div', h('ol.anleitung', h('li', 'Verbinde das iPhone oder iPad mit deinem WLAN zu Hause.'), h('li', 'Öffne dort die Kamera und halte sie auf den Code.'), h('li', 'Tippe auf den Link und dann auf „Koppeln“.')),
       h('p.leise', 'Oder in Safari eintippen: ', h('code', url.split('/#')[0]), ', Code ', h('code', code.code), `. Er gilt bis ${moment(code.bis).split(', ').at(-1)}.`),
-      code.url_ip && h('div.reihe', button(byAddress ? 'Mit dem Namen des Macs versuchen' : 'Seite wird nicht gefunden?', () => {
+      code.url_ip && h('div.reihe', button(byAddress ? wording('Mit dem Namen des Macs versuchen', 'Mit dem Namen der NAS versuchen') : 'Seite wird nicht gefunden?', () => {
         byAddress = !byAddress;
         draw();
       }, { kind: 'text' }))));
   }
 
   function draw() {
-    show(box, h('p', 'Dein Mac stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
-      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), 'Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und The Brain laufen.'),
+    show(box, h('p', wording('Dein Mac', 'Deine NAS'), ' stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
+      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), wording('Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und The Brain laufen.', 'Nur gekoppelte Geräte kommen hinein. Dein Mac darf dabei aus sein.')),
       state.fehler && h('p.hinweis', state.fehler),
       state.laeuft && (code ? codeView() : h('div.reihe', button('Gerät koppeln', newCode))),
       state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => h('li', h('span', d.name, h('small', d.zuletzt ? `zuletzt ${moment(d.zuletzt)}` : `gekoppelt ${moment(d.seit)}`)),
@@ -287,8 +310,8 @@ async function devices(box, { alive }) {
           draw();
         }, { kind: 'text' }))))],
       h('details', h('summary', 'Gut zu wissen'), h('p', 'Im Heimnetz geht die Verbindung ohne Verschlüsselung (http). Safari weist vielleicht darauf hin. Unterwegs nimm dein VPN, dann ist auch der Weg dazwischen geschützt.'),
-        h('p', 'Fragt der Mac, ob „python3.13“ oder The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
-        field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })));
+        wording([h('p', 'Fragt der Mac, ob „python3.13“ oder The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
+          field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })], null)));
   }
 
   if (alive()) draw();
