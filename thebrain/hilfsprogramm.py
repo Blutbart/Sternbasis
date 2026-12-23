@@ -36,7 +36,8 @@ class Problem(Exception):
 
 def _run(*cmd) -> subprocess.CompletedProcess:
     # Je Seite ein Rechenkern: Tesseract bremst sich sonst selbst aus, wenn mehrere Seiten zugleich laufen.
-    env = {**os.environ, "OMP_THREAD_LIMIT": "1", "LC_ALL": "C.UTF-8"}
+    # Fremde PDFs und Bilder gehen durch diese Programme. Den Schlüssel für Claude sollen sie nicht in die Hand bekommen.
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TESSDATA_PREFIX") if k in os.environ} | {"OMP_THREAD_LIMIT": "1", "LC_ALL": "C.UTF-8"}
     try:
         return subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=PATIENCE, env=env)
     except subprocess.TimeoutExpired:

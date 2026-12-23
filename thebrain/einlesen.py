@@ -47,9 +47,10 @@ def known(home, vault_id: str) -> "str | None":
         return _known.get((str(home), vault_id))
 
 
-def reindex(home, vault_id: str):
+def reindex(home, vault_id: str, write: bool = True):
     """Liest den Ordner ein und liefert den Bericht. Läuft das schon, kommt None und es läuft danach noch einmal.
-    Fällt das Laufwerk dabei weg, kommt DriveGone, und alles bleibt, wie es beim letzten Mal war."""
+    Fällt das Laufwerk dabei weg, kommt DriveGone, und alles bleibt, wie es beim letzten Mal war.
+    write=False: Es wird nichts in den Ordner geschrieben."""
     path = str(config.get_vault(home, vault_id).path)
     key = (str(home), vault_id)
 
@@ -65,7 +66,7 @@ def reindex(home, vault_id: str):
         _progress[key] = (0, _progress.get(key, (0, 0))[1])
     try:
         while True:
-            report = asdict(run_index(home, vault_id, progress=step))
+            report = asdict(run_index(home, vault_id, progress=step, write=write))
             signature = report.pop("signature")
             config.write_json(config.vault_data_dir(home, vault_id) / "report.json", report)
             with _guard:
@@ -111,7 +112,7 @@ def later(home, vault_id: str) -> threading.Thread:
     return t
 
 
-def read_in(home, vault_id: str) -> bool:
+def read_in(home, vault_id: str, write: bool = True) -> bool:
     """Liest einen Ordner ein, wenn er da ist und das nicht schon läuft."""
     try:
         path = config.get_vault(home, vault_id).path
@@ -119,7 +120,7 @@ def read_in(home, vault_id: str) -> bool:
         return False
     if progress(home, vault_id)["running"] or not reachable(path):
         return False
-    return _logged(home, vault_id, "Einlesen", lambda: reindex(home, vault_id))
+    return _logged(home, vault_id, "Einlesen", lambda: reindex(home, vault_id, write))
 
 
 def report(home, vault_id: str):

@@ -9,13 +9,14 @@ import shutil
 import tarfile
 import tempfile
 import threading
+import unicodedata
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 from tests.test_ort import on_nas
-from thebrain import __main__, __version__, anschluss, claude_code, claude_laden, nas, ort
+from thebrain import __main__, __version__, anschluss, claude_code, claude_laden, config, nas, ort
 
 NAS = Path(__file__).resolve().parent.parent / "nas"
 NOW = datetime(2030, 1, 6, 9, 0, 0)
@@ -67,6 +68,17 @@ class LoadingTests(Base):
         self.assertEqual(self.asked, [claude_laden.URL.format("linux-test", claude_laden.VERSION)])
         self.assertEqual(self.left(), [claude_laden.VERSION])
 
+    def test_half_a_program_is_loaded_again(self):
+        """Der Strom fiel aus, kurz nachdem es fertig schien."""
+        path = self.load()
+        whole = path.read_bytes()
+        for rest in (b"", whole[:3]):
+            path.write_bytes(rest)
+            self.assertEqual(self.load().read_bytes(), whole)
+        path.with_name("fertig.json").unlink()
+        self.load()
+        self.assertEqual(len(self.asked), 4)
+
     def test_older_version_goes_when_the_new_one_is_there(self):
         old = self.home / "claude" / "1.0.0"
         old.mkdir(parents=True)
@@ -117,7 +129,7 @@ class PrepareTests(Base):
     def test_saves_only_before_another_version(self):
         self.assertEqual(nas.save_before_update(self.home, NOW), "", "beim allerersten Start gibt es nichts zu sichern")
         self.assertEqual(nas.save_before_update(self.home, NOW), "")
-        for path in ("vaults.json", "geraete.json", "vaults/a/index.sqlite", "vaults/a/growth.json", "pdftext/a.sqlite", "claude/2/claude",
+        for path in ("vaults.json", "geraete.json", "anschluss/macs.json", "pflege.json", "settings.json", "vaults/a/index.sqlite", "vaults/a/growth.json", "pdftext/a.sqlite", "claude/2/claude",
                      "sicherungen/a/x.md", "tmp/x", "heim/.claude.json"):
             p = self.home / path
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +141,7 @@ class PrepareTests(Base):
         self.assertEqual(file.stat().st_mode & 0o777, 0o600)
         with tarfile.open(file) as archive:
             self.assertEqual({m.name for m in archive if m.isfile()},
-                             {"vaults.json", "geraete.json", "vaults/a/growth.json", "pdftext/a.sqlite", "version.txt"})
+                             {"vaults.json", "settings.json", "vaults/a/growth.json", "pdftext/a.sqlite", "version.txt"})
 
     def test_keeps_three(self):
         nas.save_before_update(self.home, NOW)
@@ -145,6 +157,34 @@ class PrepareTests(Base):
         nas.prepare(self.home, NOW)
         self.assertEqual((left.exists(), (self.home / "heim").is_dir()), (False, True))
         self.assertEqual(os.environ["THEBRAIN_CLAUDE"], str(claude_laden.place(self.home)))
+
+    def test_only_the_owner_looks_in(self):
+        self.home.chmod(0o755)
+        on_nas(self)
+        nas.prepare(self.home, NOW)
+        self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
+
+    def test_says_which_folder_is_missing_or_locked(self):
+        out, root = io.StringIO(), self.home / "Büro"
+        root.mkdir()
+        config.add_vault(self.home, root, "Ablage")
+        on_nas(self, THEBRAIN_PAPIERKORB="/gibt/es/nicht")
+        real = os.access
+        with mock.patch("os.access", lambda p, mode: False if str(p) == str(root) else real(p, mode)), contextlib.redirect_stdout(out):
+            nas.prepare(self.home, NOW)
+        self.assertIn("/gibt/es/nicht fehlt", out.getvalue())
+        self.assertIn(f"In {root} darf der Container nicht schreiben", out.getvalue())
+
+    def test_finds_folders_with_umlauts_again(self):
+        """Der Mac schreibt „ü“ gern als u und zwei Punkte. Linux hält das für einen anderen Ordner."""
+        one, two = (unicodedata.normalize(form, "Büro") for form in ("NFC", "NFD"))
+        (self.home / "platte" / one / "Haus").mkdir(parents=True)
+        config.adopt_vault(self.home, "buero", "Büro", self.home / "platte" / two / "Haus")
+        config.adopt_vault(self.home, "weg", "Weg", self.home / "platte" / "weg")
+        config.find_again(self.home)
+        self.assertEqual([v.path for v in config.load_registry(self.home)], [str(self.home / "platte" / one / "Haus"), str(self.home / "platte" / "weg")])
+        with self.assertRaisesRegex(ValueError, "schon eingebunden"):
+            config.add_vault(self.home, self.home / "platte" / two / "Haus", "Nochmal")
 
     def test_folder_belongs_to_someone_else(self):
         with mock.patch("os.access", return_value=False), self.assertRaisesRegex(OSError, "nicht schreiben"):

@@ -85,6 +85,7 @@ export async function openCare(room, { alive }) {
         h('label', 'um ', h('input', { type: 'time', value: zeit, onblur: ({ target: { value } }) => value && value !== zeit && plan({ zeit: value }, update) }), ' Uhr')), // beim Tippen ist jede Zwischenstufe eine Uhrzeit
       h('p.leise', an ? [`Nächster Lauf: ${moment(naechster)}. `, wording('War der Mac aus oder der Ordner nicht verbunden, holt die App ihn nach.', 'Er läuft auf der NAS, dein Mac darf dabei aus sein.')]
         : 'Läuft die Wochenpflege dieses Brains schon anderswo, lass den Schalter aus. Was dabei herauskommt, siehst du trotzdem hier.'),
+      an && app.info.ruht && h('p.hinweis', 'Die NAS startet gerade nichts von allein, weil ein Mac wieder selbst arbeitet. Ändern kannst du das unter ', h('a', { href: '#/einstellungen/nas' }, 'Einstellungen, NAS'), '.'),
       an && (fehler || warten) && h('p.hinweis', fehler || warten));
   }
 

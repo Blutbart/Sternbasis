@@ -108,10 +108,11 @@ def signed_in(path: str, runner=default_runner):
 
 
 def child_env(path: str, env=None) -> dict:
-    """Umgebung für Claude Code: ohne Zugangsdaten der App, PATH ergänzt."""
+    """Umgebung für Claude Code: ohne Zugangsdaten der App, ohne eigenes Gedächtnis, PATH ergänzt."""
     env = dict(os.environ if env is None else env)
     for k in SECRET_ENV:
         env.pop(k, None)
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"    # Sein Gedächtnis gilt je Repo und trüge Wissen von einem Brain ins nächste.
     parts = [str(Path(path).parent)] if path else []
     parts += [os.path.expanduser(p) for p in EXTRA_PATH]
     parts += [p for p in env.get("PATH", "").split(os.pathsep) if p]

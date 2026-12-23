@@ -10,13 +10,16 @@ import logging
 import os
 import secrets
 import signal
+import socket
 import subprocess
 import threading
 import time
 import traceback
+from collections import Counter
 from datetime import timedelta
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
@@ -34,9 +37,9 @@ START_PLACES = {"eingang": "/#/eingang?klein"}   # wohin die App nach der Anmeld
 JSON_MAX = 1024 * 1024
 SKIP_MAX = 400 * 1024 * 1024   # Ein zu großer Rumpf wird bis hierhin verworfen, damit die Meldung noch ankommt
 DEVICE_THREAD = "thebrain-geraete"
-DEVICE_CONNECTIONS = 60     # so viele Verbindungen dürfen iPhone und iPad zusammen offen halten
-
-HANDSHAKE = 10      # Sekunden, dann muss die Verschlüsselung stehen
+DEVICE_CONNECTIONS = 60     # so viele Verbindungen hält ein Anschluss im Heimnetz höchstens offen, die Hälfte je Adresse
+HANDSHAKE = 10      # Sekunden Stille, während die Verschlüsselung entsteht
+PROVE = 20          # Sekunden, dann muss sich ein Mac ausgewiesen haben
 ALIVE = "/lebt"     # fragt der Container selbst, um zu sehen, ob der Kern antwortet
 
 log = logging.getLogger("thebrain")
@@ -56,48 +59,79 @@ class _Server(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+    def proven(self, client_address) -> None:
+        """Diese Verbindung hat sich ausgewiesen."""
+
     def handle_error(self, request, client_address):
         log.info("Verbindung abgebrochen\n%s", traceback.format_exc())
 
 
 class _DeviceServer(_Server):
+    always = ""                  # diese Adresse kommt immer durch
     allow_reuse_address = True   # sonst ist der feste Anschluss nach einem Neustart kurz belegt
 
     def __init__(self, *args):
         super().__init__(*args)
-        self.places = threading.BoundedSemaphore(DEVICE_CONNECTIONS)
+        self.room = DEVICE_CONNECTIONS
+        self.counting, self.open = threading.Lock(), Counter()      # Adresse → offene Verbindungen
 
     def verify_request(self, request, client_address):
         return geraete.is_near(client_address[0])
 
     def process_request(self, request, client_address):
-        if not self.places.acquire(blocking=False):     # sonst gehen dem Mac die offenen Dateien aus
-            return self.shutdown_request(request)
-        return super().process_request(request, client_address)
+        host = client_address[0]
+        with self.counting:     # sonst gehen die offenen Dateien aus
+            free = host == self.always or (self.open.total() < self.room and self.open[host] < self.room // 2)
+            self.open[host] += free
+        return super().process_request(request, client_address) if free else self.shutdown_request(request)
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self.places.release()
+            with self.counting:
+                self.open[client_address[0]] -= 1
+                self.open += Counter()      # vergisst Adressen ohne Verbindung
 
 
 class _TlsServer(_DeviceServer):
-    """Auf der NAS, für die Mac-App."""
+    """Auf der NAS, für die Mac-App. Der Container selbst fragt von innen, ob der Kern lebt (lebt.py)."""
+    always = "127.0.0.1"
 
     def __init__(self, address, handler, home, services: api.Services):
-        self.tls = anschluss.context(home)
+        self.tls, self.limits = anschluss.context(home), {}     # Adresse und Port → Uhr, die eine Verbindung ohne Ausweis trennt
         super().__init__(address, handler, home, services)
 
     def finish_request(self, request, client_address):
-        """Läuft im Faden dieser Verbindung. Wer nur dasteht und schweigt, hält also niemanden auf."""
+        """Läuft im Faden dieser Verbindung. Wer nur dasteht und schweigt, hält also niemanden auf. Wer sich in PROVE Sekunden
+        nicht ausweist, wird getrennt, auch wenn er tröpfchenweise weiterredet."""
         request.settimeout(HANDSHAKE)
+        line = socket.socket(fileno=os.dup(request.fileno()))       # wrap_socket nimmt request die Leitung weg
+        limit = self.limits[client_address] = threading.Timer(PROVE, _cut, (line,))
+        limit.daemon = True
+        limit.start()
         try:
-            safe = self.tls.wrap_socket(request, server_side=True)
-        except (OSError, ValueError) as e:
-            return log.info("Verbindung ohne passende Verschlüsselung: %s", e)
-        with safe:      # sonst bliebe die Leitung offen, wenn eine Datei mittendrin abbricht, und der Mac wartet ewig
-            super().finish_request(safe, client_address)
+            try:
+                safe = self.tls.wrap_socket(request, server_side=True)
+            except (OSError, ValueError) as e:
+                return log.info("Verbindung ohne passende Verschlüsselung: %s", e)
+            with safe:      # sonst bliebe die Leitung offen, wenn eine Datei mittendrin abbricht, und der Mac wartet ewig
+                super().finish_request(safe, client_address)
+        finally:
+            self.proven(client_address)
+            line.close()
+
+    def proven(self, client_address) -> None:
+        limit = self.limits.pop(client_address, None)
+        if limit:
+            limit.cancel()
+
+
+def _cut(line: socket.socket) -> None:
+    try:
+        line.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -243,6 +277,7 @@ class _Handler(BaseHTTPRequestHandler):
             query = parse_qs(query)
             if self.admit(path, query):
                 self.trusted = True
+                self.server.proven(self.client_address)
                 self._route(path, query)
         except api.ApiError as e:
             self._json(e.status, {"error": e.message})
@@ -441,12 +476,7 @@ def watch_parent(pid: int, stop, getppid=os.getppid, sleep=time.sleep) -> None:
 def setup_log(home: Path) -> None:
     f = home / "logs" / "core.log"
     f.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if f.exists() and f.stat().st_size > 1024 * 1024:
-            f.write_bytes(f.read_bytes()[-512 * 1024:])
-    except OSError:
-        pass
-    h = logging.FileHandler(f, encoding="utf-8")
+    h = RotatingFileHandler(f, maxBytes=1024 * 1024, backupCount=1, encoding="utf-8")     # Ein Kern auf der NAS läuft monatelang.
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     log.handlers[:] = [h]
     log.setLevel(logging.INFO)
@@ -501,7 +531,8 @@ def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = 
         server, jobs = vermittler.make_server(home, token, nas, port, services), (lambda done: vermittler.follow(home, nas, done),)
     else:
         services.devices = geraete.Devices(home, services.clock, device_opener(home, services))
-        server, jobs = make_server(home, token, port, services), own_jobs(home, services)
+        server = make_server(home, token, port, services)
+        jobs = (*own_jobs(home, services), lambda done: leitung.settle(home, done))
     real_port = server.server_address[1]
     print(f"THEBRAIN_READY port={real_port}", flush=True)
     url = f"http://127.0.0.1:{real_port}/?t={token}"

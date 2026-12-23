@@ -10,11 +10,13 @@ import tarfile
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, anschluss, api, claude_laden, geraete, ort, server, trash
+from . import __version__, anschluss, api, claude_laden, config, geraete, ort, server, trash
 
 log = logging.getLogger("thebrain")
 KEEP = 3        # so viele Sicherungen der App-Daten bleiben
-LEAVE_OUT = ("claude", "heim", "logs", "sicherungen", "tmp", "vor-update")      # lässt sich neu holen oder ändert sich nie
+LEAVE_OUT = ("claude", "heim", "logs", "sicherungen", "tmp", "vor-update",      # lässt sich neu holen oder ändert sich nie
+             "anschluss", "geraete.json",       # sonst käme beim Zurückholen herein, wer inzwischen abgemeldet ist
+             "pflege.json", "ruht")             # sonst liefe die Pflege dieser Woche noch einmal
 
 
 def save_before_update(home: Path, now: datetime) -> str:
@@ -51,12 +53,26 @@ def prepare(home: Path, now: datetime) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         if not os.access(folder, os.W_OK):
             raise OSError(f"In {folder} darf der Container nicht schreiben. Gehört der Ordner auf der NAS dem Benutzer aus der Datei .env?")
+    try:
+        os.chmod(home, 0o700)       # Darin stehen die Texte aller Seiten. Andere Benutzer der NAS gehen sie nichts an.
+    except OSError:
+        pass
+    config.find_again(home)
+    for text in _closed(home):
+        print(f"Achtung: {text}", flush=True)
     for left in (home / "tmp").glob("thebrain-*"):      # von einem harten Ende
         shutil.rmtree(left, ignore_errors=True)
     saved = save_before_update(home, now)
     if saved:
         print(f"App-Daten der vorigen Version gesichert: vor-update/{saved}", flush=True)
     os.environ["THEBRAIN_CLAUDE"] = str(claude_laden.place(home))
+
+
+def _closed(home: Path) -> list:
+    """Sätze zu Ordnern, die fehlen oder in die der Container nicht schreiben darf. Lesen geht trotzdem."""
+    places = [os.environ.get("THEBRAIN_PAPIERKORB", ""), *(v.path for v in config.load_registry(home))]
+    return [f"In {p} darf der Container nicht schreiben. Gehört der Ordner auf der NAS dem Benutzer aus der Datei .env?" if os.path.isdir(p)
+            else f"{p} fehlt. Steht der Ordner in compose.yml, und stimmt sein Name?" for p in places if p and not os.access(p, os.W_OK)]
 
 
 def serve(home, clock=datetime.now, port: int = anschluss.PORT) -> int:
@@ -74,7 +90,8 @@ def serve(home, clock=datetime.now, port: int = anschluss.PORT) -> int:
 
 def pairing(home, now: datetime, everyone_out: bool = False) -> None:
     if everyone_out:
-        print(f"Getrennt: {anschluss.forget_all(home)} Mac(s). Zum Koppeln ruf den Befehl noch einmal ohne Zusatz auf.")
+        print(f"Getrennt: {anschluss.forget_all(home)} Mac(s). Zum Koppeln ruf den Befehl noch einmal ohne Zusatz auf.\n"
+              "Sieh danach unter Einstellungen → iPhone und iPad nach, ob dort nur Geräte stehen, die du kennst.")
         return
     line = anschluss.new_line(home, now, ort.address())
     print("Kopiere diese Zeile in die Mac-App (Einstellungen, NAS). Sie gilt einmal und zehn Minuten:\n")

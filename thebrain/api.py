@@ -18,7 +18,7 @@ from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
 from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, ort, pdftext,
-               runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
+               pflege, runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .graph import LinkIndex
 from .note import Note, parse_note
@@ -140,6 +140,11 @@ class Call:
         rows = self.services.devices.brains(self.device) if self.device else None
         return None if rows is None else {vid: [b for v, b in rows if v == vid] for vid, _ in rows}
 
+    @property
+    def fenced(self) -> bool:
+        """Für diesen Anrufer ist nicht alles zu sehen."""
+        return self._chosen is not None
+
     def sees(self, vid: str, path=None) -> bool:
         """Darf der Anrufer diese Seite, diese Datei oder dieses Brain sehen? Ohne Pfad: irgendetwas aus dem Ordner?"""
         chosen = self._chosen
@@ -151,7 +156,7 @@ class Call:
     def vault(self) -> config.VaultConfig:
         v = config.get_vault(self.home, self.args["vid"])
         if not self.sees(v.id):
-            raise ApiError(404, "Diesen Ordner gibt es hier nicht.")
+            raise KeyError(f"Kein Ordner mit der Kennung „{v.id}“ eingebunden.")      # derselbe Satz, als gäbe es ihn nicht
         return v
 
     def brains(self, vid: str) -> list:
@@ -262,13 +267,13 @@ def app_view(c: Call) -> dict:
     out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": _notes(c), "error": error,
            "vaults": [vault_info(c, v) for v in vaults]}
     if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
-        out["notstand"] = _oldest_read(c, vaults)
+        out.update(notstand=_oldest_read(c, vaults), nas_grund=c.services.nas.refused)
     if not c.device:
         stored = settings.load(c.home)
         given = os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else ""
         out.update(settings=stored, claude=stored["claude_path"] or given or stored["claude_found"], trash=c.services.trash is not None)
         if ort.on_nas():
-            out["schluessel"] = schluessel.status(c.home, c.clock().date())
+            out.update(schluessel=schluessel.status(c.home, c.clock().date()), ruht=pflege.resting(c.home))
     return out
 
 

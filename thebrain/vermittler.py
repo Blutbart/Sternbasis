@@ -11,13 +11,15 @@ import select
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from . import api, config, einlesen, server
-from .leitung import Nas, Unreachable, adopt, translate
+from .leitung import ANSWER, SIGNED_OUT, Nas, Unreachable, adopt, translate
 
 log = logging.getLogger("thebrain")
 IDLE = 40           # So viele Sekunden unbenutzt, dann lieber eine neue Verbindung. Die NAS schließt nach 75.
+QUICK = 10          # Sekunden, bis der Puls als verloren gilt. Er kommt alle paar Sekunden und braucht auf der NAS fast nichts.
+READ = 30           # Sekunden für alles, was nur liest. So viel Zeit braucht eine Festplatte, die erst anlaufen muss.
 REFRESH = 24 * 3600     # so oft liest der Mac für den Fall mit, dass die NAS ausfällt
 PIECE = 256 * 1024
 GONE = "Die NAS ist gerade nicht erreichbar. Lesen und suchen geht, ändern erst wieder, wenn sie da ist."
@@ -55,7 +57,7 @@ class RelayHandler(server.MacHandler):
         except Unreachable:
             if self.page(path) or (method, path) == ("PUT", "/api/state") or (method == "GET" and api.find(method, path)[0].device):
                 return super()._route(path, query)
-            raise api.ApiError(503, GONE) from None
+            raise api.ApiError(503, self.server.nas.refused or GONE) from None
 
     # --- Der einfache Fall: alles durchreichen
     def _pieces(self):
@@ -67,17 +69,26 @@ class RelayHandler(server.MacHandler):
             self.unread -= len(piece)
             yield piece
 
+    def _patience(self) -> int:
+        """Fällt die NAS mitten im Betrieb aus, kommt keine Absage, sondern Stille. Darauf soll das Fenster nicht lange warten."""
+        if self.command not in ("GET", "HEAD"):
+            return ANSWER
+        path, _, query = self.path.partition("?")
+        asked = parse_qs(query).get("wait", ["0"])[0]       # „antworte erst, wenn sich etwas tut“
+        return QUICK if path == "/api/pulse" else READ + (min(int(asked), 60) if asked.isdecimal() else 0)
+
     def _send_on(self, body, length: int):
         """Schickt die Frage und wartet auf die Antwort. Eine zweite Chance gibt es nur, wo Wiederholen nichts anrichtet."""
         head = {k: v for k, v in self.headers.items() if k.lower() in PASS_ON} | self.server.nas.headers()
         if length or self.command not in ("GET", "HEAD"):
             head["Content-Length"] = str(length)
-        if self.line and (time.monotonic() - self.used > IDLE or select.select([self.line.sock], [], [], 0)[0]):
+        if self.line and (not 0 <= time.time() - self.used <= IDLE or select.select([self.line.sock], [], [], 0)[0]):
             self._hang_up()     # Kommt etwas, obwohl niemand gefragt hat, hat die NAS aufgelegt.
         while True:
             fresh = self.line is None
             self.line = self.line or self.server.nas.connect()
             try:
+                self.line.sock.settimeout(self._patience())
                 self.line.request(self.command, self.path, body, head)
                 return self.line.getresponse()
             except (OSError, http.client.HTTPException) as e:
@@ -102,6 +113,10 @@ class RelayHandler(server.MacHandler):
     def _forward(self, body: "bytes | None" = None) -> None:
         length = self.unread if body is None else len(body)
         answer = self._send_on(self._pieces() if body is None and length else body or None, length)
+        if answer.status == 401:
+            self._hang_up()
+            raise self.server.nas.no_entry(SIGNED_OUT)
+        self.server.nas.refused = ""
         given = answer.getheader("Content-Length")
         left = int(given) if given and given.isdigit() else 0
         self.send_response(answer.status)
@@ -124,7 +139,7 @@ class RelayHandler(server.MacHandler):
                 break
             self.wfile.write(piece)
             left -= len(piece)
-        self.used = time.monotonic()
+        self.used = time.time()     # nicht monotonic: Das steht am Mac still, solange er schläft
         if not left:
             answer.read()       # erst danach nimmt die Leitung die nächste Frage an
         if left or answer.will_close or answer.status >= 400:
@@ -145,7 +160,8 @@ class RelayHandler(server.MacHandler):
         body = self._json_body()
         chosen = body.get("path")
         if isinstance(chosen, str) and chosen.strip():
-            body["path"] = translate(str(Path(chosen.strip()).expanduser()), adopt(self.server.home, self.server.nas))
+            place, table = str(Path(chosen.strip()).expanduser()), adopt(self.server.home, self.server.nas)
+            body["path"] = translate(place, table) or (place if place.startswith("/brains/") else "")
             if not body["path"]:
                 raise api.ApiError(400, "Diesen Ordner kennt die NAS nicht. Trag ihn dort zuerst in der Datei compose.yml ein, "
                                         "die Anleitung steht in der Hilfe.")
@@ -206,7 +222,7 @@ def follow(home, nas: Nas, stop: threading.Event, first: float = 120.0) -> None:
             adopt(home, nas)
             for v in config.load_registry(home):
                 if not stop.is_set():
-                    einlesen.read_in(home, v.id)
+                    einlesen.read_in(home, v.id, write=False)     # in die Ordner schreibt nur die NAS
         except Unreachable:
             wait = 3600
         except Exception:  # noqa: BLE001 – der Faden läuft weiter

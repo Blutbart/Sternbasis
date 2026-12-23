@@ -6,7 +6,7 @@ from unittest import mock
 
 from tests.helpers import make_vault
 from tests.test_api import PNG, ApiBase
-from thebrain import api, api_app, api_arbeit, brains, config, einarbeiten, einlesen, pdftext, runs, state  # noqa: F401 (melden Wege an)
+from thebrain import api, api_app, api_arbeit, brains, config, einarbeiten, einlesen, frage, pdftext, runs, state  # noqa: F401 (melden Wege an)
 
 # In gesperrten Seiten steht überall GEHEIM. Die eigenen Seiten nennen nur Namen ohne dieses Wort.
 FILES = {
@@ -43,6 +43,21 @@ class ChoiceTests(ApiBase):
         run = self.post(V + "/questions", {"brain": brain, "question": f"{answer}?"})
         runs.wait(run["id"], 10)
         return run["id"]
+
+    def test_a_question_goes_out_fenced(self):
+        with mock.patch.object(frage, "ask", return_value={"id": "x"}) as ask:
+            for device, chosen in (("g1", [["ablage", "Haus"]]), ("g1", None), ("", None)):
+                self.chosen = chosen
+                self.post(V + "/questions", {"brain": "Haus", "question": "Was?"}, device=device)
+        self.assertEqual([call.kwargs["alone"] for call in ask.call_args_list], [True, False, False])
+
+    def test_hidden_folder_looks_like_none(self):
+        said = []
+        for vid in (self.second, "gibt-es-nicht"):
+            with self.assertRaises(api.ApiError) as cm:
+                self.get(f"/api/v/{vid}/brain?b=*", device="g1")
+            said.append((cm.exception.status, cm.exception.message.replace(vid, "")))
+        self.assertEqual(said[0], said[1])
 
     def phone(self, path):
         got = self.get(path, device="g1")

@@ -65,9 +65,10 @@ PROGRESS_STEP = 50
 
 
 def run_index(home: Path, vault_id: str,
-              progress: Optional[Callable[[int, int], None]] = None, today=None) -> IndexReport:
+              progress: Optional[Callable[[int, int], None]] = None, today=None, write: bool = True) -> IndexReport:
     """Liest den Ordner ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Seiten und am Ende.
-    Fällt das Laufwerk dabei weg, kommt DriveGone und der letzte Stand bleibt, wie er ist."""
+    Fällt das Laufwerk dabei weg, kommt DriveGone und der letzte Stand bleibt, wie er ist.
+    write=False: ohne INDEX.md, es wird also nichts in den Ordner geschrieben."""
     start = time.perf_counter()
     vault = get_vault(home, vault_id)
     root = Path(vault.path)
@@ -118,7 +119,7 @@ def run_index(home: Path, vault_id: str,
     (data_dir / "layout.json").unlink(missing_ok=True)  # gehörte zur früheren Wolke
 
     catalog = "nicht gewünscht"
-    if vault.catalog_path:
+    if vault.catalog_path and write:
         try:
             catalog = write_catalog(root, vault.catalog_path, render_catalog(graph, vault.catalog_top_n))
         except CatalogConflict as e:

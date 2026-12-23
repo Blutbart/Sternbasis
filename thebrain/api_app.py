@@ -217,6 +217,8 @@ def care_rest(c: Call) -> dict:
     if not ort.on_nas() or not isinstance(c.body.get("ruht"), bool):
         raise ApiError(400, "Ungültige Anfrage.")
     pflege.rest(c.home, c.body["ruht"], c.clock())
+    if c.body["ruht"]:
+        einarbeiten.forget_all(c.home)
     return {"ok": True}
 
 

@@ -7,6 +7,8 @@ import socket
 import ssl
 import tempfile
 import threading
+import time
+import unicodedata
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,7 +18,7 @@ from tests.helpers import make_vault
 from tests.test_oberflaeche import WindowBase
 from tests.test_ort import on_nas
 from tests.test_server import TOKEN, Client, ServerBase
-from thebrain import anschluss, api, config, einlesen, geraete, leitung, pflege, runs, server, vermittler
+from thebrain import anschluss, api, config, einarbeiten, einlesen, geraete, leitung, pflege, runs, server, store, vermittler
 
 NOW = datetime(2030, 1, 6, 9, 0, 0)
 
@@ -138,8 +140,8 @@ class DoorTests(RelayBase):
 
     def test_disconnected_mac(self):
         self.assertEqual(anschluss.forget_all(self.home), 1)
-        status, got = self.c.json("GET", "/api/app")
-        self.assertEqual((status, got["error"]), (401, "Dieser Mac ist nicht (mehr) mit der NAS gekoppelt."))
+        status, got = self.c.json("PUT", "/api/settings", {})
+        self.assertEqual((status, got["error"]), (503, leitung.SIGNED_OUT))
 
     def test_plain_http_and_silence_do_not_block(self):
         silent = socket.create_connection(("127.0.0.1", self.nas_port), timeout=5)
@@ -163,9 +165,39 @@ class DoorTests(RelayBase):
         other = self.home.parent / "andere"
         port = self.open(server._TlsServer(("127.0.0.1", 0), Thief, other, self.services))
         self.nas.data = {**self.link, "port": port}
-        status, got = self.c.json("GET", "/api/app")
-        self.assertEqual((status, seen), (502, []))
+        status, got = self.c.json("PUT", "/api/settings", {})
+        self.assertEqual((status, seen), (503, []))
         self.assertIn("nicht deine NAS", got["error"])
+
+    def test_who_does_not_identify_himself_is_cut_off(self):
+        """Tröpfchenweise weiterreden hilft nicht. Ein gekoppelter Mac behält seine Leitung."""
+        with mock.patch.object(server, "PROVE", 0.4):
+            loose = ssl._create_unverified_context().wrap_socket(socket.create_connection(("127.0.0.1", self.nas_port), timeout=10))
+            self.addCleanup(loose.close)
+            mine = self.nas.connect()
+            self.addCleanup(mine.close)
+            for _ in range(2):
+                mine.request("GET", "/api/pulse", headers=self.nas.headers())
+                self.assertEqual(mine.getresponse().read()[:1], b"{")
+            with self.assertRaises(OSError):
+                for _ in range(200):
+                    loose.sendall(b"x")
+                    time.sleep(0.02)
+            mine.request("GET", "/api/pulse", headers=self.nas.headers())
+            self.assertEqual(mine.getresponse().status, 200)
+
+    def test_one_address_cannot_take_every_place(self):
+        with mock.patch.object(server, "DEVICE_CONNECTIONS", 4):
+            srv = server.make_nas_server(self.home, self.services, 0, "127.0.0.1")
+        self.addCleanup(srv.server_close)
+        with mock.patch.object(server.ThreadingHTTPServer, "process_request") as let_in, mock.patch.object(srv, "shutdown_request") as sent_away:
+            for host in ("192.168.1.9",) * 3 + ("192.168.1.7",) * 2 + ("192.168.1.8", "127.0.0.1"):
+                srv.process_request(None, (host, 1))
+            self.assertEqual((let_in.call_count, sent_away.call_count), (5, 2))
+            with mock.patch.object(server.ThreadingHTTPServer, "process_request_thread"):
+                srv.process_request_thread(None, ("192.168.1.9", 1))
+            srv.process_request(None, ("192.168.1.8", 1))
+            self.assertEqual(let_in.call_count, 5, "vier sind noch da: zwei andere, einer von .9 und der Container selbst")
 
 
 class RelayTests(RelayBase):
@@ -267,6 +299,16 @@ class AtTheMacTests(RelayBase):
         status, got = self.c.json("POST", "/api/vaults", {"path": "/ganz/woanders"})
         self.assertEqual((status, "compose.yml" in got["error"]), (400, True))
 
+    def test_first_folder_on_an_empty_nas(self):
+        """Ohne Umzug kennt noch niemand einen Ordner. Dann gilt, was compose.yml vorgibt."""
+        for home in (self.home, self.mac):
+            for v in config.load_registry(home):
+                config.remove_vault(home, v.id)
+        for typed in ("/Volumes/Notizen/Haus", "/brains/Notizen/Haus"):
+            with mock.patch.object(config, "add_vault", side_effect=ValueError("nur ein Versuch")) as add:
+                self.c.json("POST", "/api/vaults", {"path": typed})
+            self.assertEqual(add.call_args.args[1], Path("/brains/Notizen/Haus"))
+
     def test_state_and_skills_come_from_the_mac(self):
         status, got = self.c.json("GET", "/api/nas")
         self.assertEqual((status, got["an"], got["erreichbar"], got["host"]), (200, True, True, "127.0.0.1"))
@@ -285,6 +327,11 @@ class PathTests(unittest.TestCase):
                             ("/Users/ich/Notizen/x", "/brains/andere/x"), ("/Volumes/AI_OS/Haus", "/brains/AI_OS/Haus"),
                             ("/Users/ich/Anderes", ""), ("/VolumesX/a", ""), ("/Volumes/../etc", "")):
             self.assertEqual(leitung.translate(here, table), there, here)
+
+    def test_umlauts_however_they_are_put_together(self):
+        one, two = (unicodedata.normalize(form, "Büro") for form in ("NFC", "NFD"))
+        self.assertEqual(leitung.translate(f"/Volumes/{two}/a", [(f"/Volumes/{one}", "/brains/x")]), "/brains/x/a")
+        self.assertEqual(leitung.translate(f"/Volumes/{two}", [("/Volumes", "/brains")]), f"/brains/{one}")
 
     def test_whole_drive(self):
         table = leitung.pairs([self.V("a", "/Volumes/AI_OS")], [{"id": "a", "path": "/brains/AI_OS"}])
@@ -336,7 +383,94 @@ class GoneTests(RelayBase):
         self.assertEqual((got["an"], got["erreichbar"]), (True, False))
 
 
+class RefusedTests(RelayBase):
+    """Die NAS antwortet, lässt diesen Mac aber nicht mehr herein. Der Weg zum Koppeln muss offen bleiben."""
+
+    def setUp(self):
+        super().setUp()
+        self.same_folder()
+        einlesen.reindex(self.mac, "ablage")
+        leitung.save(self.mac, self.link)
+
+    def check(self, sentence):
+        self.assertEqual((self.c.status("GET", "/"), self.c.status("GET", "/static/app.js")), (200, 200))
+        app = self.c.json("GET", "/api/app")[1]
+        self.assertEqual(app["nas_grund"], sentence)
+        self.assertIn("notstand", app)
+        got = self.c.json("GET", "/api/nas")[1]
+        self.assertEqual((got["erreichbar"], got["grund"]), (False, sentence))
+        self.assertEqual(self.c.json("PUT", "/api/settings", {}), (503, {"error": sentence}))
+        with self.assertRaisesRegex(api.ApiError, sentence[:20]):
+            leitung.switch(self.mac, True, NOW)
+        self.assertEqual(self.c.json("PUT", "/api/nas", {"an": False}), (200, {"an": False, "nas_ruht": False}))
+
+    def test_signed_out(self):
+        self.assertNotIn("notstand", self.c.json("GET", "/api/app")[1])
+        anschluss.forget_all(self.home)
+        self.check(leitung.SIGNED_OUT)
+
+    def test_new_certificate(self):
+        self.nas.data = {**self.link, "fingerabdruck": "x" * 43}
+        leitung.save(self.mac, self.nas.data)
+        self.check(leitung.STRANGER)
+
+    def test_comes_back_after_pairing_again(self):
+        anschluss.forget_all(self.home)
+        self.c.status("GET", "/api/app")
+        self.nas.data = {**self.link, "schluessel": anschluss.pair(self.home, *self.code(), NOW)}
+        self.assertNotIn("notstand", self.c.json("GET", "/api/app")[1])
+        self.assertEqual(self.nas.refused, "")
+
+
+class SilenceTests(RelayBase):
+    """Stromausfall auf der NAS: Die Leitung steht noch, aber es kommt nichts mehr."""
+
+    def test_waits_only_as_long_as_it_makes_sense(self):
+        seen = []
+
+        def patience(method, path):
+            handler = vermittler.RelayHandler.__new__(vermittler.RelayHandler)
+            handler.command, handler.path = method, path
+            return handler._patience()
+        for method, path in (("GET", "/api/pulse"), ("GET", "/api/v/a/search?q=x"), ("GET", "/api/runs/x?wait=25"), ("GET", "/api/runs/x?wait=9999"),
+                             ("GET", "/api/runs/x?wait=²"), ("POST", "/api/claude/try")):
+            seen.append(patience(method, path))
+        self.assertEqual(seen, [10, 30, 55, 90, 30, 200])
+
+    def test_window_goes_on_with_its_own_copy(self):
+        self.same_folder()
+        einlesen.reindex(self.mac, "ablage")
+        mute = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(mute.close)
+        real, line = self.nas.connect, []
+
+        def connect():      # erst steht die Leitung, dann ist die NAS stumm
+            if line:
+                raise leitung.Unreachable()
+            line.append(real())
+            line[0].sock = socket.create_connection(mute.getsockname(), timeout=5)
+            return line[0]
+        with mock.patch.object(self.nas, "connect", connect), mock.patch.object(vermittler, "QUICK", 0.2):
+            self.assertTrue(self.c.json("GET", "/api/pulse")[1]["notstand"])
+
+
 class FollowTests(RelayBase):
+    def test_writes_nothing_into_the_folder(self):
+        """INDEX.md schreibt nur die NAS. Was sie nicht einliest, taucht auch am Mac nicht auf."""
+        make_vault(self.root, {"Haus/geheim/b.md": "# Tagebuch\n"})
+        config.update_vault(self.home, "ablage", {"exclude": ["geheim/"], "comment_dir": "Korrekturen"})
+        self.same_folder()
+        self.assertIsNone(config.get_vault(self.mac, "ablage").catalog_path)
+        config.update_vault(self.mac, "ablage", {"catalog": True})      # so kann es aus der Zeit vor dem Umzug noch stehen
+        before = sorted(p.as_posix() for p in self.root.rglob("*"))
+        stop = mock.Mock(wait=mock.Mock(side_effect=[False, True]), is_set=lambda: False)
+        vermittler.follow(self.mac, self.nas, stop)
+        self.assertEqual(sorted(p.as_posix() for p in self.root.rglob("*")), before)
+        v = config.get_vault(self.mac, "ablage")
+        self.assertEqual((v.exclude, v.comment_dir), (["geheim/"], "Korrekturen"))
+        self.assertEqual(self.c.json("GET", "/api/app")[0], 200)
+        self.assertNotIn("Tagebuch", str(store.list_notes(api.db_of(self.mac, "ablage"))))
+
     def test_reads_along_once_a_day(self):
         self.same_folder()
         waits = []
@@ -350,7 +484,7 @@ class FollowTests(RelayBase):
                 return False
         with mock.patch.object(einlesen, "read_in") as read:
             vermittler.follow(self.mac, self.nas, Stop())
-            self.assertEqual([call.args for call in read.call_args_list], [(self.mac, "ablage")] * 2)
+            self.assertEqual(read.call_args_list, [mock.call(self.mac, "ablage", write=False)] * 2)
             waits.clear()
             read.reset_mock()
             self.nas.data = {**self.link, "port": 1}
@@ -395,6 +529,40 @@ class SwitchTests(RelayBase):
         with self.assertRaisesRegex(api.ApiError, "nicht erreichbar"):
             leitung.switch(self.mac, True, NOW)
 
+    def test_rest_is_handed_in_later(self):
+        """Beim Umschalten war die NAS aus. Startet sie wieder, soll sie den Wochenlauf nicht noch einmal machen."""
+        leitung.save(self.mac, {**self.link, "port": 1})
+        leitung.switch(self.mac, False, NOW)
+        waits = []
+
+        def wait(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:     # sie ist wieder da
+                kept = json.loads((self.mac / "nas.json").read_text())
+                (self.mac / "nas.json").write_text(json.dumps({**kept, "port": self.nas_port}))
+            return False
+        leitung.settle(self.mac, mock.Mock(wait=wait))
+        self.assertEqual((waits, pflege.resting(self.home)), ([60, 60], True))
+        with mock.patch.object(leitung.Nas, "ask") as ask:
+            leitung.settle(self.mac, mock.Mock(wait=wait))
+            self.assertEqual(ask.call_count, 0, "einmal reicht")
+
+    def test_rest_is_not_forced_on_a_stranger(self):
+        for left in ({**self.link, "an": True}, {**self.link, "an": False}):
+            leitung.save(self.mac, left)
+            leitung.settle(self.mac, None)
+        leitung.save(self.mac, {**self.link, "an": False, "schluessel": "alt", "ruhe_offen": True})
+        leitung.settle(self.mac, None)
+        self.assertFalse(pflege.resting(self.home))
+
+    def test_waiting_files_are_not_worked_in_twice(self):
+        for home in (self.home, self.mac):
+            einarbeiten.remember(home, "ablage", "Haus", ["Haus/raw/a.pdf"])
+        leitung.switch(self.mac, False, NOW)
+        self.assertEqual((len(einarbeiten.waiting(self.home)), len(einarbeiten.waiting(self.mac))), (0, 1))
+        leitung.switch(self.mac, True, NOW)
+        self.assertEqual(einarbeiten.waiting(self.mac), [])
+
     def test_not_while_claude_works_here(self):
         with mock.patch.object(runs, "active", return_value=["x"]), self.assertRaises(runs.RunBusy):
             leitung.switch(self.mac, True, NOW)
@@ -414,6 +582,36 @@ class RelayWindowTests(RelayBase, WindowBase):
         self.assertIn("Beide auf Version", text)
         with mock.patch.object(leitung, "__version__", "0.9"):
             self.assertIn("Auf dem Mac 0.9, auf der NAS", self.window("return text('#tafel');", self.PAGE))
+
+    def test_older_nas_gets_its_commands(self):
+        on_nas(self)
+        with mock.patch.object(leitung, "__version__", "9.9.9"):
+            text = self.window("return text('#tafel');", self.PAGE)
+        self.assertIn("Erneuere jetzt die NAS", text)
+        self.assertIn("VERSION=9.9.9", text)
+
+    def test_another_mac_put_the_nas_to_rest(self):
+        on_nas(self)
+        leitung.save(self.mac, self.link)
+        pflege.rest(self.home, True, NOW)
+        pflege.save_plan(self.home, "ablage", "Haus", {"an": True, "tag": 6, "zeit": "20:30"}, NOW)
+        self.assertIn("startet gerade nichts von allein", self.window("return text('#tafel');", "#/pflege"))
+        out = self.window("""const before = text('#tafel');
+          press('Wieder von allein arbeiten lassen');
+          await quiet();
+          await until(() => !text('#tafel').includes('nichts von allein'));
+          return before;""", self.PAGE)
+        self.assertIn("nichts von allein", out)
+        self.assertFalse(pflege.resting(self.home))
+
+    def test_signed_out_mac_finds_the_way_back(self):
+        self.same_folder()
+        einlesen.reindex(self.mac, "ablage")
+        anschluss.forget_all(self.home)
+        text = self.window("return [text('#tafel'), $('#tafel details').open];", self.PAGE)
+        self.assertIn("lässt diesen Mac nicht herein", text[0])
+        self.assertTrue(text[1])
+        self.assertIn(leitung.SIGNED_OUT, self.window("return text('#lage');"))
 
     def test_back_to_the_mac(self):
         on_nas(self)

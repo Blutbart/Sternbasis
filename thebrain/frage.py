@@ -88,8 +88,10 @@ def _folder(vault, brain: str) -> tuple:
     return folder, f"{rel}/" if rel else ""
 
 
-def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=subprocess.Popen) -> dict:
-    """Stellt eine Frage und liefert die Zusammenfassung des Laufs. previous: Kennung der Frage davor (Nachfrage)."""
+def ask(home, clock, vault, brain: str, question, *, previous: str = "", alone: bool = False, popen=subprocess.Popen) -> dict:
+    """Stellt eine Frage und liefert die Zusammenfassung des Laufs. previous: Kennung der Frage davor (Nachfrage).
+    alone: Der Fragende darf nur dieses Brain sehen. Claude liest dann auch die Regeldateien der Ordner darüber nicht, in denen
+    die übrigen Brains stehen, und setzt keine Sitzung fort, in der sie schon vorkamen."""
     question = question.strip() if isinstance(question, str) else ""
     if not question or len(question) > QUESTION_MAX:
         raise ValueError(f"Bitte eine Frage eingeben (höchstens {QUESTION_MAX} Zeichen).")
@@ -99,7 +101,7 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=s
         old = get(home, previous)
         if (old["vault"], old["brain"]) != (vault.id, brain):
             raise LookupError("Diese Frage gehört zu einem anderen Brain.")
-        if old["session"] and clock() - datetime.fromisoformat(old["zeit"]) < SESSION_FOR:
+        if old["session"] and not alone and clock() - datetime.fromisoformat(old["zeit"]) < SESSION_FOR:
             resume, prompt = old["session"], auftraege.follow_up(question)
         else:
             prompt = auftraege.ask(today, question, whole, (old["frage"], old["antwort"]))
@@ -116,7 +118,14 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=s
 
     return runs.start(home, clock, path, vault=vault.id, brain=brain, folder=folder, title=question, prompt=prompt,
                       kind="frage", level="lesen", resume=resume, model=stored["model_ask"], max_turns=TURNS,
-                      minutes=MINUTES, hide=hide, after=keep, meta={"frage": question, "nach": previous}, popen=popen)
+                      minutes=MINUTES, hide=hide, skip=_rules_above(folder) if alone else (), after=keep, meta={"frage": question, "nach": previous}, popen=popen)
+
+
+def _rules_above(folder) -> list:
+    """Regeldateien, die Claude Code von selbst aus den Ordnern über dem Startordner lädt. Klammern und andere Zeichen, die in
+    einem Muster etwas bedeuten, ersetzt ein Stern: Mit Schrägstrich davor findet Claude Code 2.1.355 solche Ordner nicht."""
+    above = [re.sub(r"[^\w/. -]+", "*", str(p)).rstrip("/") for p in Path(folder).absolute().parents]
+    return [f"{p}/{name}" for p in above for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**")]
 
 
 def context(home, vid: str, brain: str, links=None) -> RenderContext:

@@ -158,6 +158,7 @@ class RunTests(unittest.TestCase):
         self.assertFalse(self.entries()[0]["token"])
         env = claude_code.child_env("/a/b/claude", {"PATH": "/usr/bin", "THEBRAIN_TOKEN": "t", "HOME": "/h"})
         self.assertNotIn("THEBRAIN_TOKEN", env)
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1", "sonst wandert Wissen von einem Brain ins nächste")
         self.assertTrue(env["PATH"].startswith("/a/b" + os.pathsep))
         self.assertIn("/opt/homebrew/bin", env["PATH"].split(os.pathsep))
 

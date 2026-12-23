@@ -159,7 +159,7 @@ function claude(box, { alive }) {
         : h('li.offen', icon('open'), h('div', h('b', 'Der Schlüssel fehlt')))),
     (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
       h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
-      h('li', 'Starte den Container neu.')),
+      h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.')),
     key.da && h('div.reihe', button('Verbindung prüfen', async () => {
       show(answer, 'Claude bekommt eine winzige Frage.');
       try {
@@ -392,7 +392,7 @@ async function nas(box, { alive }) {
 
   async function turn(on) {
     const done = await api('PUT', '/api/nas', { an: on });
-    if (!on && !done.nas_ruht) await ask('Halte den Container auf der NAS an', 'Die NAS war nicht zu erreichen. Läuft der Container später weiter, startet er den Wochenlauf ein zweites Mal.', 'Verstanden');
+    if (!on && !done.nas_ruht) await ask('Halte den Container auf der NAS an', 'Die NAS war nicht zu erreichen. Der Mac sagt ihr Bescheid, sobald sie wieder da ist. Ist er dann aus, startet der Container den Wochenlauf ein zweites Mal.', 'Verstanden');
     restart(on ? 'Ab jetzt arbeitet The Brain auf der NAS.' : 'Ab jetzt arbeitet The Brain wieder auf diesem Mac. Der Wochenlauf zählt ab heute neu.');
   }
 
@@ -401,7 +401,7 @@ async function nas(box, { alive }) {
     const pair = async () => {
       const done = await post('/api/nas/pair', { zeile: line.value });
       if (done.an) return restart('Der Mac ist gekoppelt. Ab jetzt arbeitet The Brain auf der NAS.');
-      notify('Gekoppelt. Auf der NAS ist noch kein Ordner eingetragen, zieh zuerst die App-Daten um.');
+      notify('Gekoppelt. Auf der NAS ist noch kein Ordner eingetragen. Zieh zuerst die App-Daten um, oder schalte um und binde die Ordner danach neu ein.');
       return nas(box, { alive });
     };
     return h('div', h('label.feld', h('span', 'Zeile aus dem Container'), line, h('small', 'Die Zeile gibt dir auf der NAS der Befehl „koppeln“. Sie gilt einmal und zehn Minuten.')),
@@ -416,13 +416,20 @@ async function nas(box, { alive }) {
   } else {
     const same = state.version === state.nas_version;
     show(box, h('ul.pruef',
-      h(state.erreichbar ? 'li' : 'li.offen', icon(state.erreichbar ? 'check' : 'open'), h('div', h('b', state.erreichbar ? 'The Brain läuft auf der NAS' : 'Die NAS ist nicht erreichbar'),
-        h('p.leise', state.erreichbar ? `Verschlüsselt verbunden mit ${state.host}.` : `Unter ${state.host} antwortet niemand. Läuft der Container, und bist du zu Hause oder im VPN? Bis dahin zeigt der Mac seinen letzten Stand.`))),
+      h(state.erreichbar ? 'li' : 'li.offen', icon(state.erreichbar ? 'check' : 'open'), h('div', h('b', state.erreichbar ? 'The Brain läuft auf der NAS' : state.grund ? 'Die NAS lässt diesen Mac nicht herein' : 'Die NAS ist nicht erreichbar'),
+        h('p.leise', state.erreichbar ? `Verschlüsselt verbunden mit ${state.host}.` : state.grund ? `${state.grund} Bis dahin zeigt der Mac seinen letzten Stand.` : `Unter ${state.host} antwortet niemand. Läuft der Container, und bist du zu Hause oder im VPN? Bis dahin zeigt der Mac seinen letzten Stand.`))),
       state.erreichbar && h(same ? 'li' : 'li.offen', icon(same ? 'check' : 'open'), h('div', h('b', same ? `Beide auf Version ${state.version}` : 'Zwei verschiedene Versionen'),
-        !same && h('p.leise', `Auf dem Mac ${state.version}, auf der NAS ${state.nas_version}. Bring beide auf denselben Stand.`)))),
+        !same && h('p.leise', `Auf dem Mac ${state.version}, auf der NAS ${state.nas_version}. ${state.nas_alt ? 'Erneuere jetzt die NAS.' : 'Erneuere jetzt die Mac-App.'}`)))),
+    state.erreichbar && state.nas_alt && nasCommands(state.version),
+    state.ruht && h('div', h('p.hinweis', 'Auf der NAS startet gerade nichts von allein, auch nicht der Wochenlauf. Ein Mac hat sie zur Ruhe geschickt, weil er wieder selbst arbeitet.'),
+      h('div.reihe', button('Wieder von allein arbeiten lassen', async () => {
+        await api('PUT', '/api/nas', { an: true });
+        app.info.ruht = false;
+        return nas(box, { alive });
+      }))),
     h('div.reihe', button('Wieder auf diesem Mac arbeiten', async () => {
       if (await ask('Zurück auf den Mac?', 'The Brain arbeitet dann wieder nur, wenn der Mac an ist. Deine Seiten bleiben, wie sie sind. Fragen, Einstellungen und Sicherungen von der NAS bleiben dort.', 'Umschalten')) await turn(false);
-    }, { kind: 'still' })), h('details', h('summary', 'Neu koppeln'), h('p', 'Nur nötig, wenn du die NAS neu eingerichtet hast.'), pairing()));
+    }, { kind: 'still' })), h('details', { open: Boolean(state.grund) }, h('summary', 'Neu koppeln'), h('p', 'Nur nötig, wenn du die NAS neu eingerichtet oder diesen Mac dort abgemeldet hast.'), pairing()));
   }
   return {};
 }
@@ -440,9 +447,11 @@ async function skills(box, { alive }) {
 
 // --- App ---------------------------------------------------------------------------------------------------------------------------------------------------
 /** Auf der NAS holt niemand von selbst eine neue Version: Was dort zu tippen ist, steht fertig da. */
-const updateNas = (version) => h('div', h('p', 'Erneuere zuerst die Mac-App, dann die NAS. Dort im Ordner mit der Datei ', h('code', 'compose.yml'), ':'),
+const updateNas = (version) => h('div', h('p', 'Erneuere zuerst die Mac-App, dann die NAS.'), nasCommands(version));
+
+const nasCommands = (version) => h('div', h('p', 'Auf der NAS im Ordner mit der Datei ', h('code', 'compose.yml'), ':'),
   h('pre', h('code', `sed -i 's/^VERSION=.*/VERSION=${version}/' .env\ndocker compose pull && docker compose up -d`)),
-  h('p.leise', 'Vor dem ersten Start sichert die NAS ihre App-Daten. Klappt etwas nicht, trägst du die alte Nummer wieder ein.'));
+  h('p.leise', 'Vor dem ersten Start sichert die NAS ihre App-Daten. Wie du zur vorigen Version zurückkommst, steht in der Anleitung.'));
 
 async function about(box, { alive }) {
   const line = h('div.leise');

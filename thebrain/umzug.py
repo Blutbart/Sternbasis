@@ -16,7 +16,7 @@ from pathlib import Path
 from . import config, leitung
 
 FOLDERS = ("/Volumes=/brains",)
-TAKE = ("einarbeiten.json", "fragen.json", "laeufe", "pdftext", "pflege.json", "settings.json", "sicherungen", "ui-state.json",
+TAKE = ("fragen.json", "laeufe", "pdftext", "pflege.json", "settings.json", "sicherungen", "ui-state.json",
         "vaults", "vaults.json")
 OF_THE_MAC = ("claude_path", "claude_found")            # in settings.json: Wege, die es nur am Mac gibt
 READ_AGAIN = ("index.sqlite", "report.json")            # in vaults/: entsteht beim ersten Einlesen neu

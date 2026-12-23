@@ -252,6 +252,7 @@ def question_ask(c: Call) -> dict:
     v = c.vault()
     c.root(v)
     run = frage.ask(c.home, c.clock, v, c.brain(v, whole=True), c.text("question"), previous=c.text("previous", True),
+                    alone=c.fenced,
                     popen=c.services.popen)
     return {"id": run["id"]}
 

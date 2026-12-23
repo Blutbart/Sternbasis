@@ -36,7 +36,7 @@ Mit kommen Ordnerliste, Einstellungen, Wochenpläne, Läufe, Fragen, Sicherungen
 
 Die Kopie auf dem Schreibtisch brauchst du danach nicht mehr.
 
-Ohne diesen Schritt fängt die NAS leer an: Leg dann `/volume1/the-brain/daten` selbst an und binde die Ordner später in der App ein.
+Ohne diesen Schritt fängt die NAS leer an: Leg dann `/volume1/the-brain/daten` selbst an. Nach dem Koppeln schaltest du unter **Einstellungen → NAS** um und bindest die Ordner in der App neu ein, so wie sie am Mac unter `/Volumes` heißen.
 
 ## 3. Einrichten [NAS]
 
@@ -84,7 +84,7 @@ Im Heimnetz ist diese Verbindung nicht verschlüsselt. Unterwegs nimm dein VPN. 
 
 ## Aktualisieren
 
-Erst die Mac-App, dann die NAS, beide auf dieselbe Version. Die App zeigt die fertigen Befehle unter **Einstellungen → App**:
+Erst die Mac-App, dann die NAS, beide auf dieselbe Version. Die App zeigt die fertigen Befehle unter **Einstellungen → App** und danach unter **Einstellungen → NAS**:
 
 ```
 sed -i 's/^VERSION=.*/VERSION=1.1.1/' .env
@@ -101,6 +101,8 @@ ls daten/vor-update
 tar -xzf daten/vor-update/<Datei> -C daten
 docker compose up -d
 ```
+
+Einstellungen, Fragen und Läufe sind danach auf dem Stand von vor dem Update. Deine Seiten, die gekoppelten Geräte und der Terminplan der Pflege bleiben, wie sie sind.
 
 ## Sichern
 
@@ -121,7 +123,7 @@ Deine Seiten bleiben, wie sie sind. Fragen, Läufe und Einstellungen aus der Zei
 
 ## Einen Mac abmelden [NAS]
 
-`docker exec the-brain python3 -m thebrain koppeln --alle-trennen` meldet jeden Mac ab, etwa wenn einer verloren geht.
+`docker exec the-brain python3 -m thebrain koppeln --alle-trennen` meldet jeden Mac ab, etwa wenn einer verloren geht. Sieh danach unter **Einstellungen → iPhone und iPad** nach, ob dort nur Geräte stehen, die du kennst: Ein gekoppelter Mac darf auch Geräte koppeln.
 
 ## Wenn etwas hakt
 
@@ -130,6 +132,8 @@ Deine Seiten bleiben, wie sie sind. Fragen, Läufe und Einstellungen aus der Zei
 | „darf der Container nicht schreiben“ im Protokoll | `daten` oder `papierkorb` gehören nicht dem Benutzer aus `BENUTZER`. Prüf es mit `ls -ln`. |
 | Die App findet die NAS nicht | Läuft der Container (`docker compose ps`)? Stimmt `ADRESSE`? Sperrt die Firewall der NAS 27246 oder 27247? |
 | „antwortet nicht deine NAS, sondern etwas anderes“ | Die App-Daten der NAS sind neu, oder ein anderes Gerät hat die Adresse. Kopple den Mac neu. |
+| „lässt diesen Mac nicht herein“ | Der Mac wurde abgemeldet, oder es sind mehr als fünf gekoppelt. Kopple ihn neu. |
+| „Auf der NAS startet gerade nichts von allein“ | Ein Mac arbeitet wieder selbst. Der Knopf darunter weckt die NAS. |
 | Claude Code fehlt | Der Container braucht beim ersten Start Internet und versucht es von selbst weiter. |
 | Claude lehnt den Schlüssel ab | Erneuer ihn wie oben. Achte darauf, dass er ohne Leerzeichen in einer Zeile steht. |
 

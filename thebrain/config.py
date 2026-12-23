@@ -147,7 +147,7 @@ def _alone(fn):
 # --- Eingebundene Ordner ------------------------------------------------------------------------------------------
 @_alone
 def add_vault(home: Path, path: Path, name: "str | None" = None, catalog: bool = False) -> VaultConfig:
-    folder = Path(path).expanduser()
+    folder = on_disk(Path(path).expanduser())
     if not folder.is_dir():
         raise ValueError(f"Ordner nicht gefunden: {folder}")
     resolved = str(folder.resolve())
@@ -169,7 +169,30 @@ def adopt_vault(home: Path, vault_id: str, name: str, path: Path) -> None:
     """Trägt einen Ordner mit der Kennung ein, die er auf der NAS hat."""
     vaults = load_registry(home)
     if not any(v.id == vault_id or v.path == str(path) for v in vaults):
-        _save_registry(home, [*vaults, VaultConfig(id=vault_id, name=name, path=str(path))])
+        _save_registry(home, [*vaults, VaultConfig(id=vault_id, name=name, path=str(path), catalog_path=None)])
+
+
+def on_disk(path: Path) -> Path:
+    """Derselbe Ordner so, wie er auf der Platte heißt: Ein ä ist dort mal ein Zeichen, mal a und zwei Punkte. Der Mac macht
+    keinen Unterschied, Linux schon. Gibt es ihn nicht, kommt der Pfad unverändert zurück."""
+    cur = Path(path.anchor)
+    for part in path.parts[1:] if path.is_absolute() and not path.exists() else ():
+        try:
+            cur /= next(x for x in sorted(os.listdir(cur)) if unicodedata.normalize("NFC", x) == unicodedata.normalize("NFC", part))
+        except (OSError, StopIteration):
+            return path
+    return cur if cur != Path(path.anchor) else path
+
+
+@_alone
+def find_again(home: Path) -> None:
+    """Nach dem Umzug: trägt Ordner so ein, wie sie auf dieser Platte heißen."""
+    vaults = load_registry(home)
+    found = [str(on_disk(Path(v.path))) for v in vaults]
+    if found != [v.path for v in vaults]:
+        for v, path in zip(vaults, found):
+            v.path = path
+        _save_registry(home, vaults)
 
 
 def _pick(vaults: list, vault_id: str) -> VaultConfig:

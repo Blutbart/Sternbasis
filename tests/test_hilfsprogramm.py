@@ -19,8 +19,10 @@ HELPER = str(Path(hilfsprogramm.__file__))
 FAKE = r'''#!%s
 import os, sys
 tool, args = os.path.basename(sys.argv[0]), sys.argv[1:]
-with open(os.environ["RUFE"], "a") as f:
+with open(os.path.join(os.path.dirname(sys.argv[0]), "..", "rufe.txt"), "a") as f:
     f.write(" ".join([tool, *args]) + "\n")
+if "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
+    sys.exit("Der Schlüssel gehört hier nicht her")
 source = {"pdfinfo": -1, "pdftotext": -2, "pdftoppm": -2, "tesseract": 0}[tool]
 data = open(args[source], encoding="utf-8").read()
 if data.startswith("GEHEIM"):
@@ -69,7 +71,7 @@ class ReadingTests(Base):
             (tools / name).write_text(FAKE % sys.executable, encoding="utf-8")
             (tools / name).chmod(0o755)
         self.calls = self.base / "rufe.txt"
-        self.env(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", RUFE=str(self.calls))
+        self.env(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", CLAUDE_CODE_OAUTH_TOKEN="erfunden")
 
     def read(self, data, mode="pdf"):
         return pdftext.run_helper([HELPER], self.file("a.pdf", data), mode)

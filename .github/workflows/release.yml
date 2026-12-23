@@ -5,7 +5,47 @@ on:
 permissions:
   contents: write
 jobs:
+  # Das Abbild für die NAS, für Intel und ARM. Die Adresse steht in nas/compose.yml.
+  nas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tag und Version vergleichen
+        run: |
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' thebrain/__init__.py)
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME passt nicht zur Version $VERSION in thebrain/__init__.py." >&2
+            exit 1
+          fi
+      - name: Prüfen, bevor es jemand bekommt
+        run: |
+          docker build -f nas/Dockerfile -t the-brain:pruefung .
+          python3 nas/pruefen.py the-brain:pruefung
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130      # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f    # v3
+      - name: Abbild bereitstellen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build -f nas/Dockerfile --platform linux/amd64,linux/arm64 --push \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            -t "ghcr.io/blutbart/the-brain:${GITHUB_REF_NAME#v}" .
+      - name: Kann es jeder laden?
+        run: |
+          docker logout ghcr.io
+          docker manifest inspect "ghcr.io/blutbart/the-brain:${GITHUB_REF_NAME#v}" > /dev/null ||
+            echo "::warning::Das Abbild ist noch privat. Auf GitHub unter Packages, the-brain, Package settings einmal auf öffentlich stellen."
+
   release:
+    needs: nas      # Erst das Abbild: Sonst rät die App zu einer Version, die es für die NAS noch nicht gibt.
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -27,29 +67,3 @@ jobs:
         run: |
           ZIP=$(ls "$HOME/Library/Caches/thebrain-build/"*.zip)
           gh release create "$GITHUB_REF_NAME" "$ZIP" --notes-file .github/release-text.md --generate-notes --title "The Brain 2.0 $GITHUB_REF_NAME"
-
-  # Dasselbe für die NAS, für Intel und ARM. Die Adresse steht in nas/compose.yml.
-  nas:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prüfen, bevor es jemand bekommt
-        run: |
-          docker build -f nas/Dockerfile -t the-brain:pruefung .
-          python3 nas/pruefen.py the-brain:pruefung
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - name: Abbild bereitstellen
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx build -f nas/Dockerfile --platform linux/amd64,linux/arm64 --push \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.licenses=MIT" \
-            -t "ghcr.io/blutbart/the-brain:${GITHUB_REF_NAME#v}" .

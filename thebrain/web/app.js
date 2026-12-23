@@ -217,7 +217,7 @@ function showStatus() {
   if (!vault) return tell(isDevice() ? 'Hier ist noch nichts zu sehen. Wähl am Mac unter Einstellungen, iPhone und iPad aus, welche Brains dieses Gerät zeigt.' : null);
   if (vault.running) return tell(vault.total ? `${vault.name} wird eingelesen, ${vault.done} von ${plural(vault.total, 'Seite', 'Seiten')}.` : `${vault.name} wird eingelesen.`);
   const run = app.runs.find(ofBrain) ?? app.runs[0], parts = [];
-  if (app.info.notstand !== undefined) parts.push(`Die NAS ist gerade nicht erreichbar. Du siehst den Stand dieses Macs${app.info.notstand && ` von ${moment(app.info.notstand)}`}. Ändern geht erst wieder, wenn sie da ist.`);
+  if (app.info.notstand !== undefined) parts.push(`${app.info.nas_grund || 'Die NAS ist gerade nicht erreichbar.'} Du siehst den Stand dieses Macs${app.info.notstand && ` von ${moment(app.info.notstand)}`}. Ändern geht erst wieder, wenn sie ${app.info.nas_grund ? 'diesen Mac kennt' : 'da ist'}.`);
   else if (!vault.reachable) parts.push('Der Ordner ist gerade nicht verbunden. Du siehst den Stand vom letzten Einlesen.');
   if (run) parts.push([a(run.kind === 'frage' ? `#/frage/${run.id}` : runHref(run.id), run.checking ? 'Der Lauf wird geprüft' : run.title), run.step ? `: ${run.step}` : '.']);
   else if (app.scene.written) {
@@ -260,7 +260,7 @@ async function take(answer) {
   const other = !app.vault?.running && (app.vault?.gen ?? '') !== app.scene.gen;
   const moved = answer.notstand !== (app.info.notstand !== undefined); // die NAS ist weg oder wieder da
   if (unknown || other || moved) await reload();
-  if (moved) notify(answer.notstand ? 'Die NAS ist gerade nicht erreichbar. Lesen und suchen geht weiter.' : 'Die NAS ist wieder da.');
+  if (moved) notify(answer.notstand ? 'Mit der NAS geht gerade nichts. Lesen und suchen geht weiter.' : 'Die NAS ist wieder da.');
   const mine = app.runs.filter(ofBrain), points = mine.flatMap((run) => run.changed).map((id) => app.scene.byId.get(id)).filter(Boolean);
   app.stage.setWork(mine.some((run) => !run.checking), points);
   const ended = before.filter((id) => !app.runs.some((run) => run.id === id));

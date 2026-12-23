@@ -8,6 +8,7 @@ Neue Version eintragen: „npm view @anthropic-ai/claude-code-linux-x64@<Version
 """
 import base64
 import hashlib
+import json
 import logging
 import os
 import platform
@@ -16,6 +17,8 @@ import tarfile
 import threading
 import urllib.request
 from pathlib import Path
+
+from . import config
 
 log = logging.getLogger("thebrain")
 VERSION = "2.1.355"
@@ -38,7 +41,7 @@ def place(home) -> Path:
 def load(home, machine: str = "", fetch=urllib.request.urlopen) -> Path:
     """Lädt Claude Code, wenn es noch fehlt, und liefert den Pfad. Ältere Fassungen fallen danach weg."""
     goal = place(home)
-    if not goal.is_file():
+    if not _whole(goal):
         machine = machine or platform.machine()
         if machine not in PACKAGES:
             raise OSError(f"Für diesen Prozessor ({machine}) gibt es hier kein Claude Code.")
@@ -54,8 +57,12 @@ def load(home, machine: str = "", fetch=urllib.request.urlopen) -> Path:
                 if not member.isreg() or member.size > SIZE_MAX:
                     raise OSError("Das Paket ist anders aufgebaut als erwartet.")
                 shutil.copyfileobj(archive.extractfile(member), out, PIECE)
+                out.flush()
+                os.fsync(out.fileno())
             os.chmod(fresh / "claude", 0o755)
+            shutil.rmtree(goal.parent, ignore_errors=True)
             os.rename(fresh, goal.parent)
+            config.write_json(goal.with_name("fertig.json"), {"groesse": goal.stat().st_size})
         finally:
             packed.unlink(missing_ok=True)
             shutil.rmtree(fresh, ignore_errors=True)
@@ -63,6 +70,14 @@ def load(home, machine: str = "", fetch=urllib.request.urlopen) -> Path:
         if old != goal.parent and old.is_dir():
             shutil.rmtree(old, ignore_errors=True)
     return goal
+
+
+def _whole(goal: Path) -> bool:
+    """Fiel beim ersten Start der Strom aus, liegt vielleicht nur ein Rest da."""
+    try:
+        return goal.stat().st_size == json.loads(goal.with_name("fertig.json").read_text(encoding="utf-8"))["groesse"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def _download(url: str, goal: Path, wanted: str, fetch) -> None:
