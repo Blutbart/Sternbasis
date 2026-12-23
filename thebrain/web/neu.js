@@ -158,8 +158,8 @@ function openBrainForm(room, { alive }) {
   const radio = (group, value, label, on, pick) => h('label', h('input', { type: 'radio', name: group, value, checked: on, onchange: pick }), h('span', label));
   const name = h('input.eingabe', { type: 'text', placeholder: 'Zum Beispiel Zuhause', maxlength: '80', value: form.name, oninput: (e) => changedForm({ name: e.target.value }) });
 
-  show(room, h('h1', first ? 'Willkommen' : 'Neues Brain'),
-    h('p', first ? ['The Brain zeigt dir dein Wissen und hält es mit Claude aktuell. Leg dein erstes Brain an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
+  show(room, h('h1', first ? 'Dein erstes Brain' : 'Neues Brain'),
+    h('p', first ? ['The Brain zeigt dir dein Wissen und hält es mit Claude aktuell. Leg es hier an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
       : 'Zwei Ordner genügen: raw für deine Originale und wiki für das Wissen, das Claude daraus aufbaut. Dazu Startseite, Index, Log und Regeln, die in jeder Sitzung gelten.'),
     h('label.feld', h('span', 'Name'), name),
     h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: 'Ein Satz, damit Claude weiß, was hierher gehört', value: form.purpose, oninput: (e) => changedForm({ purpose: e.target.value }) })),

@@ -12,11 +12,11 @@ from .config import load_registry, write_json
 VIEWS = ("station", "liste")
 # der erste Wert ist der Standard
 CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large")}
-SWITCHES = {"motion": True, "names": True, "sound": False}
+SWITCHES = {"motion": True, "names": True, "sound": False, "scenes": True}
 GLASS_MAX = 100
 VAULTS_MAX = 50
 # Listen je Ordner {Kennung: [Eintrag, …]} mit Höchstzahl
-LISTS = {"recent": 20, "favorites": 500, "trash_marks": 500, "care_hidden": 2000}
+LISTS = {"recent": 20, "favorites": 500, "trash_marks": 500, "care_hidden": 2000, "tools": 1000}
 ENTRY_MAX = 1000
 
 _lock = threading.Lock()

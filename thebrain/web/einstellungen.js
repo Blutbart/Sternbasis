@@ -1,5 +1,6 @@
 // Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, Skills und MCP-Server, die App selbst.
 import { api, ask, bytes, button, copy, diffView, get, h, icon, listed, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
+import { play } from './alltag.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
 import { app, inVault, look, vaultUrl } from './zustand.js';
 
@@ -119,7 +120,8 @@ function appearance(box) {
     choice('Startansicht', 'ansicht', [['station', 'Station'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
     tick('Namen an der Station zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur die Station, praktisch, wenn jemand mitschaut.'),
     tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Die Station steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'),
-    tick('Geräusche', now.sound, (sound) => changeLook({ sound }), 'Leise Klänge zu den Ereignissen: Triebwerke, Funken, das Summen der Station.'));
+    tick('Kurze Szenen im Alltag', now.scenes, (scenes) => changeLook({ scenes }), 'Geschieht etwas, siehst du es draußen an der Station: Beim Wochenlauf fliegt der Wartungstrupp aus, eine geänderte Regel wird neu geschmiedet. Ohne Bewegung gibt es auch keine Szenen.'),
+    tick('Geräusche', now.sound, (sound) => changeLook({ sound }), 'Leise Klänge zu Ereignissen und Szenen: Triebwerke, Funken, das Summen der Station.'));
   return {};
 }
 
@@ -188,6 +190,7 @@ async function backups(box, { rest: id, alive }) {
       return;
     }
     notify(`Gesichert: ${plural(made.count, 'Datei', 'Dateien')}, ${bytes(made.size)}.`);
+    play('beiboot');
     await draw();
   }
 

@@ -584,6 +584,53 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual(out["hit"], [0, True], "durch ein Loch geht der Strahl ohne Einschlag")
         self.assertEqual(out["fast"], [])
 
+    def test_the_daily_scenes_begin_and_end_cleanly(self):
+        """Kurze Szenen im Alltag: Nichts steht ohne Zahl da, jede hört auf, und zum Schluss ist kein Schiff mehr in der Nähe."""
+        out = self.play("""const { SCENES, clockOf, dress } = await import('./alltag.js'), { loadCrew } = await import('./wartung.js'), { loadArrival } = await import('./wurmloch.js');
+          const { loadBoats } = await import('./beiboot.js'), { loadExperts } = await import('./fachleute.js'), { loadChannels } = await import('./warpkanal.js');
+          const stories = { wartungstrupp: loadCrew(null, shape, null), wurmloch: loadArrival(null, shape), beiboot: loadBoats(null, shape, null), fachleute: loadExperts([{ kind: 'skill', name: 'a' }], shape), warpkanal: loadChannels([{ kind: 'mcp', name: 'b' }], shape) }, seen = {};
+          for (const [id, story] of Object.entries(stories)) {
+            const scene = SCENES[id], long = scene.acts.reduce((sum, [d]) => sum + d, 0), bad = [];
+            let jumps = 0, before = null, last = [], far = 0;
+            for (let i = 0; i < long * 50; i++) {
+              const s = i / 50, now = clockOf(scene, s);
+              story.set(now.t, now.more);
+              const { ships, flares } = dress(scene, story.now(), s, long, now.cut), size = (m) => Math.hypot(m[0], m[1], m[2]) * 230;
+              if ([...ships.flatMap((x) => [...x.matrix, ...x.at()]), ...(flares ?? []).flatMap((f) => [...f.p, f.force])].some((v) => !Number.isFinite(v))) bad.push(s);
+              const sum = scene.small ? 4 * ships.reduce((all, x) => all + Math.min(1, size(x.matrix)), 0) / Math.max(1, ships.length) : ships.length; // kleine Schiffe schrumpfen, sie verschwinden nicht
+              if (before !== null && Math.abs(sum - before) > 1.05) jumps++;
+              before = sum;
+              last = ships.map((x) => size(x.matrix) < 0.1 ? 99 : Math.hypot(...x.matrix.slice(12, 15)));
+            }
+            seen[id] = { long, bad, jumps, near: Math.min(99, ...last) > 2.2, over: clockOf(scene, long + 0.01) };
+          }
+          const crew = SCENES.wartungstrupp;
+          return { stories: [], seen, stay: [clockOf(crew, 300, true).t, clockOf(crew, 300, true).waiting, clockOf(crew, 300, false, 286).t > 71, clockOf(crew, 6, true).cut] };""")
+        for name, scene in out["seen"].items():
+            self.assertEqual((scene["bad"], scene["jumps"], scene["near"], scene["over"]), ([], 0, True, None), name)
+            self.assertLess(scene["long"], 50, name)
+        self.assertEqual(out["stay"], [64, True, True, 0], "der Trupp bleibt, solange der Lauf dauert")
+
+    def test_a_changed_rule_is_forged_again(self):
+        """Welche Felder leuchten, wenn sich Regeln ändern, und was dazu gesagt wird."""
+        out = self.run_js("alltag.js", "changedRules, tellRules", """await (async () => {
+          const { forgeAt, PANE_OF } = await import('./angriff.js');
+          const rules = Array.from({ length: 12 }, (_, i) => ({ text: `Regel ${i}` })), titles = rules.map((_, i) => `Titel ${i}.`);
+          const answer = (texts, gone = [], extra = []) => ({ rules: [...texts, ...extra].map((text) => ({ text })), shield: { fields: titles.map((title, i) => ({ title, there: !gone.includes(i), rule: gone.includes(i) ? null : i })), extra: extra.map((_, i) => 12 + i) } });
+          const plain = rules.map((r) => r.text), other = plain.map((t, i) => (i === 3 ? 'Anders' : t)), now = (a, b) => changedRules(a, b), full = answer(plain);
+          const cases = [now(full, full), now(full, answer(other)), now(answer(plain, [8]), full), now(full, answer(plain, [8])), now(full, answer(plain, [], ['Eigene'])), now(answer(plain, [], ['Eigene']), full), now(full, answer(other, [8]))];
+          const there = Array(12).fill(true), at = (kind, t) => forgeAt(t, there.map((v, i) => (i === 3 && kind === 'weg' ? false : v)), [{ field: 3, kind }]), pane = (kind, t) => +at(kind, t).panes[PANE_OF[3]].toFixed(2);
+          return { cases, said: cases.slice(1).map((c) => tellRules(c, titles)), panes: ['anders', 'neu', 'weg'].map((kind) => [1.65, 2.5, 6, 9].map((t) => pane(kind, t))), others: +at('anders', 5).panes[PANE_OF[6]].toFixed(2),
+            finite: Array.from({ length: 180 }, (_, i) => at('anders', i / 20)).every((s) => [...s.panes, ...s.glow, ...s.flares.flatMap((f) => [...f.p, f.force]), ...s.sparks.flatMap((f) => [...f.p, f.age])].every(Number.isFinite)) };
+        })()""")
+        self.assertEqual(out["cases"][0], [])
+        self.assertEqual([[(c["field"], c["kind"]) for c in case] for case in out["cases"][1:]],
+                         [[(3, "anders")], [(8, "neu")], [(8, "weg")], [(10, "anders")], [(10, "anders")], [(3, "anders"), (8, "weg")]])
+        self.assertEqual(out["said"], ["„Titel 3“ ist neu geschmiedet.", "„Titel 8“ ist dazugekommen.", "„Titel 8“ fehlt jetzt.", "Eine eigene Regel ist dazugekommen.",
+                                       "Eine eigene Regel fehlt jetzt.", "Zwei Felder im Schild haben sich geändert."])
+        self.assertEqual(out["panes"], [[1, 0, 1, 0], [0, 0, 1, 0], [1, 0, 0, 0]])
+        self.assertEqual((out["others"], out["finite"]), (1, True))
+
     def test_dates_read_like_speech(self):
         out = self.run_js("basis.js", "ago, today, dayOf, longDate, moment, lasting, plural, listed, bytes", """{
           ago: [0, 1, 5, 13, 14, 59, 60, 364, 365, 547, 548, 1100].map((n) => ago(today() - n)),

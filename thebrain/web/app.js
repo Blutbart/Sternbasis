@@ -1,5 +1,6 @@
 // Einstieg: Kopf, Orte, Tafel, Menüs und der Takt, in dem die Oberfläche beim Kern nachfragt.
 import { $, $$, ApiError, button, get, h, icon, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
+import { endScene, followRules, followRuns, followTools } from './alltag.js';
 import { openArea, openShelf } from './bereich.js';
 import { createStage } from './buehne.js';
 import { acceptDrops, openInbox } from './eingang.js';
@@ -17,6 +18,7 @@ import { openRules } from './regeln.js';
 import { openOriginal, openPage } from './seite.js';
 import { openSearch } from './suche.js';
 import { peek } from './vorblick.js';
+import { greet } from './willkommen.js';
 import { timeTravel } from './zeit.js';
 import { app, areaHref, choose, go, inBrain, isBrain, isDevice, loadInfo, loadScene, look, originalHref, pageHref, pages, remember, route, runHref } from './zustand.js';
 
@@ -67,6 +69,7 @@ function applyLook() {
     if (!stage.ready && app.stage === stage) setView('liste', false);
   });
   stage.setMotion(motion);
+  if (!motion || !look().scenes) endScene();
   stage.setNames(names);
   if (route().name === 'station') stage.setGlass(glass / 100);
 }
@@ -91,6 +94,7 @@ async function enter() {
     else a.removeAttribute('aria-current');
   }
   body.classList.toggle('offen', Boolean(place.open));
+  greetNew();
   if (!place.open) {
     app.stage.look('home');
     showStatus();
@@ -126,6 +130,10 @@ async function enter() {
   if (back) panel.scrollTop = scrolled.get(location.hash) ?? 0;
   else if (!room.contains(document.activeElement)) panel.focus({ preventScroll: true });
 }
+
+/** Noch kein Ordner eingebunden, und die Station ist zu sehen */
+const greetNew = () => greet(route().name === 'station' && firstDay());
+const firstDay = () => !app.info.vaults.length && !isDevice() && !small && app.stage === spaceStage;
 
 function placeOf(name) {
   const place = PLACES[name] ?? PLACES.station;
@@ -213,6 +221,7 @@ async function loadNews() {
     if (turn !== app.scene) return;
     news = { questions: care.questions.length, next: care.plan.an ? care.plan.naechster : '', rules: rules.checks.filter((c) => !c.ok).length };
     showStatus();
+    followRules(rules);
   } catch {
     news = null; // Ordner nicht erreichbar: Das steht schon in der Lage
   }
@@ -247,7 +256,7 @@ function showStatus() {
 }
 
 // --- Takt: Was hat sich im Kern getan? ---------------------------------------------------------------------------------------------------
-let timer = 0, misses = 0, pulsing = false;
+let timer = 0, misses = 0, pulsing = false, first = true;
 
 async function pulse() {
   clearTimeout(timer);
@@ -276,6 +285,8 @@ async function take(answer) {
   if (unknown || other) await reload();
   const mine = app.runs.filter(ofBrain), points = mine.flatMap((run) => run.changed).map((id) => app.scene.byId.get(id)).filter(Boolean);
   app.stage.setWork(mine.some((run) => !run.checking), points);
+  followRuns(mine.filter((run) => !run.checking), first);
+  first = false;
   const ended = before.filter((id) => !app.runs.some((run) => run.id === id));
   if (ended.length) loadNews();
   if (shell && !small) for (const id of ended) tellDone(id);
@@ -418,6 +429,7 @@ export async function setView(view, save = true) {
   if (save) remember({ view }).catch((error) => notify(error.message));
   if (!app.scene) return;
   applyLook();
+  greetNew();
   app.stage.setContent(app.scene);
   if (current?.changed) await current.changed();
   else app.stage.look('home');
@@ -459,7 +471,7 @@ function wireHeader() {
 // --- Mac-App -----------------------------------------------------------------------------------------------------------------------------------------------------
 /** Diese Namen ruft mac/Sources/main.swift auf. */
 window.TheBrain = {
-  windowFocused: () => app.scene && pulse(), // kommt auch, bevor alles geladen ist
+  windowFocused: () => app.scene && (pulse(), followTools()), // kommt auch, bevor alles geladen ist
   notice: (text) => notify(text),
   go: (hash) => go(hash),
   reindex: () => readAgain().catch((error) => notify(error.message)),
@@ -508,12 +520,13 @@ async function start() {
     applyLook();
   }
   addEventListener('hashchange', enter);
-  if (!app.info.vaults.length && !isDevice() && route().name === 'station') history.replaceState(null, '', '#/neu');
+  if (!app.info.vaults.length && !isDevice() && !firstDay() && route().name === 'station') history.replaceState(null, '', '#/neu');
   await enter();
   body.classList.remove('laedt');
   if (app.info.error) notify(app.info.error);
   tellShell('uiReady');
   timer = setTimeout(pulse, 1000);
+  if (!small) setTimeout(followTools, 5000); // erst soll die Station dastehen
 }
 
 start().catch((error) => {

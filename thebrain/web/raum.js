@@ -209,7 +209,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
   const shape = shapeOf(model);
-  let optics = null, station = null, dressed = null, sight = null, warp = 0, guest = null, lightFrom = null, casts = null, nearest = 0.05; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen, ein Ereignis (siehe ereignisse.js), seine Lichtrichtung, die Schattenkarten, ab dieser Entfernung wird gezeichnet
+  let optics = null, station = null, dressed = null, sight = null, warp = 0, guest = null, beside = false, lightFrom = null, casts = null, nearest = 0.05; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen, ein Ereignis (siehe ereignisse.js), seine Lichtrichtung, die Schattenkarten, ab dieser Entfernung wird gezeichnet
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -602,7 +602,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     look();
     if (!station) return; // die Bilder sind noch unterwegs
     for (const off of [gl.CULL_FACE, gl.DEPTH_TEST, gl.BLEND]) gl.disable(off);
-    Object.assign(sight, { bare: Boolean(guest) }, guest?.lamp?.());
+    Object.assign(sight, { bare: Boolean(guest) && !beside }, guest?.lamp?.());
     station.choose(sight, coarse);
     guest?.choose(sight, coarse);
     const own = cast();
@@ -652,6 +652,9 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.enable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST); // Schiffe bleiben fest und verdecken, was dahinter liegt
     gl.depthMask(false);
+    guest?.solid(sight, station.light, station.look);
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
     drawHull(setHull(), true);
     const lines = setFibres();
     fibres(lines, false, cam.glass * cam.pages);
@@ -667,6 +670,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       points(cam.pages);
       gl.depthFunc(gl.GREATER);
       points(cam.glass * 0.8 * cam.pages);
+      gl.depthFunc(gl.LEQUAL);
     }
   }
 
@@ -681,6 +685,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       guest.over({ ...sight, focus: cam.focus, blur: cam.blur * height, most: Math.max(4, height / 22) }, station.look.day, true);
+      for (const off of [gl.DEPTH_TEST, gl.BLEND]) gl.disable(off); // sonst fällt das fertige Bild durch die Tiefenprüfung
     }
     optics.finish({ image: target.image, veil: guest && target.veil.image, shell: guest?.halo, depth: target.deep }, sight, { body: guest?.body,
       focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background });
@@ -790,10 +795,12 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, ray, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape, eyeOf,
     get dressed() { return dressed; },
     set warp(value) { warp = value; },
-    /** Etwas, das für eine Weile mit im Bild ist, zum Beispiel das Würfelschiff. make bekommt die Helfer der Grafikkarte. null: wieder fort */
-    invite(make) {
+    /** Etwas, das für eine Weile mit im Bild ist, zum Beispiel das Würfelschiff. make bekommt die Helfer der Grafikkarte. null: wieder fort.
+     *  among: Es kommt nur dazu, Namen und Tafel bleiben stehen */
+    invite(make, among = false) {
       guest?.release();
       if (!make) optics.forget();
+      beside = among;
       guest = make && make({ gl, program, buffer, random: sequence });
       return guest;
     },

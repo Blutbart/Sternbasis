@@ -81,13 +81,14 @@ async function backupsOf() {
 
 /** Spielt ein Ereignis. Der Rückgabewert beendet es (für den Wechsel des Orts). */
 export async function playEvent(id, { alive = () => true } = {}) {
-  const event = [JOURNEY, ...EVENTS].find((e) => e.id === id), { stage } = app;
-  if (!event) return null;
+  const found = [JOURNEY, ...EVENTS].find((e) => e.id === id), { stage } = app;
+  if (!found) return null;
+  const event = app.vault || isDevice() ? found : { ...found, next: ['Dein Brain anlegen', '#/neu'] }; // beim ersten Start gibt es noch nichts anderes zu sehen
   if (!stage.perform) {
     notify('Die Ereignisse brauchen das Bild der Station. Umschalten kannst du oben rechts im Menü.');
     return null;
   }
-  const legs = event === JOURNEY ? journey() : [event], story = await legs[0].load();
+  const legs = found === JOURNEY ? journey() : [event], story = await legs[0].load();
   if (!alive() || app.stage !== stage) return null;
   playing?.end();
   const player = createPlayer(event, legs, story, stage);

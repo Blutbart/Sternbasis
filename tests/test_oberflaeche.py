@@ -460,6 +460,41 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
                                "Fangen wir vorne an. Irgendwo muss dein Wissen ja herkommen.", 1, "Flug 1 von 6: Das Wurmloch",
                                "Flug 6 von 6: Die Fachleute", False, "#/"])
 
+    def test_a_changed_rule_shows_a_short_scene(self):
+        """Ändert sich eine Regel, wird ihr Feld geschmiedet. Nichts ist versperrt, danach ruht das Bild, und ausgeschaltet kommt nichts."""
+        rules = "# Haus\n\n## Regeln\n\n1. **Erst lesen, dann antworten.** So.\n2. **Neues sofort eintragen.** {}\n"
+        self.write("Haus/AGENTS.md", rules.format("Gleich."))
+        einlesen.reindex(self.home, "ablage")
+        change = json.dumps(rules.format("Noch am selben Tag."))
+        code = self.REST + f"""const {{ writeFileSync }} = await import('node:fs');
+          await quiet();
+          film(40);
+          writeFileSync({json.dumps(str(self.root / "Haus/AGENTS.md"))}, {change});
+          TheBrain.reindex();
+          for (let i = 0; i < 40 && !$('#szene'); i++) {{ await beat(); await quiet(); }}
+          const seen = [text('#szene span'), $('#szene a')?.getAttribute('href') ?? '', document.body.classList.contains('offen')];
+          film(12);
+          return [...seen, Boolean($('#szene')), film(60)];"""
+        self.assertEqual(self.window(code, stage=True), ["„Neues sofort eintragen“ ist neu geschmiedet.", "#/ereignis/wuerfel", False, False, True])
+        state.save(self.home, {"appearance": {"scenes": False}})
+        self.write("Haus/AGENTS.md", rules.format("Gleich."))
+        einlesen.reindex(self.home, "ablage")
+        self.assertEqual(self.window(code, stage=True), [None, "", False, False, True])
+
+    def test_the_first_start_offers_the_journey(self):
+        """Ohne Ordner grüßt die Station. Von dort geht es auf die Reise oder gleich zum neuen Brain, und die Reise endet auch dort."""
+        config.remove_vault(self.home, "ablage")
+        out = self.window(self.REST + """const links = (where) => $$(`${where} a`).map((a) => a.getAttribute('href')), seen = [text('#gruss h1'), links('#gruss')];
+          TheBrain.go('#/ereignis/reise');
+          await until(() => $('#ereignis'));
+          seen.push(Boolean($('#gruss')), links('#ereignis .unten .reihe'));
+          TheBrain.go('#/');
+          await until(() => !$('#ereignis'));
+          seen.push(Boolean($('#gruss')));
+          await goTo('#/neu');
+          return [...seen, Boolean($('#gruss')), text('#tafel h1')];""", stage=True)
+        self.assertEqual(out, ["Willkommen an Bord", ["#/ereignis/reise", "#/neu"], False, ["#/neu", "#/"], True, False, "Dein erstes Brain"])
+
     def test_an_event_needs_the_picture_of_the_station(self):
         out = self.window("""TheBrain.go('#/ereignis/wuerfel');
           await until(() => text('#meldung'));

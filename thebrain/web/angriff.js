@@ -213,3 +213,44 @@ export async function loadAttack(rules) {
     },
   };
 }
+
+// --- Im Alltag: Eine Regel hat sich geändert ------------------------------------------------------------------------------------------------
+const HOT = [1, 0.55, 0.22], FORGE = [2.4, 5.2], DOWN = [7.2, 9]; // Sekunden: Das Feld geht auf und schließt sich neu, dann schläft der Schild wieder ein
+
+/** Der Schild zur Sekunde t, ohne Schiff. there: Welche der zwölf Regeln stehen jetzt da? kinds: siehe changedRules in alltag.js */
+export function forgeAt(t, there, kinds) {
+  const panes = new Float32Array(12), glow = new Float32Array(12), flares = [], sparks = [], down = 1 - smooth(...DOWN, t);
+  there.forEach((is, field) => { panes[PANE_OF[field]] = is ? smooth(0.2 + 0.09 * field, 1.5 + 0.09 * field, t) * down : 0; });
+  kinds.forEach(({ field, kind }, i) => {
+    const pane = PANE_OF[field], n = PANES[pane], from = FORGE[0] + 0.25 * i, to = FORGE[1] + 0.25 * i, p = times(n, RADIUS), side = unit(cross(n, Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), up = cross(side, n);
+    const old = kind === 'neu' ? 0 : smooth(0.4, 1.6, t) * (1 - smooth(from - 0.7, from, t)), fresh = kind === 'weg' ? 0 : smooth(from + 0.3, to - 0.4, t);
+    panes[pane] = Math.max(old, fresh) * down;
+    glow[pane] = (smooth(from - 1.1, from - 0.6, t) * (1 - smooth(to + 0.6, to + 1.8, t))) * (kind === 'weg' ? 1 - smooth(from, from + 0.4, t) : 1);
+    if (kind === 'weg' || t < from || t > to + 0.8) return;
+    // Der Lichtbogen läuft einmal am Rand des Felds entlang und schweißt es ein
+    const turn = ((t - from) / (to - from)) * Math.PI * 2, on = (a) => times(unit(plus(plus(n, side, 0.52 * Math.cos(a)), up, 0.52 * Math.sin(a))), RADIUS);
+    if (t < to) flares.push({ p: on(turn), size: 0.16, force: 0.75 + 0.15 * Math.sin(t * 57) + 0.1 * Math.sin(t * 31), color: HOT, streak: 0.4 });
+    for (let k = Math.max(0, Math.ceil((t - from - 1.4) / 0.22)); k * 0.22 <= Math.min(t, to) - from; k++) {
+      const q = on(((k * 0.22) / (to - from)) * Math.PI * 2);
+      sparks.push({ p: q, n: unit(q), age: t - from - k * 0.22 + 0.02, force: 0.55, size: 0.42 });
+    }
+    const done = Math.exp(-((t - to - 0.1) ** 2) * 9);
+    if (done > 0.02) flares.push({ p, size: 0.5, force: 0.55 * done, color: HOT, streak: 0.6 });
+  });
+  const { field } = kinds[0];
+  return { show: 0, time: t, radius: RADIUS, panes, glow, hits: new Float32Array(16).fill(-1), fire: [], beams: [], flares, sparks, spot: times(PANES[PANE_OF[field]], RADIUS) };
+}
+
+/** Der Schild für eine kurze Szene. there, kinds: siehe forgeAt */
+export async function loadForge(there, kinds) {
+  const files = await loadCube();
+  let cube = null;
+  return {
+    make(tools) {
+      cube = createCube(tools, files, stateAt(0));
+      return cube;
+    },
+    now: () => cube.state,
+    set(t) { Object.assign(cube.state, forgeAt(t, there, kinds)); },
+  };
+}

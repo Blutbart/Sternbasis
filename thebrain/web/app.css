@@ -287,6 +287,18 @@ summary { cursor: pointer; }
 .menue .haken svg.i { width: 14px; height: 14px; }
 #meldung { position: fixed; left: 50%; bottom: 76px; transform: translate(-50%, 8px); display: flex; align-items: center; gap: 16px; background: var(--btn); color: var(--btn-ink); padding: 11px 18px; border-radius: 11px; z-index: 12; max-width: min(560px, calc(100vw - 32px)); opacity: 0; visibility: hidden; transition: opacity .25s, transform .25s, visibility 0s .25s; box-shadow: var(--shadow); }
 #meldung.da { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .25s, transform .25s; }
+#gruss { position: fixed; inset: auto 0 0; z-index: 4; display: grid; justify-items: center; gap: 14px; padding: 120px 24px max(46px, env(safe-area-inset-bottom)); text-align: center; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--stage) 80%, transparent) 46%); animation: erscheinen 1.2s 1.4s both; }
+#gruss h1 { margin: 0; font: 600 clamp(30px, 4vw, 38px)/1.15 var(--serif); }
+#gruss p { margin: 0; max-width: 34em; line-height: 1.5; text-wrap: balance; }
+#gruss .reihe { margin: 4px 0; justify-content: center; pointer-events: auto; }
+.neuhier footer, .neuhier #orte { visibility: hidden; }
+@keyframes erscheinen { from { opacity: 0; } }
+.ruhig #gruss { animation: none; }
+#szene { position: fixed; left: 50%; top: 74px; transform: translate(-50%, -6px); display: flex; gap: 14px; align-items: baseline; max-width: calc(100vw - 32px); padding: 8px 16px; border-radius: 11px; z-index: 5; color: var(--ink); background: color-mix(in srgb, var(--flaeche) 82%, transparent); box-shadow: var(--shadow); font-size: 15px; opacity: 0; visibility: hidden; transition: opacity .5s, transform .5s, visibility 0s .5s; }
+#szene.da { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .5s, transform .5s; }
+#szene a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; white-space: nowrap; }
+.offen #szene { left: calc((100vw - var(--tafel)) / 2); max-width: calc(100vw - var(--tafel) - 32px); }
+.ereignis #szene, .zeitreise #szene { display: none; }
 #meldung button { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 dialog { color: var(--ink); background: var(--solid); border: 1px solid var(--line); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(0, 0, 0, .35); }
@@ -458,6 +470,8 @@ header, footer { transition: opacity .5s; }
   .regler { justify-content: center; }
   .regler input { flex: 1; max-width: 220px; }
   #lage { max-width: none; text-align: center; }
+  #szene { top: calc(max(12px, env(safe-area-inset-top)) + 92px); width: max-content; }
+  .offen #szene { display: none; }
   #namen, #linien { display: none; }
   #leisten { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
   #leisten::-webkit-scrollbar { display: none; }

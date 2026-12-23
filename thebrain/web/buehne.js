@@ -37,6 +37,7 @@ export async function createStage({ open, lost }) {
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
   let wanted = '', arrival = 0, shown = false; // hell oder dunkel, wie zuletzt gewünscht; Rest des Anflugs beim Start (1 bis 0); schon zu sehen
   let actor = null; // spielt gerade ein Ereignis (ereignisse.js), führt es die Kamera
+  let visitor = null, leads = false, ledFor = 0, touched = -Infinity, homeAt = 0; // kurze Szene im Alltag (alltag.js), sie führt gerade die Kamera, zuletzt etwas angefasst, dann ist die Kamera wieder daheim
   let frame = 0, still = 0, last = 0, quality = finest(), slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
@@ -47,7 +48,8 @@ export async function createStage({ open, lost }) {
   // --- Kamera -----------------------------------------------------------------------------------------------------------
   /** Platz, der der Station neben Tafel und Namen bleibt. */
   function room() {
-    const w = innerWidth, high = innerHeight, wide = panelOpen();
+    const w = innerWidth, wide = panelOpen(), greeting = document.querySelector('#gruss h1'), high = innerHeight;
+    if (greeting && !wide) return { x0: 14, x1: w - 14, y0: 76, y1: greeting.getBoundingClientRect().top - 10, tall: 2.12 }; // der Gruß beim ersten Start steht unten (willkommen.js)
     if (phone()) return wide ? { x0: 14, x1: w - 14, y0: 84, y1: high * 0.4 - 6, tall: 1.95 } : { x0: 14, x1: w - 14, y0: 100, y1: high - 168, tall: 2.5 };
     if (wide) return { x0: 36, x1: w - panel.offsetWidth - 36, y0: 70, y1: high - 34, tall: 1.95 };
     const edge = withNames ? 236 : 72;
@@ -72,6 +74,7 @@ export async function createStage({ open, lost }) {
   function zoomBy(step) {
     if (actor) { actor.zoom(Math.exp(step)); return wake(); }
     if (flight) return;
+    letGo(true);
     zoom = clamp(zoom * Math.exp(-step), 0.7, 3.2);
     goal.dist = distance();
     idle = 0;
@@ -81,6 +84,7 @@ export async function createStage({ open, lost }) {
   function turnBy(az, el) {
     if (actor) { actor.turn(az, el); return wake(); }
     if (flight) return;
+    letGo(true);
     goal.az += az;
     goal.el = clamp(goal.el + el, -0.7, 1.35);
     middle = goal.az;
@@ -96,16 +100,66 @@ export async function createStage({ open, lost }) {
       goal.az = middle;
       return;
     }
-    if (!moves() || flight || fingers.size || kind === 'new' || idle < 1.6 || idle > REST) return;
+    if (!moves() || leads || flight || fingers.size || kind === 'new' || idle < 1.6 || idle > REST) return;
     const wide = kind === 'home' ? 0.15 : 0.05, end = smooth(REST, REST - 8, idle);
     goal.az = middle + wide * end * Math.sin((idle - 1.6) * 0.21);
   }
 
+  // --- Kurze Szenen im Alltag ---------------------------------------------------------------------------------------------------
+  /** Eine Runde weiter. Wer nichts anfasst, bekommt gezeigt, wo etwas geschieht. Danach fährt die Kamera zurück. */
+  function attend(dt) {
+    const now = visitor.step(dt);
+    if (!now) return visit(null);
+    if (!leads) {
+      if (cam.blur > goal.blur) cam.blur += (goal.blur - cam.blur) * (1 - Math.exp(-dt * 5)); // auf dem Rückweg wird es schnell wieder scharf
+      return;
+    }
+    if (now.view === null || kind !== 'home' || panelOpen() || day !== null) return letGo();
+    if (!now.view) return;
+    const { az, el, at, far } = now.view;
+    view = { ...stand('home'), ...now.view };
+    Object.assign(goal, { az: nearest(az, cam.az), el, tx: at[0], ty: at[1], tz: at[2], dist: far * Math.max(1, base / 5.4), glass: 0 });
+    middle = goal.az;
+    ledFor += dt;
+    space.stiffness = 1.7 + 4 * smooth(1.2, 3.4, ledFor); // erst sanft hin, dann dicht dran
+  }
+
+  /** Die Szene gibt die Kamera zurück. stay: Jemand hat etwas angefasst, dann bleibt der Blickwinkel */
+  function letGo(stay = false) {
+    if (!leads) return;
+    leads = false;
+    space.stiffness = 3.4;
+    aim(stand('home'));
+    goal.glass = kind === 'home' ? ownGlass : goal.glass;
+    if (stay) Object.assign(goal, { az: cam.az, el: cam.el });
+    middle = goal.az;
+    homeAt = performance.now() + (stay ? 300 : 1500);
+    toggleNames();
+    setTimeout(toggleNames, homeAt - performance.now() + 20);
+  }
+
+  /** next: siehe alltag.js, null beendet die Szene. false: Gerade ist kein Platz dafür. */
+  function visit(next) {
+    if (!next && !visitor) return true;
+    if (next && (actor || !shown || !scene || !moves() || hidden() || kind === 'new' || day !== null || (phone() && panelOpen()))) return false;
+    const old = visitor;
+    letGo();
+    visitor = next;
+    if (!actor) space.invite(next?.make ?? null, true);
+    leads = Boolean(next) && kind === 'home' && !panelOpen() && !flight && !fingers.size && performance.now() - touched > 3000;
+    ledFor = 0;
+    old?.ended();
+    toggleNames();
+    wake();
+    return true;
+  }
+  for (const what of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(what, () => { touched = performance.now(); }, { capture: true, passive: true });
+
   /** Aus der Nähe bekommt das Bild Tiefe: Scharf ist, worum es geht, dahinter wird es weich. Von weitem bleibt alles scharf. */
   function sharpen() {
-    const spot = flight ? flight.spot : kind === 'page' ? data.p : kind === 'area' ? scene.areas[data]?.anchors[0]?.p : null;
+    const spot = flight ? flight.spot : kind === 'page' ? data.p : kind === 'area' ? scene.areas[data]?.anchors[0]?.p : leads ? view.spot : null;
     goal.focus = spot ? Math.hypot(...space.eyeOf(cam).map((v, i) => v - spot[i])) : Math.max(0.45, cam.dist - 0.95); // ohne Ziel: auf das, was vorn liegt
-    goal.blur = flight ? 0.004 + 0.007 * flight.high : 0.0045 * smooth(3.4, 1.7, cam.dist);
+    goal.blur = leads ? 0.0055 * smooth(4.6, 1.6, goal.focus) : flight ? 0.004 + 0.007 * flight.high : 0.0045 * smooth(3.4, 1.7, cam.dist);
   }
 
   // --- Was gezeigt wird -----------------------------------------------------------------------------------------------------
@@ -237,7 +291,7 @@ export async function createStage({ open, lost }) {
   }
 
   /** Die Namen brauchen links und rechts Platz: nur ohne Tafel und nicht auf dem iPhone. */
-  const named = () => !actor && kind === 'home' && withNames && !panelOpen() && !phone();
+  const named = () => !actor && !leads && performance.now() > homeAt && kind === 'home' && withNames && !panelOpen() && !phone();
 
   function toggleNames() {
     names.classList.toggle('aus', !named());
@@ -308,7 +362,7 @@ export async function createStage({ open, lost }) {
     const bottom = phone() && panelOpen() ? high * 0.4 - 26 : high - 24, taken = [];
     let list = withNames || kind === 'page' ? shownTags : [], used = 0;
     if (flight) list = [data];
-    if (actor) list = [];
+    if (actor || leads) list = [];
     if (pointer) list = [pointer, ...list.filter((p) => p !== pointer)];
     for (const point of list) {
       if (used >= TAGS) break;
@@ -474,10 +528,11 @@ export async function createStage({ open, lost }) {
     }
     if (actor) film(dt);
     else {
+      if (visitor) attend(dt);
       sway(dt);
       sharpen();
     }
-    const moving = actor ? !actor.still || fingers.size : space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
+    const moving = actor ? !actor.still || fingers.size : space.step(dt) || visitor || flight || arrival > 0 || fingers.size || working || idle < REST;
     still = moving ? 0 : still + 1;
     size(quality);
     draw(dt);
@@ -500,6 +555,7 @@ export async function createStage({ open, lost }) {
     drawLabels(dt);
     drawTags();
     actor?.drawn(space.project);
+    visitor?.drawn(space.eyeOf(cam));
   }
 
   /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher.
@@ -540,6 +596,7 @@ export async function createStage({ open, lost }) {
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(lostTimer);
     actor?.lost();
+    visit(null);
     space.restore().then(wake, () => lost());
     setDay(day);
     look(kind, data);
@@ -588,9 +645,11 @@ export async function createStage({ open, lost }) {
     },
     look,
     wake,
+    visit,
     /** Ein Ereignis spielen (siehe ereignisse.js), null beendet es. Danach fährt die Kamera zurück zur Station. */
     perform(next) {
       if (Boolean(next) !== Boolean(actor)) pointer = null;
+      visit(null);
       actor = next;
       space.invite(next?.make ?? null);
       space.lightFrom = next?.light ?? null;
