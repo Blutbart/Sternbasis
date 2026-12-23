@@ -13,6 +13,7 @@ export const app = {
 };
 
 export const isDevice = () => Boolean(app.info?.device); // iPhone oder iPad: ansehen und fragen, nichts ändern
+export const wording = (mac, nas) => (app.info?.ort === 'nas' ? nas : mac); // der Satz, der dort stimmt, wo der Kern läuft
 export const isBrain = () => app.brain?.kind === 'brain'; // sonst „Ganzer Ordner“
 export const look = () => app.info.state.appearance;
 

@@ -241,7 +241,7 @@ def care_answer(c: Call) -> dict:
 def questions_view(c: Call) -> list:
     v = c.vault()
     brain = c.brain(v, whole=True)
-    ctx = frage.context(c.home, v.id, brain)
+    ctx = frage.context(c.home, v.id, brain, c.links(v.id))
     return [{"id": e["id"], "frage": e["frage"], "zeit": e["zeit"], "nach": e["nach"], "uebernommen": e["uebernommen"],
              "start": plain_start(frage.with_titles(e["antwort"], ctx), 160)} for e in frage.load(c.home, v.id, brain)]
 
@@ -252,8 +252,12 @@ def question_ask(c: Call) -> dict:
     v = c.vault()
     c.root(v)
     run = frage.ask(c.home, c.clock, v, c.brain(v, whole=True), c.text("question"), previous=c.text("previous", True),
+                    alone=c.fenced,
                     popen=c.services.popen)
     return {"id": run["id"]}
+
+
+NO_QUESTION = "Diese Frage gibt es nicht (mehr)."
 
 
 def _question_run(c: Call):
@@ -262,8 +266,8 @@ def _question_run(c: Call):
         run = runs.get(c.home, c.args["id"])
     except LookupError:
         return None
-    kind = run.spec["kind"] if isinstance(run, runs.Run) else run["kind"]
-    return run if kind == "frage" else None
+    spec = run.spec if isinstance(run, runs.Run) else run
+    return run if spec["kind"] == "frage" and c.sees(spec["vault"], spec["brain"]) else None
 
 
 @route("GET", "/api/questions/{id}", device=True)
@@ -272,6 +276,8 @@ def question_view(c: Call) -> dict:
     status = _status(c, c.args["id"]) if _question_run(c) else None
     try:
         entry = frage.get(c.home, c.args["id"])
+        if not c.sees(entry["vault"], entry["brain"]):
+            raise LookupError(NO_QUESTION)
     except LookupError:
         if status is None:
             raise
@@ -281,19 +287,20 @@ def question_view(c: Call) -> dict:
                  "zeit": status["started"], "antwort": status["result"] or status["partial"],
                  "gelesen": [prefix + p for p in status["read"]]}
     status = status or {"status": "done", "error": "", "reason": "", "version": 0, "steps": []}
-    ctx = frage.context(c.home, entry["vault"], entry["brain"])
+    links = c.links(entry["vault"])
+    ctx = frage.context(c.home, entry["vault"], entry["brain"], links)
     ids = lambda paths: [p.removesuffix(".md") for p in paths if p.lower().endswith(".md")]
     return {**{k: entry[k] for k in ("id", "vault", "brain", "frage", "zeit", "nach", "uebernommen")},
             **{k: status[k] for k in ("status", "error", "reason", "version")},
             "step": next((s["text"] for s in reversed(status["steps"]) if s["kind"] == "tool"), ""),
             "html": render_markdown(entry["antwort"], ctx).html if entry["antwort"] else "", "read": ids(entry["gelesen"]),
-            "cited": ids(frage.cited(c.home, entry["vault"], entry["brain"], entry["antwort"]))}
+            "cited": ids(frage.cited(c.home, entry["vault"], entry["brain"], entry["antwort"], links))}
 
 
 @route("POST", "/api/questions/{id}/stop", device=True)
 def question_stop(c: Call) -> dict:
     if _question_run(c) is None:
-        raise ApiError(404, "Diese Frage gibt es nicht (mehr).")
+        raise ApiError(404, NO_QUESTION)
     return {"ok": runs.cancel(c.args["id"])}
 
 

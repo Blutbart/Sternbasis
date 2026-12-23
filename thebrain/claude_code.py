@@ -24,7 +24,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import settings
+from . import claude_laden, ort, settings
 
 DEFAULT_PATHS = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 EXTRA_PATH = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
@@ -55,13 +55,13 @@ def default_runner(args, input_text=None, timeout=15):
 
 
 def find_claude(stored: dict, which=_executable, runner=default_runner, expand=os.path.expanduser):
-    """Pfad zu claude: Einstellung, gemerkter Fund, übliche Orte, zuletzt die Anmelde-Shell. Sonst None."""
+    """Pfad zu claude: Einstellung, Vorgabe des Containers, gemerkter Fund, übliche Orte, zuletzt die Anmelde-Shell. Sonst None."""
     own = (stored or {}).get("claude_path") or ""
     if own:
         p = expand(own)
         return p if which(p) else None  # eigener Pfad gilt allein: kein stilles Ausweichen
     found = (stored or {}).get("claude_found") or ""
-    candidates = ([expand(found)] if found else []) + [expand(p) for p in DEFAULT_PATHS]
+    candidates = [p for p in (os.environ.get("THEBRAIN_CLAUDE", ""), expand(found) if found else "") if p] + [expand(p) for p in DEFAULT_PATHS]
     for p in candidates:
         if which(p):
             return p
@@ -79,8 +79,8 @@ def locate(home, which=_executable, runner=default_runner) -> str:
     stored = settings.load(home)
     path = find_claude(stored, which, runner)
     if not path:
-        raise ClaudeCodeError("Claude Code wurde auf diesem Mac nicht gefunden. Der Weg dorthin steht unter "
-                              "Einstellungen → Claude Code.")
+        raise ClaudeCodeError(ort.wording("Claude Code wurde auf diesem Mac nicht gefunden.", f"Claude Code fehlt noch auf der NAS. {claude_laden.problem}")
+                              + ort.wording(" Der Weg dorthin steht unter Einstellungen → Claude Code.", ""))
     if not stored["claude_path"] and path != stored["claude_found"]:
         try:
             settings.remember_found(home, path)
@@ -108,10 +108,11 @@ def signed_in(path: str, runner=default_runner):
 
 
 def child_env(path: str, env=None) -> dict:
-    """Umgebung für Claude Code: ohne Zugangsdaten der App, PATH ergänzt."""
+    """Umgebung für Claude Code: ohne Zugangsdaten der App, ohne eigenes Gedächtnis, PATH ergänzt."""
     env = dict(os.environ if env is None else env)
     for k in SECRET_ENV:
         env.pop(k, None)
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"    # Sein Gedächtnis gilt je Repo und trüge Wissen von einem Brain ins nächste.
     parts = [str(Path(path).parent)] if path else []
     parts += [os.path.expanduser(p) for p in EXTRA_PATH]
     parts += [p for p in env.get("PATH", "").split(os.pathsep) if p]
@@ -199,15 +200,18 @@ def _short(text, limit=300) -> str:
     return text[:limit]
 
 
-# Was Claude Code meldet → (Grund, Satz für den Menschen). Der Grund entscheidet, ob ein späterer Versuch lohnt.
+# Was Claude Code meldet → (Grund, Satz für den Menschen, vielleicht ein anderer für die NAS). Der Grund entscheidet, ob ein
+# späterer Versuch lohnt.
 _REASONS = (
     ("login", re.compile(r"/login|not logged in|invalid api key|oauth token|authentication_error", re.I),
-     "Claude Code ist auf diesem Mac nicht angemeldet. Öffne das Programm Terminal, gib „claude“ ein und melde dich an."),
+     "Claude Code ist auf diesem Mac nicht angemeldet. Öffne das Programm Terminal, gib „claude“ ein und melde dich an.",
+     "Claude Code ist auf der NAS nicht angemeldet, oder der Schlüssel ist abgelaufen. Wie du einen neuen einträgst, steht "
+     "unter Einstellungen → Claude Code."),
     ("limit", re.compile(r"usage limit|hit your limit|limit reached|rate_limit", re.I),
      "Dein Claude-Kontingent ist gerade aufgebraucht."),
     ("busy", re.compile(r"overloaded|\b529\b|\b50[0234]\b", re.I), "Claude ist gerade überlastet. Versuch es später noch einmal."),
     ("offline", re.compile(r"connection error|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|network", re.I),
-     "Keine Verbindung zu Claude. Ist der Mac online?"),
+     "Keine Verbindung zu Claude. Ist der Mac online?", "Keine Verbindung zu Claude. Ist die NAS online?"),
     ("turns", re.compile(r"maximum number of turns", re.I),
      "Der Lauf hat die Obergrenze an Schritten erreicht und wurde beendet."),
 )
@@ -216,8 +220,9 @@ _REASONS = (
 def explain(text: str) -> tuple:
     """(Grund, Meldung). Unbekanntes bleibt, wie es ist, mit leerem Grund."""
     text = _short(text, 500)
-    for reason, pattern, message in _REASONS:
+    for reason, pattern, *messages in _REASONS:
         if pattern.search(text):
+            message = ort.wording(messages[0], messages[-1])
             return reason, message + (f" ({text})" if reason == "limit" else "")
     return "", text or "Claude Code meldet einen Fehler."
 
@@ -261,6 +266,13 @@ def ask_json(path: str, cwd, system: str, text: str, schema: dict, timeout: floa
         args += ["--model", model]
     data = run_json(path, cwd, system + "\n\n" + text, args, timeout, popen, on_start)
     return find_answer(data.get("structured_output"), data.get("result"))
+
+
+def try_out(path: str, cwd, timeout: float = 90, popen=subprocess.Popen) -> None:
+    """Stellt Claude eine winzige Frage. Nur so zeigt sich, ob der Schlüssel der NAS wirklich gilt: „claude auth status“ sagt
+    auch bei einem falschen „angemeldet“. ClaudeCodeError, wenn keine Antwort kommt."""
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
+    ask_json(path, cwd, "Das ist eine Prüfung der Verbindung.", "Antworte mit ok = true.", schema, timeout, "haiku", popen)
 
 
 def find_answer(structured, text) -> dict:

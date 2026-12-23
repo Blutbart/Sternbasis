@@ -32,8 +32,11 @@ private let stageColor = NSColor(name: nil) { look in
 }
 
 private func logDir() -> URL {
-    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    let dir = base.appendingPathComponent(appName).appendingPathComponent("logs")
+    // THEBRAIN_HOME wie im Kern (config.py): Eine App mit eigenem Datenordner schreibt auch ihr Protokoll dorthin
+    let own = ProcessInfo.processInfo.environment["THEBRAIN_HOME"] ?? ""
+    let home = own.isEmpty ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(appName)
+        : URL(fileURLWithPath: own)
+    let dir = home.appendingPathComponent("logs")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
 }
@@ -292,7 +295,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // Arbeitet Claude noch, fragt die App vor dem Beenden nach. Der Kern bricht den Lauf dann geordnet ab.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if forceQuit { return .terminateNow }
-        guard let runs = ask("/api/pulse")?["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
+        // Läuft Sternbasis auf der NAS, arbeitet Claude dort weiter, auch wenn der Mac aus ist.
+        guard let pulse = ask("/api/pulse"), pulse["ort"] as? String != "nas",
+              let runs = pulse["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
         showWindow()
         let alert = NSAlert()
         alert.messageText = "Claude arbeitet noch. Trotzdem beenden?"

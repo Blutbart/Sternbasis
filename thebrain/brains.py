@@ -88,6 +88,12 @@ def owner(rels, path: str):
     return best
 
 
+def within(chosen, path: str) -> bool:
+    """Liegt eine Seite, Datei oder ein Brain in einem der ausgewählten Brains? Ein Brain umfasst alles in seinem Ordner,
+    auch ein weiteres Brain darin, denn beim Fragen liest Claude dort ebenfalls."""
+    return any(rel in ("", FOLDER) or path == rel or path.startswith(rel + "/") for rel in chosen)
+
+
 def place(rel: str, path: str) -> tuple:
     """(Art, Bereich) einer Seite in ihrem Brain: page, core, source, archive, original oder other."""
     parts = (path[len(rel) + 1:] if rel else path).split("/")

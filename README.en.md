@@ -26,7 +26,8 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 - **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
 - **Events:** six short flights explain what rules, the weekly run, backups, skills and MCP servers are, one by one or as one long journey. In daily use, short scenes show when something really happens. You can skip them or turn them off.
 - **Time travel:** the station grows from its first page to today.
-- **iPhone and iPad:** read and ask from there as well, on your home network.
+- **iPhone and iPad:** read and ask from there as well, on your home network. You choose which brains a device can see.
+- **On your NAS:** optionally the core runs in Docker on your NAS, so iPhone, iPad and the weekly run work without a running Mac. The guide is in German: [nas/README.md](nas/README.md).
 
 ## Requirements
 

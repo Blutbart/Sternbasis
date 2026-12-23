@@ -1,12 +1,12 @@
-// Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, Skills und MCP-Server, die App selbst.
-import { api, ask, bytes, button, copy, diffView, get, h, icon, listed, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
+// Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, NAS, Skills und MCP-Server, die App selbst.
+import { api, ask, bytes, button, copy, dayOf, diffView, get, h, icon, listed, longDate, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
 import { play } from './alltag.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
-import { app, inVault, look, vaultUrl } from './zustand.js';
+import { app, inVault, look, vaultUrl, wording } from './zustand.js';
 
 const PARTS = {
   ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], claude: ['Claude Code', claude], sicherungen: ['Sicherungen', backups],
-  geraete: ['iPhone und iPad', devices], skills: ['Skills und MCP', skills], app: ['App', about],
+  geraete: ['iPhone und iPad', devices], nas: ['NAS', nas], skills: ['Skills und MCP', skills], app: ['App', about],
 };
 
 export async function openSettings(room, { rest, alive }) {
@@ -93,7 +93,7 @@ function folders(box) {
           h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
-        tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), 'Das macht dein Mac selbst, nichts wird verschickt.'),
+        tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), wording('Das macht dein Mac selbst, nichts wird verschickt.', 'Das macht deine NAS selbst, nichts wird verschickt.')),
         tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), 'Für Programme ohne Sternbasis. Claude braucht sie nicht.'),
         field('Ordner für Korrekturen', settings.comment_dir, (name) => change({ comment_dir: name }), { below: 'Entsteht erst, wenn du eine Korrektur meldest.' })),
       h('div.reihe', button('Neu einlesen', async () => {
@@ -135,10 +135,12 @@ function claude(box, { alive }) {
   };
 
   async function check() {
+    const nas = wording(false, true);
     show(status, h('p.leise.arbeitet', 'Claude Code wird gesucht.'));
     const found = await post('/api/claude/check').catch((error) => ({ path: '', error: error.message }));
     if (!alive()) return;
     app.info.claude = found.path;
+    if (nas) return show(status, nasView(found));
     if (!found.path) {
       show(status, h('p.hinweis', app.info.settings.claude_path ? found.error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
         h('li', 'Installiere Claude Code nach der Anleitung von Anthropic auf claude.com/claude-code.'),
@@ -151,16 +153,37 @@ function claude(box, { alive }) {
         : found.angemeldet && h('li', icon('check'), h('div', h('b', 'Angemeldet'), h('p.leise', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.')))));
   }
 
-  show(box, h('p', 'Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.'), status,
-    h('div.reihe', button('Noch einmal suchen', check, { kind: 'still' })),
+  /** Auf der NAS meldet sich Claude Code mit einem Schlüssel aus der Datei .env an. */
+  function nasView({ path, version, schluessel: key, error }) {
+    if (!path) return h('p.hinweis', error);
+    const answer = h('p.leise');
+    return [h('ul.pruef', h('li', icon('check'), h('div', h('b', 'Gefunden'), h('p.leise', `Version ${version}`))),
+      key.da ? h(key.bald ? 'li.offen' : 'li', icon(key.bald ? 'open' : 'check'), h('div', h('b', key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen'), h('p.leise', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`)))
+        : h('li.offen', icon('open'), h('div', h('b', 'Der Schlüssel fehlt')))),
+    (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
+      h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
+      h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.')),
+    key.da && h('div.reihe', button('Verbindung prüfen', async () => {
+      show(answer, 'Claude bekommt eine winzige Frage.');
+      try {
+        await post('/api/claude/try');
+        show(answer, 'Claude hat geantwortet. Alles in Ordnung.');
+      } catch (problem) {
+        show(answer, problem.message);
+      }
+    }, { kind: 'still' })), answer];
+  }
+
+  show(box, h('p', wording('Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.', 'Alles mit KI läuft über Claude Code auf deiner NAS und zählt zu deinem Abo.')), status,
+    wording(h('div.reihe', button('Noch einmal suchen', check, { kind: 'still' })), null),
     h('h2', 'Modell'), h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.'),
     select('Für Fragen', MODELS, settings.model_ask, (model) => save({ model_ask: model })),
     select('Für Wochenlauf, Neues und Korrekturen', MODELS, settings.model_care, (model) => save({ model_care: model })),
     h('h2', 'Läufe'),
     field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
     tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
-    h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
-      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })));
+    wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
+      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })), null));
   check();
   return {};
 }
@@ -171,16 +194,17 @@ async function backups(box, { rest: id, alive }) {
   if (id) return backup(box, id, alive);
 
   async function draw() {
-    const { keep, backups: list } = await get(inVault('backups'));
+    const { keep, backups: list, papierkorb: trash } = await get(inVault('backups'));
     if (!alive()) return;
-    show(box, h('p', 'Vor jedem Lauf und vor jeder Änderung sichert Sternbasis die Seiten auf diesem Mac. Hier holst du einen alten Stand zurück.'), whichFolder(draw),
+    show(box, h('p', `Vor jedem Lauf und vor jeder Änderung sichert Sternbasis die Seiten auf ${wording('diesem Mac', 'der NAS')}. Hier holst du einen alten Stand zurück.`), whichFolder(draw),
       list.length ? h('ul.liste', list.map((b) => h('li', h('a.treffer', { href: `#/einstellungen/sicherungen/${b.id}` }, h('b', upperFirst(moment(b.created))), h('span', plural(b.count, 'Datei', 'Dateien')), b.reason && h('p', upperFirst(b.reason))))))
         : h('p.leise', 'Noch keine Sicherung.'),
-      h('div.reihe', button('Jetzt sichern', () => make(false)), button('Im Finder zeigen', () => post(inVault('backups/folder')), { kind: 'still' })),
+      h('div.reihe', button('Jetzt sichern', () => make(false)), wording(button('Im Finder zeigen', () => post(inVault('backups/folder')), { kind: 'still' }), null)),
       field('So viele Sicherungen behalten', String(keep), async (text) => {
         await api('PATCH', vaultUrl(app.vault.id), { backup_keep: Number(text) });
         notify('Gespeichert.');
-      }, { type: 'number', min: '3', max: '50', below: 'Ältere fallen weg. Einzelne gesicherte Seiten zählen nicht mit.' }));
+      }, { type: 'number', min: '3', max: '50', below: 'Ältere fallen weg. Einzelne gesicherte Seiten zählen nicht mit.' }),
+      trash && [h('h2', 'Papierkorb'), h('p', trash.dateien ? `${plural(trash.dateien, 'Datei', 'Dateien')}, ${bytes(trash.groesse)}. ` : 'Der Papierkorb ist leer. ', 'Er liegt auf der NAS im Ordner ', h('code', trash.ort), '. Er leert sich nie von selbst, das machst du im Finder oder in der Dateiverwaltung der NAS.')]);
   }
 
   async function make(force) {
@@ -243,18 +267,52 @@ function qrCode(rows) {
   return svg;
 }
 
+const rowsOfBrains = () => app.info.vaults.flatMap((vault) => vault.brains.map((brain) => ({ vault: vault.id, brain: brain.id, whole: brain.kind !== 'brain',
+  name: brain.kind !== 'brain' ? `Ganzer Ordner ${vault.name}` : app.info.vaults.length > 1 ? `${brain.name} in ${vault.name}` : brain.name })));
+
+/** Ein Brain umfasst alles, was in seinem Ordner liegt, auch ein weiteres Brain (wie brains.within im Kern). */
+const includes = ([vault, brain], row) => vault === row.vault && (brain === '' || brain === '*' || brain === row.brain || row.brain.startsWith(`${brain}/`));
+
+/** Häkchen für die Brains, die ein Gerät sehen darf. Was ein anderes Häkchen schon umfasst, ist mit an. */
+function brainTicks(chosen, changed) {
+  const rows = rowsOfBrains();
+  for (const row of rows) {
+    row.input = h('input', { type: 'checkbox', onchange: () => {
+      chosen = chosen.filter(([vault, brain]) => vault !== row.vault || brain !== row.brain);
+      if (row.input.checked) chosen = [...chosen.filter(([vault, brain]) => !includes([row.vault, row.brain], { vault, brain })), [row.vault, row.brain]];
+      draw();
+      changed(chosen);
+    } });
+  }
+  function draw() {
+    for (const row of rows) {
+      row.input.disabled = chosen.some((c) => (c[0] !== row.vault || c[1] !== row.brain) && includes(c, row));
+      row.input.checked = row.input.disabled || chosen.some((c) => includes(c, row));
+    }
+  }
+  draw();
+  return h('fieldset.brainwahl', h('legend', 'Was darf das Gerät sehen?'), rows.map((row) => h('label.schalter', row.input, h('span', row.name, row.whole && h('small', 'Alles darin, auch Seiten außerhalb der Brains.')))));
+}
+
+function seenBy(device) {
+  if (!device.brains) return 'sieht alle Brains';
+  const names = rowsOfBrains().filter((row) => device.brains.some((c) => c[0] === row.vault && c[1] === row.brain)).map((row) => row.name);
+  return names.length ? `sieht ${names.join(', ')}` : 'sieht kein Brain';
+}
+
 async function devices(box, { alive }) {
-  let state = await get('/api/devices'), code = null, byAddress = false, timer = 0;
+  let state = await get('/api/devices'), code = null, byAddress = false, timer = 0, picking = null; // picking: null, 'neu' oder die Kennung eines Geräts
 
   async function turn(on, port) {
     state = await api('PUT', '/api/devices', { an: on, port });
-    code = null;
+    code = picking = null;
     draw();
   }
 
-  async function newCode() {
+  async function newCode(brains) {
     const known = new Set(state.geraete.map((d) => d.id));
-    code = await post('/api/devices/code');
+    code = await post('/api/devices/code', { brains });
+    picking = null;
     draw();
     clearInterval(timer);
     timer = setInterval(async () => { // wartet, bis sich ein Gerät gemeldet hat
@@ -269,34 +327,115 @@ async function devices(box, { alive }) {
     }, 2000);
   }
 
+  const pick = (what) => () => {
+    picking = what;
+    draw();
+  };
+
+  /** Vor dem Code: Das Gerät bekommt nur, was hier angehakt ist. */
+  function newDevice() {
+    let chosen = [];
+    const go = button('Code zeigen', () => newCode(chosen));
+    go.disabled = true;
+    return h('section', brainTicks(chosen, (now) => {
+      chosen = now;
+      go.disabled = !now.length;
+    }), h('p.leise', 'Alles andere bleibt auf dem Gerät unsichtbar, auch in der Suche und in Verweisen. Du kannst das später ändern.'), h('div.reihe', go, button('Abbrechen', pick(null), { kind: 'text' })));
+  }
+
+  function changeDevice(device) {
+    let chosen = device.brains ?? rowsOfBrains().map((row) => [row.vault, row.brain]);
+    return h('section', brainTicks(chosen, (now) => { chosen = now; }), h('div.reihe', button('Speichern', async () => {
+      state = await api('PUT', `/api/devices/${device.id}`, { brains: chosen });
+      picking = null;
+      draw();
+      notify(`Gespeichert. „${device.name}“ ${seenBy({ brains: chosen })}.`);
+    }), button('Abbrechen', pick(null), { kind: 'text' })));
+  }
+
   function codeView() {
     const url = byAddress ? code.url_ip : code.url, rows = byAddress ? code.rows_ip : code.rows;
-    return h('section.koppeln', qrCode(rows), h('div', h('ol.anleitung', h('li', 'Verbinde das iPhone oder iPad mit demselben WLAN wie diesen Mac.'), h('li', 'Öffne dort die Kamera und halte sie auf den Code.'), h('li', 'Tippe auf den Link und dann auf „Koppeln“.')),
+    return h('section.koppeln', qrCode(rows), h('div', h('ol.anleitung', h('li', 'Verbinde das iPhone oder iPad mit deinem WLAN zu Hause.'), h('li', 'Öffne dort die Kamera und halte sie auf den Code.'), h('li', 'Tippe auf den Link und dann auf „Koppeln“.')),
       h('p.leise', 'Oder in Safari eintippen: ', h('code', url.split('/#')[0]), ', Code ', h('code', code.code), `. Er gilt bis ${moment(code.bis).split(', ').at(-1)}.`),
-      code.url_ip && h('div.reihe', button(byAddress ? 'Mit dem Namen des Macs versuchen' : 'Seite wird nicht gefunden?', () => {
+      code.url_ip && h('div.reihe', button(byAddress ? wording('Mit dem Namen des Macs versuchen', 'Mit dem Namen der NAS versuchen') : 'Seite wird nicht gefunden?', () => {
         byAddress = !byAddress;
         draw();
       }, { kind: 'text' }))));
   }
 
   function draw() {
-    show(box, h('p', 'Dein Mac stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
-      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), 'Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und Sternbasis laufen.'),
+    show(box, h('p', wording('Dein Mac', 'Deine NAS'), ' stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
+      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), wording('Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und Sternbasis laufen.', 'Nur gekoppelte Geräte kommen hinein. Dein Mac darf dabei aus sein.')),
       state.fehler && h('p.hinweis', state.fehler),
-      state.laeuft && (code ? codeView() : h('div.reihe', button('Gerät koppeln', newCode))),
-      state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => h('li', h('span', d.name, h('small', d.zuletzt ? `zuletzt ${moment(d.zuletzt)}` : `gekoppelt ${moment(d.seit)}`)),
-        button('Sperren', async () => {
+      state.laeuft && (code ? codeView() : picking === 'neu' ? newDevice() : h('div.reihe', button('Gerät koppeln', pick('neu')))),
+      state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => [h('li', h('span', d.name, h('small', `${seenBy(d)}, zuletzt da ${moment(d.zuletzt || d.seit)}`)),
+        button('Auswahl ändern', pick(d.id), { kind: 'text' }), button('Sperren', async () => {
           if (!(await ask(`„${d.name}“ sperren?`, 'Das Gerät kommt dann nicht mehr hinein, bis du es neu koppelst.', 'Sperren'))) return;
           state = await api('DELETE', `/api/devices/${d.id}`);
           draw();
-        }, { kind: 'text' }))))],
+        }, { kind: 'text' })), picking === d.id && h('li', changeDevice(d))]))],
       h('details', h('summary', 'Gut zu wissen'), h('p', 'Im Heimnetz geht die Verbindung ohne Verschlüsselung (http). Safari weist vielleicht darauf hin. Unterwegs nimm dein VPN, dann ist auch der Weg dazwischen geschützt.'),
-        h('p', 'Fragt der Mac, ob „python3.13“ oder Sternbasis eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
-        field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })));
+        wording([h('p', 'Fragt der Mac, ob „python3.13“ oder Sternbasis eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
+          field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })], null)));
   }
 
   if (alive()) draw();
   return { leave: () => clearInterval(timer) };
+}
+
+// --- NAS -------------------------------------------------------------------------------------------------------------------------------
+async function nas(box, { alive }) {
+  const state = await get('/api/nas');
+  if (!alive()) return {};
+
+  /** Umgeschaltet wird beim nächsten Start des Kerns. */
+  function restart(text) {
+    show(box, h('p', text), shell ? h('p.leise.arbeitet', 'Sternbasis startet neu.') : h('p', 'Beende Sternbasis und öffne sie wieder.'));
+    if (shell) setTimeout(() => tellShell('restart'), 1200);
+  }
+
+  async function turn(on) {
+    const done = await api('PUT', '/api/nas', { an: on });
+    if (!on && !done.nas_ruht) await ask('Halte den Container auf der NAS an', 'Die NAS war nicht zu erreichen. Der Mac sagt ihr Bescheid, sobald sie wieder da ist. Ist er dann aus, startet der Container den Wochenlauf ein zweites Mal.', 'Verstanden');
+    restart(on ? 'Ab jetzt arbeitet Sternbasis auf der NAS.' : 'Ab jetzt arbeitet Sternbasis wieder auf diesem Mac. Der Wochenlauf zählt ab heute neu.');
+  }
+
+  function pairing() {
+    const line = h('textarea.eingabe', { rows: '3', spellcheck: 'false', placeholder: 'brain-nas:…' });
+    const pair = async () => {
+      const done = await post('/api/nas/pair', { zeile: line.value });
+      if (done.an) return restart('Der Mac ist gekoppelt. Ab jetzt arbeitet Sternbasis auf der NAS.');
+      notify('Gekoppelt. Auf der NAS ist noch kein Ordner eingetragen. Zieh zuerst die App-Daten um, oder schalte um und binde die Ordner danach neu ein.');
+      return nas(box, { alive });
+    };
+    return h('div', h('label.feld', h('span', 'Zeile aus dem Container'), line, h('small', 'Die Zeile gibt dir auf der NAS der Befehl „koppeln“. Sie gilt einmal und zehn Minuten.')),
+    h('div.reihe', button('Koppeln', pair)));
+  }
+
+  const intro = h('p', 'Sternbasis kann dauerhaft auf deiner NAS laufen. Dann gehen iPhone, iPad und der Wochenlauf auch, wenn der Mac aus ist. Wie du die NAS einrichtest, steht in der ', h('a', { href: '#/hilfe/nas' }, 'Hilfe'), '.');
+  if (!state.gekoppelt) show(box, intro, h('h2', 'Diesen Mac koppeln'), pairing());
+  else if (!state.an) {
+    show(box, intro, h('p', `Dieser Mac ist mit der NAS unter ${state.host} gekoppelt, arbeitet aber selbst.`),
+      h('div.reihe', button('Auf die NAS umschalten', () => turn(true))), h('details', h('summary', 'Neu koppeln'), pairing()));
+  } else {
+    const same = state.version === state.nas_version;
+    show(box, h('ul.pruef',
+      h(state.erreichbar ? 'li' : 'li.offen', icon(state.erreichbar ? 'check' : 'open'), h('div', h('b', state.erreichbar ? 'Sternbasis läuft auf der NAS' : state.grund ? 'Die NAS lässt diesen Mac nicht herein' : 'Die NAS ist nicht erreichbar'),
+        h('p.leise', state.erreichbar ? `Verschlüsselt verbunden mit ${state.host}.` : state.grund ? `${state.grund} Bis dahin zeigt der Mac seinen letzten Stand.` : `Unter ${state.host} antwortet niemand. Läuft der Container, und bist du zu Hause oder im VPN? Bis dahin zeigt der Mac seinen letzten Stand.`))),
+      state.erreichbar && h(same ? 'li' : 'li.offen', icon(same ? 'check' : 'open'), h('div', h('b', same ? `Beide auf Version ${state.version}` : 'Zwei verschiedene Versionen'),
+        !same && h('p.leise', `Auf dem Mac ${state.version}, auf der NAS ${state.nas_version}. ${state.nas_alt ? 'Erneuere jetzt die NAS.' : 'Erneuere jetzt die Mac-App.'}`)))),
+    state.erreichbar && state.nas_alt && nasCommands(state.version),
+    state.ruht && h('div', h('p.hinweis', 'Auf der NAS startet gerade nichts von allein, auch nicht der Wochenlauf. Ein Mac hat sie zur Ruhe geschickt, weil er wieder selbst arbeitet.'),
+      h('div.reihe', button('Wieder von allein arbeiten lassen', async () => {
+        await api('PUT', '/api/nas', { an: true });
+        app.info.ruht = false;
+        return nas(box, { alive });
+      }))),
+    h('div.reihe', button('Wieder auf diesem Mac arbeiten', async () => {
+      if (await ask('Zurück auf den Mac?', 'Sternbasis arbeitet dann wieder nur, wenn der Mac an ist. Deine Seiten bleiben, wie sie sind. Fragen, Einstellungen und Sicherungen von der NAS bleiben dort.', 'Umschalten')) await turn(false);
+    }, { kind: 'still' })), h('details', { open: Boolean(state.grund) }, h('summary', 'Neu koppeln'), h('p', 'Nur nötig, wenn du die NAS neu eingerichtet oder diesen Mac dort abgemeldet hast.'), pairing()));
+  }
+  return {};
 }
 
 // --- Skills und MCP-Server -----------------------------------------------------------------------------------------------------------------------------
@@ -311,19 +450,26 @@ async function skills(box, { alive }) {
 }
 
 // --- App ---------------------------------------------------------------------------------------------------------------------------------------------------
+/** Auf der NAS holt niemand von selbst eine neue Version: Was dort zu tippen ist, steht fertig da. */
+const updateNas = (version) => h('div', h('p', 'Erneuere zuerst die Mac-App, dann die NAS.'), nasCommands(version));
+
+const nasCommands = (version) => h('div', h('p', 'Auf der NAS im Ordner mit der Datei ', h('code', 'compose.yml'), ':'),
+  h('pre', h('code', `sed -i 's/^VERSION=.*/VERSION=${version}/' .env\ndocker compose pull && docker compose up -d`)),
+  h('p.leise', 'Vor dem ersten Start sichert die NAS ihre App-Daten. Wie du zur vorigen Version zurückkommst, steht in der Anleitung.'));
+
 async function about(box, { alive }) {
-  const line = h('p.leise');
+  const line = h('div.leise');
 
   async function news(work = get('/api/update')) {
     const update = await work;
     if (!alive()) return;
-    show(line, !update.enabled ? 'Die Suche nach neuen Versionen ist aus.' : update.available ? [`Version ${update.version} ist da. `, h('a', { href: update.url, target: '_blank', rel: 'noopener' }, 'Auf GitHub ansehen')] : 'Du hast die neueste Version.');
+    show(line, !update.enabled ? 'Die Suche nach neuen Versionen ist aus.' : update.available ? [`Version ${update.version} ist da. `, h('a', { href: update.url, target: '_blank', rel: 'noopener' }, 'Auf GitHub ansehen'), wording(null, updateNas(update.version))] : 'Du hast die neueste Version.');
     show(toggle, tick('Einmal am Tag nach neuen Versionen sehen', update.enabled, (enabled) => news(api('PUT', '/api/update', { enabled })), 'Dabei wird nur GitHub gefragt, nichts über dich verschickt.'));
   }
 
   const toggle = h('div');
   show(box, h('h2', `Sternbasis ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('Sternbasis neu starten', async () => {
-      if (app.runs.length && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
+      if (app.runs.length && app.info.ort !== 'nas' && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
       tellShell('restart');
     }, { kind: 'still' })),
     h('p.leise.fuss', 'Freie Software unter der MIT-Lizenz.'));

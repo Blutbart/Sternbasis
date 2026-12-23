@@ -92,7 +92,7 @@ class ContentTests(unittest.TestCase):
         for label in ("Einarbeiten", "Nur ablegen", "Steht auf", "Weiterfragen", "Ins Brain übernehmen", "Korrektur melden", "Jetzt zeigen", "Für den Wochenlauf merken",
                       "Übernehmen", "Neue Regel", "Neues Brain", "Jetzt aufräumen", "Alles rückgängig", "Rückgängig", "Fragen an dich", "Was auffällt", "Zuletzt gepflegt",
                       "Zum Löschen vormerken", "Gerät koppeln", "Koppeln", "Seite wird nicht gefunden?", "Noch einmal suchen", "Skills und MCP", "Neues hineingeben", "Liste",
-                      "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
+                      "Code zeigen", "Verbindung prüfen", "Wieder auf diesem Mac arbeiten", "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
             self.assertIn(label, " ".join(TEXT.values()), "steht nicht in der Hilfe")
             self.assertRegex(app, r"['\"„>]" + re.escape(label) + r"[\.“'\"<]", "gibt es so nicht in der App")
 

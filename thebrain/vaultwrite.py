@@ -18,6 +18,8 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from . import ort
+
 ALLOWED_DOT_PARTS = (".claude",)
 MAX_PART_BYTES = 255
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -326,6 +328,10 @@ def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expe
 TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Seiten und Anhänge
 
 
+def no_trash() -> str:
+    return ort.wording("In den Papierkorb geht es nur in der Mac-App.", "Auf der NAS ist kein Papierkorb eingerichtet.")
+
+
 def _by_copy(p: Path, rel: str, expected: str, helper, why: str) -> None:
     """Legt eine Kopie in den Papierkorb des Macs. Erst wenn sie dort liegt und die Datei noch dieselbe ist, wird die Datei
     selbst entfernt. So wie Verschieben von einem Laufwerk auf ein anderes, verloren geht nichts."""
@@ -370,7 +376,7 @@ def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> 
     if fingerprint(p) != expected:
         raise WriteConflict(f"„{rel}“ wurde inzwischen geändert.")
     if helper is None:
-        raise ValueError("In den Papierkorb geht es nur in der Mac-App.")
+        raise ValueError(no_trash())
     ok, msg = helper(str(p))
     if not ok:
         _by_copy(p, rel, expected, helper, msg)

@@ -7,12 +7,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import make_vault
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
 from tests.test_server import TOKEN, ServerBase
-from thebrain import config, einlesen, runs, state
+from thebrain import api, config, einlesen, geraete, runs, state
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "thebrain" / "web"
@@ -74,6 +75,13 @@ OLD_DATA = {
 }
 
 
+def put_old_data(home):
+    for name, data in OLD_DATA.items():
+        file = home / name
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps(data), encoding="utf-8")
+
+
 class StartTests(WindowBase):
     def every_place(self):
         out = self.window("""const seen = {};
@@ -92,10 +100,7 @@ class StartTests(WindowBase):
         self.every_place()
 
     def test_every_place_opens_with_the_data_of_the_older_version(self):
-        for name, data in OLD_DATA.items():
-            file = self.home / name
-            file.parent.mkdir(exist_ok=True)
-            file.write_text(json.dumps(data), encoding="utf-8")
+        put_old_data(self.home)
         self.every_place()
         self.assertEqual(json.loads((self.home / f"laeufe/{OLD_ID}.json").read_text(encoding="utf-8")), OLD_RUN)
 
@@ -627,6 +632,52 @@ class DeviceTests(WindowBase):
         there = self.window(code, "#/seite/Haus/wiki/dach", device=True)
         self.assertEqual((here[0], here[1][0]), (1, "Kurzverweis kopieren"))
         self.assertEqual(there, [0, ["Eigenschaften"]])
+
+
+class ChoiceTests(WindowBase):
+    """Am Mac wählen, was ein iPhone sehen darf."""
+    TICKS = """const ticks = () => $$('.brainwahl label').map((l) => [l.textContent, l.querySelector('input').checked, l.querySelector('input').disabled]);
+      const tick = (name) => $$('.brainwahl label').find((l) => l.textContent.startsWith(name)).querySelector('input').click();"""
+
+    def setUp(self):
+        super().setUp()
+        self.services.devices = geraete.Devices(self.home, self.clock, lambda port: lambda: None, names=lambda: ("mein-mac.local", ""))
+        self.services.devices.switch(True)
+
+    def test_choose_first_then_the_code(self):
+        out = self.window(self.TICKS + """press('Gerät koppeln');
+          await beat();
+          const before = [ticks().map((t) => t.slice(1)), $$('button').find((b) => b.textContent === 'Code zeigen').disabled];
+          tick('Haus');
+          await beat();
+          press('Code zeigen');
+          await until(() => $('.koppeln'));
+          return [before, text('.koppeln')];""", "#/einstellungen/geraete")
+        self.assertEqual(out[0], [[[False, False]] * len(out[0][0]), True], "vorausgewählt ist nichts")
+        code = self.services.devices.code
+        self.assertEqual(code["brains"], [["ablage", "Haus"]])
+        self.assertIn(code["code"][:4], out[1])
+
+    def test_change_later(self):
+        self.services.devices.pair(self.services.devices.new_code([["ablage", "Haus"]])["code"], "iPad")
+        out = self.window(self.TICKS + """const seen = [text('#tafel .funde')];
+          press('Auswahl ändern');
+          await beat();
+          seen.push(ticks().find((t) => t[0] === 'Haus'));
+          tick('Ganzer Ordner');
+          await beat();
+          seen.push(ticks().find((t) => t[0] === 'Haus'));
+          press('Speichern');
+          await until(() => !$$('.brainwahl').length);
+          return [...seen, text('#tafel .funde')];""", "#/einstellungen/geraete")
+        self.assertIn("sieht Haus, zuletzt da", out[0])
+        self.assertEqual(out[1:3], [["Haus", True, False], ["Haus", True, True]], "der ganze Ordner umfasst das Brain")
+        self.assertIn("Ganzer Ordner", out[3])
+        self.assertEqual(self.services.devices.status()["geraete"][0]["brains"], [["ablage", "*"]])
+
+    def test_nothing_chosen(self):
+        with mock.patch.object(api.Call, "sees", lambda c, vid, path=None: False):
+            self.assertIn("welche Brains dieses Gerät zeigt", self.window("return text('#lage');", device=True))
 
 
 class RunPageTests(WindowBase):

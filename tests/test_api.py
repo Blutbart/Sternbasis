@@ -27,13 +27,23 @@ MORE = {
 NOTE = "/api/v/ablage/note?id="
 
 
+def offline(url):
+    """Kein Test fragt GitHub."""
+    raise OSError("kein Netz")
+
+
+class AllBrains:
+    """Ein Gerät, das alles sehen darf. Die Auswahl prüft test_auswahl.py."""
+    brains = forget = staticmethod(lambda _: None)
+
+
 class ApiBase(WorkBase):
     def setUp(self):
         super().setUp()
         make_vault(self.root, MORE)
         self.opened, self.shown = [], []
         self.services = api.Services(clock=self.clock, opener=self.opened.append, revealer=self.shown.append,
-                                     trash=self.helper, read_again=einlesen.reindex)
+                                     trash=self.helper, read_again=einlesen.reindex, devices=AllBrains(), update_fetch=offline)
         einlesen.reindex(self.home, "ablage")
 
     def call(self, method, path, body=None, raw=b"", device=""):

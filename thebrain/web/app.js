@@ -1,5 +1,5 @@
 // Einstieg: Kopf, Orte, Tafel, Menüs und der Takt, in dem die Oberfläche beim Kern nachfragt.
-import { $, $$, ApiError, button, get, h, icon, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
+import { $, $$, ApiError, button, dayOf, get, h, icon, longDate, moment, notify, plural, post, redraw, shell, show, tellShell, today } from './basis.js';
 import { endScene, followRules, followRuns, followTools } from './alltag.js';
 import { openArea, openShelf } from './bereich.js';
 import { createStage } from './buehne.js';
@@ -239,10 +239,11 @@ function tell(...parts) {
 
 function showStatus() {
   const { vault } = app, a = (href, ...text) => h('a', { href }, ...text);
-  if (!vault) return tell(isDevice() ? 'Am Mac ist noch kein Ordner eingebunden.' : null);
+  if (!vault) return tell(isDevice() ? 'Hier ist noch nichts zu sehen. Wähl am Mac unter Einstellungen, iPhone und iPad aus, welche Brains dieses Gerät zeigt.' : null);
   if (vault.running) return tell(vault.total ? `${vault.name} wird eingelesen, ${vault.done} von ${plural(vault.total, 'Seite', 'Seiten')}.` : `${vault.name} wird eingelesen.`);
   const run = app.runs.find(ofBrain) ?? app.runs[0], parts = [];
-  if (!vault.reachable) parts.push('Der Ordner ist gerade nicht verbunden. Du siehst den Stand vom letzten Einlesen.');
+  if (app.info.notstand !== undefined) parts.push(`${app.info.nas_grund || 'Die NAS ist gerade nicht erreichbar.'} Du siehst den Stand dieses Macs${app.info.notstand && ` von ${moment(app.info.notstand)}`}. Ändern geht erst wieder, wenn sie ${app.info.nas_grund ? 'diesen Mac kennt' : 'da ist'}.`);
+  else if (!vault.reachable) parts.push('Der Ordner ist gerade nicht verbunden. Du siehst den Stand vom letzten Einlesen.');
   if (run) parts.push([a(run.kind === 'frage' ? `#/frage/${run.id}` : runHref(run.id), run.checking ? 'Der Lauf wird geprüft' : run.title), run.step ? `: ${run.step}` : '.']);
   else if (app.scene.written) {
     const fresh = pages().filter((p) => p.updated >= today()).length, week = pages().filter((p) => p.updated > today() - 7).length;
@@ -282,7 +283,9 @@ async function take(answer) {
   const unknown = Object.keys(answer.vaults).length !== app.info.vaults.length || app.info.vaults.some((v) => !answer.vaults[v.id]);
   for (const vault of app.info.vaults) Object.assign(vault, answer.vaults[vault.id]);
   const other = !app.vault?.running && (app.vault?.gen ?? '') !== app.scene.gen;
-  if (unknown || other) await reload();
+  const moved = answer.notstand !== (app.info.notstand !== undefined); // die NAS ist weg oder wieder da
+  if (unknown || other || moved) await reload();
+  if (moved) notify(answer.notstand ? 'Mit der NAS geht gerade nichts. Lesen und suchen geht weiter.' : 'Die NAS ist wieder da.');
   const mine = app.runs.filter(ofBrain), points = mine.flatMap((run) => run.changed).map((id) => app.scene.byId.get(id)).filter(Boolean);
   app.stage.setWork(mine.some((run) => !run.checking), points);
   followRuns(mine.filter((run) => !run.checking), first);
@@ -494,6 +497,13 @@ window.TheBrain = {
   folderDropped: (path) => go(`#/neu/ordner?pfad=${encodeURIComponent(path)}`),
 };
 
+/** Auf der NAS gilt der Schlüssel für Claude ein Jahr. Fehlt er oder läuft er bald ab, steht das beim Start da. */
+function keyReminder(key) {
+  if (!key || (key.da && !key.bald)) return;
+  notify(key.da ? `Der Schlüssel für Claude läuft etwa am ${longDate(dayOf(key.bis))} ab. Wie du ihn erneuerst, steht unter „Einstellungen“, „Claude“.`
+    : 'Der Schlüssel für Claude fehlt auf der NAS. Wie du ihn einträgst, steht unter „Einstellungen“, „Claude“.');
+}
+
 // --- Start --------------------------------------------------------------------------------------------------------------------------------------------------------
 async function start() {
   document.documentElement.dataset.theme = darkness.matches ? 'dark' : 'light'; // bis die eigene Wahl bekannt ist
@@ -524,6 +534,7 @@ async function start() {
   await enter();
   body.classList.remove('laedt');
   if (app.info.error) notify(app.info.error);
+  else keyReminder(app.info.schluessel);
   tellShell('uiReady');
   timer = setTimeout(pulse, 1000);
   if (!small) setTimeout(followTools, 5000); // erst soll die Station dastehen

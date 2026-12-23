@@ -6,7 +6,8 @@ Regeln:
   --dangerously-skip-permissions. Immer --permission-prompts none: Was eine Rückfrage bräuchte, wird abgelehnt.
   Bewusst ohne --allowedTools: Ein dort erlaubtes Werkzeug gilt auch außerhalb des Startordners. Ohne die Liste
   bleiben Lesen und Ändern im Startordner. `protect` sperrt darin noch Dateien und Ordner gegen Änderungen, `hide`
-  auch gegen Lesen (Muster aus sperren.py). Beides mit Claude Code 2.1.355 nachgeprüft.
+  auch gegen Lesen (Muster aus sperren.py), `skip` nennt Regeldateien, die Claude Code nicht von selbst laden soll.
+  Alles mit Claude Code 2.1.355 nachgeprüft.
 - before() läuft vor dem Start (Sicherung), after(run) nach dem Ende und bevor die nächste Arbeit beginnen darf.
 - Endet die App mittendrin, gilt der Lauf danach als abgeschnitten („cut“). Was Claude bis dahin angefasst hat, steht
   in den Ereignissen. Ist Claude schon fertig und nur after() nicht, bleibt sein Ergebnis stehen.
@@ -50,7 +51,7 @@ class RunBusy(Exception):
     """Der Platz ist gerade belegt."""
 
 
-def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=()) -> list:
+def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(), skip=()) -> list:
     if level not in PERMISSIONS:
         raise ValueError("Unbekannte Rechte-Stufe.")
     out = [*BASE_ARGS, *PERMISSIONS[level]]
@@ -66,6 +67,8 @@ def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=No
         out += ["--max-turns", str(int(max_turns))]
     if schema:
         out += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+    if skip:
+        out += ["--settings", json.dumps({"claudeMdExcludes": list(skip)})]
     if protect or hide:
         if not all(_PATTERN.fullmatch(p) for p in (*protect, *hide)):
             raise ValueError("Ungültiger Pfad in der Sperre.")
@@ -320,14 +323,14 @@ def _follow(run: Run, after) -> None:
 
 # --- Starten und Beenden --------------------------------------------------------------------------
 def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str, kind: str, level: str,
-          brain: str = "", resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(),
+          brain: str = "", resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(), skip=(),
           minutes: int = 30, before=None, after=None, meta=None, popen=subprocess.Popen) -> dict:
     """Startet einen Lauf. before() sichert vorher und liefert die Kennung der Sicherung; scheitert es, startet
     nichts. after(run) läuft nach dem Ende und darf status, error und meta ändern. Liefert die Zusammenfassung.
     Von einem Start, der nicht gelingt, bleibt nichts zurück."""
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("Der Auftrag ist leer.")
-    run_args = args(level, resume, model, max_turns, schema, protect, hide)
+    run_args = args(level, resume, model, max_turns, schema, protect, hide, skip)
     folder = Path(folder).absolute()
     if not folder.is_dir():
         raise FileNotFoundError("Ordner nicht gefunden.")

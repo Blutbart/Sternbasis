@@ -1,6 +1,7 @@
 """Kommandozeile: python3 -m thebrain ..."""
 import argparse
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .auszug import extract, plain
@@ -32,6 +33,14 @@ def _build_parser() -> argparse.ArgumentParser:
     se.add_argument("suchtext", nargs="+")
     hl = sub.add_parser("hilfe", help="Hilfe als eigenständige HTML-Seite schreiben (zum Weitergeben)")
     hl.add_argument("ziel", help="Zieldatei oder Ordner")
+    sub.add_parser("nas", help="Auf der NAS: den Kern im Container starten")
+    kp = sub.add_parser("koppeln", help="Auf der NAS: Zeile zum Koppeln der Mac-App ausgeben")
+    kp.add_argument("--alle-trennen", action="store_true", help="jeden gekoppelten Mac abmelden")
+    um = sub.add_parser("umzug", help="Am Mac: Kopie der App-Daten für die NAS anlegen")
+    um.add_argument("ziel", help="neuer Ordner für die Kopie")
+    um.add_argument("--ordner", action="append", metavar="VON=NACH",
+                    help="wo ein Ordner im Container liegt (ohne Angabe: /Volumes=/brains)")
+    um.add_argument("--ohne-sicherungen", action="store_true", help="alte Sicherungsstände bleiben am Mac")
     sv = sub.add_parser("serve", help="Oberfläche über einen lokalen Webserver bereitstellen")
     sv.add_argument("--port", type=int, default=0)
     sv.add_argument("--open", action="store_true", help="im Standardbrowser öffnen")
@@ -80,6 +89,21 @@ def main(argv=None) -> int:
         if args.cmd == "hilfe":
             from .hilfe import write_standalone
             print(f"Hilfe geschrieben: {write_standalone(Path(args.ziel))}")
+            return 0
+        if args.cmd == "nas":
+            from .nas import serve
+            return serve(home)
+        if args.cmd == "koppeln":
+            from .nas import pairing
+            pairing(home, datetime.now(), args.alle_trennen)
+            return 0
+        if args.cmd == "umzug":
+            from . import umzug
+            done = umzug.move(home, args.ziel, args.ordner or umzug.FOLDERS, backups=not args.ohne_sicherungen)
+            print(f"Kopie für die NAS angelegt: {args.ziel} ({done['dateien']} Dateien). Die App-Daten hier sind unverändert.")
+            for name, path in done["ordner"]:
+                print(f"Im Container: {name} unter {path}")
+            print(f"Nicht mitgenommen: {', '.join(done['hier']) or 'nichts'}")
             return 0
         if args.cmd == "serve":
             from .server import serve

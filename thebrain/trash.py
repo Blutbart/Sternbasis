@@ -211,7 +211,7 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
     """Legt die bestätigten Seiten (und auf Wunsch ihre Anhänge) in den Papierkorb. Ergebnis je Datei:
     deleted, changed, missing, unmarked, error. clock: Uhr für die Sicherung, now: Sekunden fürs Zurücknehmen."""
     if runner is None:
-        raise TrashError("In den Papierkorb geht es nur in der Mac-App.")
+        raise TrashError(vaultwrite.no_trash())
     v = config.get_vault(home, vid)
     root, db = Path(v.path), _db(home, vid)
     marks = set(state.load(home)["trash_marks"].get(vid, []))

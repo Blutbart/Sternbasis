@@ -159,7 +159,7 @@ export async function api(method, path, body, { signal } = {}) {
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     throw new ApiError(shell ? 'Der Kern der App antwortet nicht. Bitte Sternbasis neu starten.'
-      : 'Keine Antwort. Läuft Sternbasis auf dem Mac, und seid ihr im selben Netz?', 0);
+      : 'Keine Antwort. Läuft Sternbasis, und seid ihr im selben Netz?', 0);
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(data.error || 'Das hat nicht geklappt.', response.status);

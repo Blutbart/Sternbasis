@@ -6,8 +6,8 @@ import os
 import time
 from pathlib import Path
 
-from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, pflege, runs, settings, skills, trash,
-               update)
+from . import (__version__, backup, brains, claude_code, config, einarbeiten, einlesen, frage, leitung, ort, pflege, runs, schluessel,
+               settings, skills, trash, update)
 from .api import NO_DRIVE, ApiError, Call, route, vault_info
 
 NO_LIMIT = (float("inf"), float("inf"))
@@ -26,7 +26,18 @@ def claude_check(c: Call) -> dict:
         path = claude_code.locate(c.home)
     except claude_code.ClaudeCodeError as e:
         return {"path": "", "version": "", "angemeldet": None, "error": str(e)}
+    if ort.on_nas():    # ob der Schlüssel gilt, zeigt erst /api/claude/try
+        key = schluessel.status(c.home, c.clock().date())
+        return {"path": path, "version": claude_code.version(path), "angemeldet": None if key["da"] else False, "schluessel": key,
+                "error": ""}
     return {"path": path, "version": claude_code.version(path), "angemeldet": claude_code.signed_in(path), "error": ""}
+
+
+@route("POST", "/api/claude/try")
+def claude_try(c: Call) -> dict:
+    """Stellt Claude eine winzige Frage und meldet, ob eine Antwort kam."""
+    claude_code.try_out(claude_code.locate(c.home), c.home, popen=c.services.popen)
+    return {"ok": True}
 
 
 @route("GET", "/api/skills")
@@ -81,6 +92,8 @@ def folder_remove(c: Call) -> dict:
     config.remove_vault(c.home, vid)
     for part in (pflege, frage, einarbeiten, einlesen):
         part.forget(c.home, vid)
+    if c.services.devices:
+        c.services.devices.forget(vid)
     return {"ok": True}
 
 
@@ -101,7 +114,7 @@ def _scope(v: config.VaultConfig) -> dict:
 @route("GET", "/api/v/{vid}/backups")
 def backups_view(c: Call) -> dict:
     v = c.vault()
-    return {"keep": v.backup_keep, "backups": backup.list_backups(c.home, v.id)}
+    return {"keep": v.backup_keep, "backups": backup.list_backups(c.home, v.id), "papierkorb": ort.trash()}
 
 
 @route("POST", "/api/v/{vid}/backups")
@@ -139,6 +152,8 @@ def backup_restore(c: Call) -> dict:
 
 @route("POST", "/api/v/{vid}/backups/folder")
 def backup_folder(c: Call) -> dict:
+    if c.services.revealer is None:
+        raise ApiError(409, "Das geht nur am Mac.")
     d = backup.base_dir(c.home, c.vault().id)
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
@@ -176,6 +191,37 @@ def trash_undo(c: Call) -> dict:
     return res
 
 
+# --- NAS --------------------------------------------------------------------------------------------------------------------
+@route("GET", "/api/nas")
+def nas_view(c: Call) -> dict:
+    return leitung.state(c.home, c.services.nas)
+
+
+@route("POST", "/api/nas/pair")
+def nas_pair(c: Call) -> dict:
+    """Body: {"zeile"} aus dem Container. Gilt ab dem nächsten Start."""
+    return leitung.pair(c.home, c.text("zeile"), c.clock())
+
+
+@route("PUT", "/api/nas")
+def nas_switch(c: Call) -> dict:
+    """Body: {"an": bool}. Gilt ab dem nächsten Start."""
+    if not isinstance(c.body.get("an"), bool):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return leitung.switch(c.home, c.body["an"], c.clock())
+
+
+@route("PUT", "/api/care/rest")
+def care_rest(c: Call) -> dict:
+    """Body: {"ruht": bool}. Nur auf der NAS: Solange der Mac selbst arbeitet, startet hier nichts von allein."""
+    if not ort.on_nas() or not isinstance(c.body.get("ruht"), bool):
+        raise ApiError(400, "Ungültige Anfrage.")
+    pflege.rest(c.home, c.body["ruht"], c.clock())
+    if c.body["ruht"]:
+        einarbeiten.forget_all(c.home)
+    return {"ok": True}
+
+
 # --- iPhone und iPad --------------------------------------------------------------------------------------------------------
 @route("GET", "/api/devices")
 def devices_view(c: Call) -> dict:
@@ -190,9 +236,27 @@ def devices_switch(c: Call) -> dict:
     return c.services.devices.switch(c.body["an"], c.body.get("port"))
 
 
+def _chosen(c: Call) -> list:
+    rows = c.body.get("brains")
+    known = {(v.id, b["id"]) for v in config.load_registry(c.home) for b in brains.load(c.home, v.id)["list"]}
+    if not isinstance(rows, list) or not all(isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in rows):
+        raise ApiError(400, "Ungültige Anfrage.")
+    if any(tuple(p) not in known for p in rows):
+        raise ApiError(404, "Dieses Brain gibt es nicht (mehr).")
+    return [list(p) for p in dict.fromkeys(map(tuple, rows))]
+
+
 @route("POST", "/api/devices/code")
 def devices_code(c: Call) -> dict:
-    return c.services.devices.new_code()
+    """Body: {"brains": [[Ordner, Brain], …]}."""
+    return c.services.devices.new_code(_chosen(c))
+
+
+@route("PUT", "/api/devices/{id}")
+def devices_choose(c: Call) -> dict:
+    """Welche Brains sieht dieses Gerät? Body wie beim Koppeln, die Liste darf leer sein."""
+    c.services.devices.choose(c.args["id"], _chosen(c))
+    return c.services.devices.status()
 
 
 @route("DELETE", "/api/devices/{id}")

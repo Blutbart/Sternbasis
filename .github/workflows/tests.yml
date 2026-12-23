@@ -23,6 +23,15 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s tests -v
 
+  # Das Abbild für die NAS: bauen und so laufen lassen wie dort, mit Texterkennung und echtem Claude Code (ohne Anmeldung).
+  nas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f nas/Dockerfile -t the-brain:pruefung .
+      - run: python3 nas/pruefen.py the-brain:pruefung
+
   mac-app:
     runs-on: macos-15
     timeout-minutes: 20

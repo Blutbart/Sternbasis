@@ -7,6 +7,8 @@ from pathlib import Path
 from tests.helpers import Clock
 from thebrain import geraete, qr
 
+ALL = [["ablage", "*"]]
+
 
 class DeviceTests(unittest.TestCase):
     def setUp(self):
@@ -28,7 +30,7 @@ class DeviceTests(unittest.TestCase):
 
     def pair(self, name="iPhone"):
         self.devices.switch(True)
-        return self.devices.pair(self.devices.new_code()["code"], name)
+        return self.devices.pair(self.devices.new_code(ALL)["code"], name)
 
     def test_off_until_switched_on(self):
         self.devices.start()
@@ -63,7 +65,7 @@ class DeviceTests(unittest.TestCase):
 
     def test_pairing_with_the_code(self):
         self.devices.switch(True)
-        shown = self.devices.new_code()
+        shown = self.devices.new_code(ALL)
         self.assertRegex(shown["code"], r"^[A-Z2-9]{4}-[A-Z2-9]{4}$")
         self.assertEqual(shown["url"], f"http://mein-mac.local:27246/#koppeln={shown['code']}")
         self.assertEqual(shown["url_ip"], f"http://192.168.1.20:27246/#koppeln={shown['code']}")
@@ -77,20 +79,51 @@ class DeviceTests(unittest.TestCase):
 
     def test_code_ends_after_ten_minutes_or_five_wrong_tries(self):
         self.devices.switch(True)
-        code = self.devices.new_code()["code"]
+        code = self.devices.new_code(ALL)["code"]
         self.clock.forward(minutes=10, seconds=1)
         with self.assertRaisesRegex(geraete.PairingError, "abgelaufen"):
             self.devices.pair(code, "iPhone")
-        code = self.devices.new_code()["code"]
+        code = self.devices.new_code(ALL)["code"]
         for _ in range(5):
             with self.assertRaisesRegex(geraete.PairingError, "stimmt nicht"):
                 self.devices.pair("AAAA-AAAA", "iPhone")
         with self.assertRaisesRegex(geraete.PairingError, "abgelaufen"):
             self.devices.pair(code, "iPhone")
 
+    def test_nothing_is_chosen_in_advance(self):
+        self.devices.switch(True)
+        with self.assertRaisesRegex(ValueError, "welche Brains"):
+            self.devices.new_code([])
+
+    def test_choice_of_brains(self):
+        self.devices.switch(True)
+        token = self.devices.pair(self.devices.new_code([["ablage", "Haus"], ["zwei", ""]])["code"], "iPhone")
+        device = self.devices.check(token)
+        self.assertEqual(self.make().brains(device), [["ablage", "Haus"], ["zwei", ""]])
+        self.devices.choose(device, [["ablage", "Haus"], ["ablage", "Garten"], ["zwei", ""]])
+        self.devices.forget("ablage")
+        self.assertEqual((self.devices.brains(device), self.make().brains(device)), ([["zwei", ""]], [["zwei", ""]]))
+        self.assertEqual(self.devices.brains("fremd"), [])
+        with self.assertRaises(LookupError):
+            self.devices.choose("fremd", [])
+
+    def test_choice_from_the_file(self):
+        """Bis 1.0 gab es keine Auswahl, diese Geräte sehen weiter alles. Was unleserlich ist, öffnet nichts."""
+        self.pair()
+        f = self.home / "geraete.json"
+        data = json.loads(f.read_text(encoding="utf-8"))
+        row, got = data["geraete"][0], []
+        for value in ("fehlt", None, "alles", [["ablage"], ["ablage", "Haus"], 3, ["ablage", None]]):
+            data["geraete"] = [{**{k: v for k, v in row.items() if k != "brains"}, **({} if value == "fehlt" else {"brains": value})}]
+            f.write_text(json.dumps(data), encoding="utf-8")
+            devices = self.make()
+            devices.forget("anderer")
+            got.append(devices.brains(row["id"]))
+        self.assertEqual(got, [None, None, [], [["ablage", "Haus"]]])
+
     def test_no_code_while_off(self):
         with self.assertRaisesRegex(ValueError, "einschalten"):
-            self.devices.new_code()
+            self.devices.new_code(ALL)
 
     def test_only_a_checksum_is_stored(self):
         token = self.pair()

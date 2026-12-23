@@ -19,3 +19,17 @@ Alle diese Lizenzen erlauben, die Bausteine zusammen mit einer MIT-lizenzierten 
 Ausnahme: Das Python-Modul `_dbm` meldet, dass es mit GNU gdbm gebaut ist (GPL). Die App braucht es nicht, darum entfernt das Bauskript es aus dem App-Paket.
 
 Die Zeile `readline` nutzt die `libedit` von macOS selbst (BSD-Lizenz), es wird keine GNU-readline mitgeliefert.
+
+## Im Abbild für die NAS
+
+Das Abbild (`nas/Dockerfile`) baut auf `python:3.13-slim-trixie` auf und bringt neben Python die Grundausstattung von Debian 13 mit. Dazu kommen diese Programme, unverändert aus den Debian-Paketen und als eigene Programme aufgerufen:
+
+| Baustein | Lizenz | Wofür |
+|---|---|---|
+| poppler-utils (`pdftotext`, `pdftoppm`) | GPL-2.0 oder GPL-3.0 | Text aus PDFs, Seiten von Scans als Bild |
+| Tesseract mit Sprachdaten für Deutsch und Englisch | Apache License 2.0 | Texterkennung |
+| Leptonica | BSD-2-Clause | von Tesseract genutzt |
+
+Die Lizenztexte aller Pakete liegen im Abbild unter `/usr/share/doc/<Paket>/copyright`. Den Quellcode zu jeder Version bieten [sources.debian.org](https://sources.debian.org) und [snapshot.debian.org](https://snapshot.debian.org).
+
+Claude Code ist **nicht** im Abbild. Der Container lädt es beim ersten Start aus der offiziellen Paketquelle, eine feste Version mit geprüfter Prüfsumme. Dafür gelten die Bedingungen von Anthropic.

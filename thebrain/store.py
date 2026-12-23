@@ -87,7 +87,8 @@ def schema_version(db_path: Path) -> int:
     return SCHEMA
 
 
-def load_link_index(db_path: Path) -> LinkIndex:
+def load_link_index(db_path: Path, sees=None) -> LinkIndex:
+    """sees(Kennung oder Pfad): Nur was damit zu sehen ist, wird ein Ziel."""
     con = _connect(db_path)
     if con is None:
         return LinkIndex()
@@ -96,7 +97,7 @@ def load_link_index(db_path: Path) -> LinkIndex:
         assets = [r[0] for r in con.execute("SELECT path FROM assets")]
     finally:
         con.close()
-    return LinkIndex(ids, assets)
+    return LinkIndex(ids, assets) if sees is None else LinkIndex(filter(sees, ids), filter(sees, assets))
 
 
 def backlinks(db_path: Path, note_id: str) -> list:

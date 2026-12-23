@@ -166,7 +166,8 @@ class ModuleTests(unittest.TestCase):
             fits = [r for r in api.ROUTES if method in ("", r.method) and r.pattern.fullmatch(path)]
             self.assertTrue(fits, f"{name}: {method} {path}")
             met.update((r.method, r.path) for r in fits[:1])
-        self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met, set())
+        self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met,
+                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest")}, "die fragt nur die Mac-App selbst (vermittler.py, leitung.py)")
 
 
 class SafetyTests(unittest.TestCase):
@@ -488,6 +489,14 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertTrue(any("letzten 5 Stände" in text for text in out["stories"][3]["said"]))
         for story, part in zip(out["stories"], ["So sieht das mit vier", "Noch liegt hier nichts", "Eine Sicherung liegt", "Drei Sicherungen", "12 Sicherungen hast du"]):
             self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
+
+    def test_the_boats_know_where_the_backups_are(self):
+        """Läuft der Kern auf der NAS, liegen auch die Sicherungen dort."""
+        out = self.play("""const { loadBoats } = await import('./beiboot.js'), { app } = await import('./zustand.js');
+          return { stories: ['mac', 'nas'].map((ort) => { app.info = { ort }; return walk(loadBoats(null, shape, null)); }) };""")
+        mac, nas = [" ".join(story["said"]) for story in out["stories"]]
+        self.assertIn("Sicherung deines Macs", mac)
+        self.assertIn("Sicherung deiner NAS", nas)
 
     FIGURE = """globalThis.fetch = async (name) => { const last = name.split('/').at(-1), data = last.endsWith('.gz') ? gunzipSync(read(last)) : read(last); return { ok: true, json: async () => JSON.parse(data), arrayBuffer: async () => new Uint8Array(data).buffer }; };
       const { PARTS, loadPart } = await import('./reise.js'), { POSES, bonesOf, loadFigure } = await import('./gestalt.js');"""

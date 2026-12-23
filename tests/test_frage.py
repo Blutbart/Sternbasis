@@ -37,10 +37,10 @@ class AskTests(unittest.TestCase):
     def vault(self):
         return config.get_vault(self.home, "ablage")
 
-    def ask(self, question, *steps, brain="Haus", previous="", session="sitzung-1"):
+    def ask(self, question, *steps, brain="Haus", previous="", session="sitzung-1", alone=False):
         steps = steps or ({"read": "wiki/start.md"}, {"read": "wiki/dach.md"}, {"say": "Im März, siehe [[dach]]."})
         FakeEnv(self, FAKE_CLAUDE_MODE="script", FAKE_CLAUDE_SCRIPT=json.dumps(list(steps)), FAKE_CLAUDE_SESSION=session)
-        run = frage.ask(self.home, self.clock, self.vault(), brain, question, previous=previous)["id"]
+        run = frage.ask(self.home, self.clock, self.vault(), brain, question, previous=previous, alone=alone)["id"]
         runs.wait(run, 10)
         return runs.status(self.home, run)
 
@@ -71,6 +71,22 @@ class AskTests(unittest.TestCase):
         never = [f"Read({p})" for p in sperren.hidden(config.NEVER, "")]
         self.assertEqual(first, ["Read(/wiki/Privat/**)", "Read(/**/Tagebuch/**)", *never])
         self.assertEqual(second, ["Read(/Haus/wiki/Privat/**)", "Read(/**/Tagebuch/**)", "Read(/Kommentare/**)", *never])
+
+    def test_who_sees_only_one_brain_hears_nothing_of_the_others(self):
+        """Claude Code lädt die Regeldateien aller Ordner darüber. Darin stehen die Namen der übrigen Brains."""
+        first = self.ask("Was?")["id"]
+        self.ask("Und?", {"say": "Nichts."}, previous=first, alone=True)
+        self.ask("Alles?", brain="*", alone=True)
+        plain, fenced, whole = [c["argv"] for c in self.calls()]
+        self.assertNotIn("--settings", plain)
+        self.assertNotIn("--resume", fenced, "die alte Sitzung kennt sie schon")
+        skipped = lambda argv: json.loads(argv[argv.index("--settings") + 1])["claudeMdExcludes"]
+        root = self.vault().path
+        self.assertTrue({f"{root}/CLAUDE.md", f"{root}/CLAUDE.local.md", f"{root}/.claude/CLAUDE.md", f"{root}/.claude/rules/**",
+                         f"{Path(root).parent}/CLAUDE.md", "/CLAUDE.md"} <= set(skipped(fenced)))
+        self.assertFalse([p for p in skipped(fenced) if p.startswith(f"{root}/Haus")], "die eigenen Regeln gelten")
+        self.assertNotIn(f"{root}/CLAUDE.md", skipped(whole))
+        self.assertIn("/a/Mein *Ordner* *alt*/CLAUDE.md", frage._rules_above("/a/Mein [Ordner] (alt)/Haus"))
 
     def test_failed_questions_are_not_kept(self):
         run = self.ask("Was?", {"fail": ["success", "Not logged in · Please run /login"]})

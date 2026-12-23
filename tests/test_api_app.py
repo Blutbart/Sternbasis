@@ -105,7 +105,7 @@ class BackupTests(ApiBase):
         made = self.post(V + "/backups")
         self.assertEqual(self.get(V + "/backups"), {"keep": 10, "backups": [
             {"id": made["id"], "created": "2030-01-06T20:00:00", "reason": "von Hand", "folder": "", "single": False,
-             "count": made["count"], "size": made["size"]}]})
+             "count": made["count"], "size": made["size"]}], "papierkorb": None})
         old = self.text("Haus/wiki/dach.md")
         self.write("Haus/wiki/dach.md", "# Dach\n\nKaputt.\n")
         one = f"{V}/backups/{made['id'].replace(' ', '%20')}"
@@ -162,12 +162,20 @@ class DeviceTests(ApiBase):
 
     def test_switch_pair_and_block(self):
         self.assertFalse(self.get("/api/devices")["an"])
-        self.assertIn("einschalten", self.refused(400, "POST", "/api/devices/code"))
+        chosen = {"brains": [["ablage", "Haus"], ["ablage", "Haus"]]}
+        self.assertIn("einschalten", self.refused(400, "POST", "/api/devices/code", chosen))
         self.assertTrue(self.call("PUT", "/api/devices", {"an": True})["laeuft"])
-        code = self.post("/api/devices/code")["code"]
+        self.assertIn("welche Brains", self.refused(400, "POST", "/api/devices/code", {"brains": []}))
+        self.refused(404, "POST", "/api/devices/code", {"brains": [["ablage", "Keller"]]})
+        for wrong in (None, "Haus", [["ablage"]], [["ablage", 1]]):
+            self.refused(400, "POST", "/api/devices/code", {"brains": wrong})
+        code = self.post("/api/devices/code", chosen)["code"]
         self.services.devices.pair(code, "iPhone")
         got = self.get("/api/devices")["geraete"]
-        self.assertEqual([d["name"] for d in got], ["iPhone"])
+        self.assertEqual([(d["name"], d["brains"]) for d in got], [("iPhone", [["ablage", "Haus"]])])
+        way = f"/api/devices/{got[0]['id']}"
+        self.assertEqual(self.call("PUT", way, {"brains": [["ablage", "*"]]})["geraete"][0]["brains"], [["ablage", "*"]])
+        self.assertEqual(self.call("PUT", way, {"brains": []})["geraete"][0]["brains"], [])
         self.assertEqual(self.call("DELETE", f"/api/devices/{got[0]['id']}")["geraete"], [])
         self.refused(404, "DELETE", f"/api/devices/{got[0]['id']}")
         self.assertIn("Anschluss", self.refused(400, "PUT", "/api/devices", {"an": True, "port": 80}))

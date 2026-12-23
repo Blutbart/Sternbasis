@@ -225,7 +225,7 @@ class DeviceServerTests(ServerBase):
         self.guest = Client(self.ports[0], "", self.host)
 
     def pair(self):
-        code = self.services.devices.new_code()["code"]
+        code = self.services.devices.new_code([["ablage", "*"]])["code"]
         status, got = self.guest.json("POST", "/koppeln", {"code": code, "name": "iPhone"})
         self.assertEqual(status, 200)
         return Client(self.ports[0], got["token"], self.host)
@@ -238,7 +238,7 @@ class DeviceServerTests(ServerBase):
         self.assertEqual(Client(self.ports[0], TOKEN, self.host).status("GET", "/api/app"), 401, "der Schlüssel des Macs gilt hier nicht")
 
     def test_wrong_code(self):
-        self.services.devices.new_code()
+        self.services.devices.new_code([["ablage", "*"]])
         status, got = self.guest.json("POST", "/koppeln", {"code": "AAAA-AAAA", "name": "x"})
         self.assertEqual((status, got["error"]), (403, "Der Code stimmt nicht."))
         self.assertEqual(self.guest.status("POST", "/koppeln", {"code": "x"}, X_TheBrain=""), 403)
@@ -281,11 +281,11 @@ class DeviceServerTests(ServerBase):
 
     def test_silent_connections_do_not_pile_up(self):
         """Jemand im Netz öffnet Verbindungen und sagt nichts. Die App am Mac darf davon nichts merken."""
-        with mock.patch.object(server, "DEVICE_CONNECTIONS", 3):
+        with mock.patch.object(server, "DEVICE_CONNECTIONS", 6):
             port = self.open(server.make_device_server(self.home, self.services, 0, "127.0.0.1"))
         guest = Client(port, "", f"mein-mac.local:{port}")
         silent = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(3)]
-        with self.assertRaises(OSError):
+        with self.assertRaises(OSError):        # die Hälfte der Plätze ist die Grenze für eine Adresse
             guest.ask("GET", "/")
         silent.pop().close()
         deadline = time.monotonic() + 10
@@ -395,6 +395,19 @@ class ProgramTests(unittest.TestCase):
         for bad in ("", "abc", "1", "-5"):
             self.assertIsNone(server.parent_pid({"THEBRAIN_PARENT_PID": bad}))
         self.assertIsNone(server.parent_pid({}))
+
+
+class LogTests(unittest.TestCase):
+    def test_log_does_not_grow_for_months(self):
+        with tempfile.TemporaryDirectory() as t:
+            before, level, passes_on = server.log.handlers[:], server.log.level, server.log.propagate
+            server.setup_log(Path(t))
+            for _ in range(3000):
+                server.log.info("x" * 1000)
+            server.log.handlers[0].close()
+            server.log.handlers[:], server.log.propagate = before, passes_on
+            server.log.setLevel(level)
+            self.assertLess(sum(f.stat().st_size for f in (Path(t) / "logs").iterdir()), 2.1 * 1024 * 1024)
 
 
 if __name__ == "__main__":

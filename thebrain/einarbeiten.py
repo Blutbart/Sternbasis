@@ -64,6 +64,13 @@ def forget(home, vid: str) -> None:
             _write(home, [r for r in waiting(home) if r["vault"] != vid])
 
 
+def forget_all(home) -> None:
+    """Hier arbeitet jetzt ein anderer Kern. Die Dateien liegen weiter in raw/ und stehen dort unter „Neues“."""
+    with _lock:
+        if waiting(home):
+            _write(home, [])
+
+
 # --- Starten -----------------------------------------------------------------------------------------------------
 def _loose(home, vid: str, brain: str) -> list:
     view = brains.load(home, vid)["views"].get(brain)

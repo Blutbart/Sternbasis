@@ -4,6 +4,7 @@ import { moment, plural, upperFirst } from './basis.js';
 import { cross, pathAt, plus, smooth, times, unit, within } from './film.js';
 import { createStory } from './schauspiel.js';
 import { berth, placed } from './schiffe.js';
+import { wording } from './zustand.js';
 
 const UP = [0, 1, 0], NOSE = 5.9, ARM = 12.2, PLACES = 10; // Bug des Beiboots und Ende eines Andockarms in m, Arme am Hafen
 export const LONG = 85, HOLD = 68.4;
@@ -50,7 +51,7 @@ export function loadBoats(scene, shape, stock) {
     [58.0, 62.6, said],
     [63.2, HOLD + 1.2, 'Klick ein Boot an, dann siehst du, von wann es ist.'],
     [71.0, 76.0, 'PDFs und Bilder fahren nicht mit. Die ändert hier ohnehin niemand.'],
-    [76.8, 83.4, 'Und eine Sicherung deines Macs ersetzt das nicht. Der Hafen liegt nämlich auf derselben Platte.'],
+    [76.8, 83.4, `Und eine Sicherung ${wording('deines Macs', 'deiner NAS')} ersetzt das nicht. Der Hafen liegt nämlich auf derselben Platte.`],
   ];
 
   // Wo alles liegt

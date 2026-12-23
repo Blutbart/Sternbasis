@@ -33,7 +33,7 @@ class ReindexTests(Base):
     def test_progress_while_running(self):
         seen = []
 
-        def slow(home, vid, progress):
+        def slow(home, vid, progress, write):
             progress(50, 120)
             seen.append(einlesen.progress(home, vid))
             raise OSError("weg")
@@ -46,7 +46,7 @@ class ReindexTests(Base):
         """Kommt während des Einlesens ein neuer Wunsch, läuft es danach noch einmal, ohne dass jemand wartet."""
         real, entered, go, count = einlesen.run_index, threading.Event(), threading.Event(), []
 
-        def slow(home, vid, progress):
+        def slow(home, vid, progress, write):
             count.append(vid)
             if len(count) == 1:
                 entered.set()

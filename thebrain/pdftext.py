@@ -1,7 +1,7 @@
 """PDF-Text: Zwischenspeicher für den Text von PDFs mit Textebene.
 
-Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“. Der Kern ruft sie auf
-(Pfad über THEBRAIN_PDF_HELPER). Ohne Hülle (Tests, Linux) passiert nichts, die Suche hat dann keine PDF-Treffer.
+Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“, auf der NAS hilfsprogramm.py. Der Kern ruft sie auf
+(Pfad über THEBRAIN_PDF_HELPER). Ohne Helfer (Tests) passiert nichts, die Suche hat dann keine PDF-Treffer.
 
 Der Text liegt in den App-Daten (pdftext/<Kennung>.sqlite), nie im eingebundenen Ordner. Neu gelesen werden nur neue oder
 geänderte PDFs (Pfad, Größe, Änderungszeit). Fehler (kaputt, verschlüsselt, zu groß) werden gemerkt, damit
@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from . import woerter
+from . import ort, woerter
 from .laufwerk import DriveGone, Reading
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -28,17 +28,24 @@ TIMEOUT = 30
 PAGE_CHARS = 200_000
 OCR_VERSION = 1
 OCR_TIMEOUT = 120
+OCR_TIMEOUT_NAS = 600            # ein Scan mit 50 Seiten braucht dort länger als auf dem Mac
 OCR_MAX_PAGES = 50
 EMPTY_CHARS = 20                 # Seite mit weniger Zeichen gilt als leer (Scan)
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
 IMAGE_MIN_BYTES = 30 * 1024      # kleiner: meist Symbole, wird übersprungen
 IMAGE_MAX_BYTES = 30 * 1024 * 1024
 SF_DATALESS = 0x40000000  # macOS: Datei liegt nur in iCloud, ist nicht geladen
+CLOSE = 0.002                    # Sekunden: Über das Netzlaufwerk kommt eine Änderungszeit gerundet an, auf der NAS genau
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
 
 
 class PdfError(Exception):
     pass
+
+
+def _same(known, st) -> bool:
+    """Ist die Datei noch die, deren Text hier steht? known: (Größe, Änderungszeit, …) oder None."""
+    return bool(known) and known[0] == st.st_size and known[1] is not None and abs(known[1] - st.st_mtime) < CLOSE
 
 
 def db_path(home, vault_id: str) -> Path:
@@ -61,7 +68,7 @@ def run_helper(cmd: list, path: str, mode: str = "pdf"):
     Fehler → PdfError."""
     try:
         r = subprocess.run([*cmd, *helper_args(path, mode)], capture_output=True,
-                           timeout=TIMEOUT if mode == "pdf" else OCR_TIMEOUT, stdin=subprocess.DEVNULL)
+                           timeout=TIMEOUT if mode == "pdf" else ort.wording(OCR_TIMEOUT, OCR_TIMEOUT_NAS), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise PdfError("Zeitlimit beim Auslesen") from None
     except OSError as e:
@@ -183,7 +190,7 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
             if getattr(st, "st_flags", 0) & SF_DATALESS:
                 out["skipped"] += 1  # nicht geladen: später noch einmal
                 continue
-            if known.get(rel) == (st.st_size, st.st_mtime):
+            if _same(known.get(rel), st):
                 continue
             pages, error = [], None
             if st.st_size > max_bytes:
@@ -239,7 +246,7 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
                     con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))
                 out["skipped"] += 1
                 continue
-            if state.get(rel) == (st.st_size, st.st_mtime, OCR_VERSION):
+            if _same(state.get(rel), st) and state[rel][2] == OCR_VERSION:
                 continue
             found, error = _run(runner, reading, p, "image")
             text = (found or "")[:PAGE_CHARS]

@@ -122,6 +122,27 @@ def forget(home, vid: str) -> None:
         config.write_json(_file(home), {"plaene": plans}, private=True)
 
 
+def from_now(home, now: datetime) -> None:
+    """Zählt eingeschaltete Wochenläufe ab jetzt: Was anderswo schon lief, holt dieser Kern nicht nach."""
+    with _lock:
+        plans = {k: {**v, "seit": now.isoformat()} if v["an"] else v for k, v in _load(home).items()}
+        config.write_json(_file(home), {"plaene": plans}, private=True)
+
+
+def rest(home, on: bool, now: datetime) -> None:
+    """Auf der NAS: Der Mac arbeitet wieder selbst. Dann startet hier nichts mehr von allein, sonst liefe alles doppelt."""
+    mark = Path(home) / "ruht"
+    if on:
+        mark.touch()
+    elif mark.exists():
+        from_now(home, now)
+        mark.unlink()
+
+
+def resting(home) -> bool:
+    return (Path(home) / "ruht").exists()
+
+
 def remember_run(home, vid: str, brain: str, run_id: str, now: datetime) -> None:
     """Merkt sich einen gestarteten Lauf, auch einen von Hand."""
     with _lock:
