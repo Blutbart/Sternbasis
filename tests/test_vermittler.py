@@ -5,7 +5,6 @@ import os
 import shutil
 import socket
 import ssl
-import struct
 import subprocess
 import sys
 import tempfile
@@ -176,12 +175,15 @@ class DoorTests(RelayBase):
             self.gone()
 
     def test_who_hangs_up_is_one_line_in_the_log(self):
-        line = ssl._create_unverified_context().wrap_socket(socket.create_connection(("127.0.0.1", self.nas_port), timeout=5))
-        with self.assertLogs("thebrain", "INFO") as seen:
-            line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-            line.close()
-            self.gone()
-        self.assertEqual([r.getMessage().count("\n") for r in seen.records], [0], seen.output)
+        """Unmittelbar geprüft: Ob ein Abbruch als Fehler oder als Ende ankommt, hängt vom Augenblick ab."""
+        for error, lines in ((ConnectionResetError(104, "weg"), 1), (TimeoutError("still"), 1), (KeyError("Fehler im Kern"), 5)):
+            with self.assertLogs("thebrain", "INFO") as seen:
+                try:
+                    raise error
+                except Exception:
+                    self.nas_server.handle_error(None, ("127.0.0.1", 1))
+            said = seen.records[0].getMessage().strip().splitlines()
+            self.assertTrue(len(said) == 1 if lines == 1 else len(said) >= lines, said)
 
     def test_someone_else_answers(self):
         """Ein anderes Gerät hat jetzt die Adresse der NAS. Es bekommt den Schlüssel nie zu sehen."""

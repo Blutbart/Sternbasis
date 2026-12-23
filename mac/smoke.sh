@@ -89,6 +89,8 @@ else
   fi
   grep "The Brain: " "$WORK/app.txt"   # „3D: …“ heißt nur: Dieser Rechner hat keine Grafikkarte dafür, dann kommt die Liste
 
+  [ -f "$WORK/daten/logs/core-stderr.log" ] || { echo "Die App schreibt ihr Protokoll nicht in ihren Datenordner." >&2; kill -9 "$APID"; exit 1; }
+
   echo "App beenden wie ⌘Q: Rückgabewert 0, Kern weg"
   # SIGTERM läuft in der App über denselben Weg wie ⌘Q (NSApp.terminate)
   kill -TERM "$APID"

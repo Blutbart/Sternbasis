@@ -32,8 +32,11 @@ private let stageColor = NSColor(name: nil) { look in
 }
 
 private func logDir() -> URL {
-    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    let dir = base.appendingPathComponent(appName).appendingPathComponent("logs")
+    // THEBRAIN_HOME wie im Kern (config.py): Eine App mit eigenem Datenordner schreibt auch ihr Protokoll dorthin
+    let own = ProcessInfo.processInfo.environment["THEBRAIN_HOME"] ?? ""
+    let home = own.isEmpty ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(appName)
+        : URL(fileURLWithPath: own)
+    let dir = home.appendingPathComponent("logs")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
 }
