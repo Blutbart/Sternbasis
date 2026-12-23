@@ -430,35 +430,47 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
             self.assertLessEqual(end, after[0])
             self.assertLess(size / (end - start), 19.5, f"zu schnell weg: Text ab Sekunde {start}")
 
-    def test_the_arrival_runs_without_gaps(self):
-        """Das Wurmloch mit und ohne Originale: Kamera, Texte und Kapitel ohne Sprünge, und jedes Licht endet auf seiner Seite."""
-        folder = json.dumps(str(WEB / "sternenbasis"))
-        out = self.run_js("stationsbau.js", "unpackStation, stationShape", f"""await (async () => {{
-          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
-          const {{ loadArrival, exampleOf, shipAt, GATE, SIZE, DOCKED, HOLD, LONG }} = await import('./wurmloch.js');
-          const shape = stationShape(unpackStation(JSON.parse(readFileSync({folder} + '/station.json')), new Uint8Array(gunzipSync(readFileSync({folder} + '/station.bin.gz'))).buffer), () => () => 0.5);
-          const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), point = (kind, id, title, spot) => ({{ kind, id, title, ...spot, look: shape.look(spot.p, spot.n) }});
-          const pages = [7, 900, 2101, 3000].map((n) => point('page', 'wiki/' + n, 'Seite ' + n, shape.seat(n))), source = point('source', 'wiki/q', 'Rechnung', shape.source(3)), raw = point('raw', 'raw/a.pdf', '', shape.original('raw/a.pdf', 1));
-          const link = (a, b) => ({{ a, b, path: shape.route({{ a, b }}, a.p, b.p, () => 0.5) }}), inside = pages.slice(0, 3).map((page) => link(page, source));
-          const scenes = [null, {{ links: [...inside, link(raw, source)], inner: 3 }}, {{ links: [link(raw, pages[3])], inner: 0 }}, {{ links: [], inner: 0 }}];
-          const tenths = Array.from({{ length: LONG * 10 }}, (_, i) => i / 10), flat = (c) => [...c.eye, ...c.target, c.focus, c.blur, c.field, c.pages];
-          const stories = scenes.map((scene) => {{
-            const story = loadArrival(scene, shape), said = [];
-            for (const t of tenths) if (story.line(t) !== said.at(-1)?.[2]) said.push([t, t, story.line(t)]); else said.at(-1)[1] = t;
-            return {{ whole: tenths.every((t) => (story.set(t, 0), flat(story.camera(t)).every(Number.isFinite))), leaps: tenths.filter((t) => [t, t + 0.1].every((u) => far(story.camera(u).eye, story.camera(u + 0.1).eye) > 0.35)).length,
-              fast: said.filter(([a, b, text]) => text.length / (b - a + 0.1) >= 19.5), marks: story.marks(HOLD).map((id) => story.cards(id)[0].title), early: story.marks(DOCKED - 1).length, first: said.find(([, , text]) => text)[2] }};
-          }});
-          const way = tenths.filter((t) => shipAt(t)).map((t) => [t, [...shipAt(t)].slice(12, 15)]);
-          return {{ stories, example: exampleOf(scenes[1]).branches.every((b) => far(b.path[0], source.p) < 1e-6 && far(b.path.at(-1), b.b.p) < 1e-6), count: exampleOf(scenes[1]).branches.length,
-            ship: [far(way[0][1], GATE) < SIZE, far(way.at(-1)[1], GATE) < SIZE, way.every(([, p], i) => !i || far(p, way[i - 1][1]) < 0.12), Math.min(...way.map(([, p]) => Math.hypot(p[0], p[2]))) > 0.3] }};
-        }})()""")
+    # Ein Ereignis von Anfang bis Ende: Kamera zu jeder Zehntelsekunde, Texte, Knöpfe am Halt. Ein Schnitt ist ein einzelner Sprung, zwei hintereinander sind ein Ruck.
+    WALK = """const { readFileSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), read = (name) => readFileSync(FOLDER + '/' + name);
+      const shape = stationShape(unpackStation(JSON.parse(read('station.json')), new Uint8Array(gunzipSync(read('station.bin.gz'))).buffer), () => () => 0.5), far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+      const walk = (story) => {
+        const tenths = Array.from({ length: story.long * 10 }, (_, i) => i / 10), flat = (c) => [...c.eye, ...c.target, c.focus, c.blur, c.field, c.pages], said = [];
+        for (const t of tenths) if (story.line(t) !== said.at(-1)?.[2]) said.push([t, t, story.line(t)]); else said.at(-1)[1] = t;
+        return { whole: tenths.every((t) => (story.set(t, 0), flat(story.camera(t)).every(Number.isFinite))), jerks: tenths.filter((t) => [t, t + 0.1].every((u) => far(story.camera(u).eye, story.camera(u + 0.1).eye) > 0.35)),
+          fast: said.filter(([a, b, text]) => text.length / (b - a + 0.1) >= 19.5), marks: story.marks(story.hold).map((id) => story.cards(id)[0].title), said: said.map(([, , text]) => text).filter(Boolean) };
+      };
+      """
+
+    def play(self, code: str):
+        out = self.run_js("stationsbau.js", "unpackStation, stationShape", "await (async () => {" + self.WALK.replace("FOLDER", json.dumps(str(WEB / "sternenbasis"))) + code + "})()")
         for story in out["stories"]:
             self.assertTrue(story["whole"])
-            self.assertEqual((story["leaps"], story["fast"], story["early"]), (0, [], 0))
+            self.assertEqual((story["jerks"], story["fast"]), ([], []))
+        return out
+
+    def test_the_arrival_runs_without_gaps(self):
+        """Das Wurmloch mit und ohne Originale: Kamera, Texte und Kapitel ohne Sprünge, und jedes Licht endet auf seiner Seite."""
+        out = self.play("""const { loadArrival, exampleOf, shipAt, GATE, SIZE, DOCKED, LONG } = await import('./wurmloch.js'), point = (kind, id, title, spot) => ({ kind, id, title, ...spot, look: shape.look(spot.p, spot.n) });
+          const pages = [7, 900, 2101, 3000].map((n) => point('page', 'wiki/' + n, 'Seite ' + n, shape.seat(n))), source = point('source', 'wiki/q', 'Rechnung', shape.source(3)), raw = point('raw', 'raw/a.pdf', '', shape.original('raw/a.pdf', 1));
+          const link = (a, b) => ({ a, b, path: shape.route({ a, b }, a.p, b.p, () => 0.5) }), inside = pages.slice(0, 3).map((page) => link(page, source));
+          const scenes = [null, { links: [...inside, link(raw, source)], inner: 3 }, { links: [link(raw, pages[3])], inner: 0 }, { links: [], inner: 0 }], stories = scenes.map((scene) => loadArrival(scene, shape));
+          const way = Array.from({ length: LONG * 10 }, (_, i) => shipAt(i / 10)).filter(Boolean).map((m) => [...m].slice(12, 15)), { branches } = exampleOf(scenes[1]);
+          return { early: stories.map((s) => s.marks(DOCKED - 1).length), stories: stories.map(walk), example: [branches.length, branches.every((b) => far(b.path[0], source.p) < 1e-6 && far(b.path.at(-1), b.b.p) < 1e-6)],
+            ship: [far(way[0], GATE) < SIZE, far(way.at(-1), GATE) < SIZE, way.every((p, i) => !i || far(p, way[i - 1]) < 0.12), Math.min(...way.map((p) => Math.hypot(p[0], p[2]))) > 0.3] };""")
         self.assertEqual([sorted(story["marks"]) for story in out["stories"]], [[], ["Rechnung", "Seite 2101", "Seite 7", "Seite 900", "raw/a.pdf"], ["Seite 3000", "raw/a.pdf"], []])
-        self.assertIn("Platz für deine Originale", out["stories"][0]["first"])
-        self.assertTrue(out["example"])
-        self.assertEqual((out["count"], out["ship"]), (3, [True] * 4))
+        self.assertIn("Platz für deine Originale", out["stories"][0]["said"][0])
+        self.assertEqual((out["early"], out["example"], out["ship"]), ([0] * 4, [3, True], [True] * 4))
+
+    def test_every_connection_has_its_own_channel(self):
+        """Der Warp-Kanal: eigene MCP-Server zuerst, höchstens sechs, sonst gekennzeichnete Beispiele. Kein Name verrät mehr als die Einstellungen."""
+        out = self.play("""const { loadChannels, purposeOf, HOLD, LONG } = await import('./warpkanal.js'), own = (...names) => names.map((name) => ({ kind: 'mcp', name, origin: 'Claude Code', desc: 'stdio' }));
+          const lists = [null, [], own('gitea'), own('Kalender', 'kalender', 'paperless', 'eigenes'), own(...'abcdefgh')], stories = lists.map((list) => loadChannels(list, shape));
+          return { stories: stories.map(walk), kinds: stories.map((s) => s.cards(1)[0].kind), text: stories[3].cards(1)[0].text, plain: purposeOf('eigenes') !== purposeOf('paperless'), open: stories.map((s) => s.marks(5).length) };""")
+        self.assertEqual([len(story["marks"]) for story in out["stories"]], [4, 4, 1, 3, 6])
+        self.assertEqual((out["kinds"], out["open"], out["plain"]), (["Beispiel", "Beispiel", "MCP-Server", "MCP-Server", "MCP-Server"], [0] * 5, True))
+        self.assertEqual(out["text"], "Kennt deine Termine. Läuft auf deinem Mac. Eingetragen in: Claude Code")
+        for story, part in zip(out["stories"], ["So sieht das mit vier Diensten aus", "Noch hast du keine Verbindung", "Eine Verbindung hast du", "Du hast drei Verbindungen", "Du hast acht Verbindungen. Sechs davon"]):
+            self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
 
     def test_the_shield_follows_the_own_rules(self):
         """Fehlende Regeln sind Löcher, eigene kommen dazu, und die Texte versprechen nichts, was nicht dasteht."""

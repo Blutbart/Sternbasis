@@ -1,11 +1,11 @@
-// Zeichnet, was in den Ereignissen leuchtet: Strahlen, Funken, Lichtblitze, Leuchtspuren, das Wurmloch. Was davon wann zu sehen ist,
+// Zeichnet, was in den Ereignissen leuchtet: Strahlen, Funken, Lichtblitze, Leuchtspuren, das Wurmloch, die Kanäle. Was davon wann zu sehen ist,
 // steht im Zustand (state), den das Ereignis für jedes Bild neu setzt.
-import { EFFECT_SHADERS, TRAIL_POINTS } from './effektshader.js';
+import { EFFECT_SHADERS, TRAIL_POINTS, TUBE } from './effektshader.js';
 import { plus, unit } from './film.js';
 
 const ORANGE = [1, 0.3, 0.05];
 
-/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails und gate, jede darf fehlen */
+/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails, tubes und dazu gate, jedes darf fehlen */
 export function createEffects({ gl, program, buffer }, state) {
   const programs = {}, kept = [], ball = gl.createVertexArray(), empty = gl.createVertexArray(), path = new Float32Array(TRAIL_POINTS * 3);
   const keep = (thing) => { kept.push(thing); return thing; };
@@ -49,6 +49,23 @@ export function createEffects({ gl, program, buffer }, state) {
     gl.uniform1f(at.uSize, size);
     gl.uniform1f(at.uOpen, open);
     gl.uniform4fv(at.uCross, cross ?? [0, 0, 0, 0]);
+  }
+
+  /** Kanäle: { p: Mündung, axis: Richtung hinaus, size: Halbmesser, long, open, inside: Kamera darin, seed, color } */
+  function channels(v, day) {
+    const at = use('tube', v, day);
+    gl.bindVertexArray(empty);
+    for (const { p, axis, size, long, open, inside = 0, seed = 0, color } of state.tubes) {
+      gl.uniform3fv(at.uAt, p);
+      gl.uniform3fv(at.uAxis, axis);
+      gl.uniform3fv(at.uColor, color);
+      gl.uniform2f(at.uInside, inside, seed);
+      for (let shell = 0; shell < TUBE.shells; shell++) { // von außen nach innen
+        gl.uniform4f(at.uForm, size, long, open, shell);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * TUBE.around + 2, TUBE.along);
+      }
+    }
+    gl.bindVertexArray(null);
   }
 
   /** Licht vor der Szene. Es liegt über der Tiefenschärfe und rechnet seine Unschärfe selbst. */
@@ -128,6 +145,7 @@ export function createEffects({ gl, program, buffer }, state) {
         }
         gl.bindVertexArray(null);
       }
+      if (some(state.tubes)) channels(v, day);
       lights(v, day);
       gl.disable(gl.BLEND);
       gl.depthMask(true);

@@ -7,6 +7,8 @@ import { app, go, inBrain, isBrain, isDevice, pageHref } from './zustand.js';
 export const EVENTS = [
   { id: 'wurmloch', name: 'Das Wurmloch', about: 'Ein Frachter bringt etwas Neues. Du siehst, wo das Original bleibt und auf welche Seiten sein Wissen wandert.',
     load: async () => (await import('./wurmloch.js')).loadArrival(app.scene, app.stage.shape), next: ['Etwas Neues hineingeben', '#/eingang'] },
+  { id: 'warpkanal', name: 'Der Warp-Kanal', about: 'So holt sich Claude Auskunft von anderen Diensten. Jeder MCP-Server ist ein Kanal, und du siehst deine eigenen.',
+    load: async () => (await import('./warpkanal.js')).loadChannels(await serversOf(), app.stage.shape), next: ['Deine Verbindungen ansehen', '#/einstellungen/skills'] },
   { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(await rulesOf()),
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
@@ -26,6 +28,15 @@ async function rulesOf() {
     };
     const fields = shield.fields.map(({ title, there, rule }) => ({ there, ...(there && rule !== null ? card(rule, title) : { nr: '', title, text: there ? 'Das steht bei dir verteilt in der Regeldatei.' : '' }) }));
     return { fields, extra: shield.extra.map((i) => card(i)) };
+  } catch {
+    return null;
+  }
+}
+
+/** Die MCP-Server, die Claude kennt. null: Von hier aus lässt sich das nicht feststellen */
+async function serversOf() {
+  try {
+    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`)).filter((s) => s.kind === 'mcp');
   } catch {
     return null;
   }

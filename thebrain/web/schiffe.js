@@ -54,7 +54,7 @@ export const FLEET = [
   { model: 'fernschiff', at: fixed(berth(4, 58)), drive: 0.06 },
   { model: 'frachter', at: fixed(berth(9, 45)), drive: 0.06 },
   { model: 'frachter', at: round({ radius: 2.7, high: 0.72, tilt: 0.22, turn: 1, seconds: -420, start: 0.92 }), drive: 0.8, second: GREEN },
-  { model: 'eilbote', at: fixed(berth(7, 17)), drive: 0.06 },
+  { model: 'eilbote', at: fixed(berth(7, 15.8)), drive: 0.06 },
   { model: 'fachschiff', at: fixed(berth(11, 11)), drive: 0.06 },
   { model: 'faehre', at: round({ radius: 0.86, high: 0.17, tilt: 0.03, seconds: 58, start: 0.20 }), drive: 0.7 },
   { model: 'faehre', at: round({ radius: 1.42, high: 0.16, tilt: 0.24, turn: 2.2, seconds: 74, start: 0.05 }), drive: 0.7, paint: RUST },

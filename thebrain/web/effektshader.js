@@ -250,7 +250,70 @@ void main() {
   color = vec4(sum * uOpen * mix(1., .9, uDay), (1. - clear) * uOpen);
 }`;
 
+// --- Kanal ----------------------------------------------------------------------------------------------------------------------------------
+// Eine Röhre aus Licht mit weiter Mündung, von außen wie von innen. Mehrere Schalen ineinander geben ihr Tiefe, die Streifen laufen zur Mündung.
+export const TUBE = { around: 96, along: 90, shells: 4 };
+const TUBE_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uAt, uAxis;                 // Mündung und Richtung hinaus
+uniform vec4 uForm;                      // Halbmesser, Länge, offen (0 bis 1), Schale
+out vec3 vWorld, vNormal;
+out vec4 vTube;                          // Winkel als Kosinus und Sinus, Weg von der Mündung, Halbmesser
+void main() {
+  float a = float(gl_VertexID >> 1) * ${((2 * Math.PI) / TUBE.around).toFixed(7)}, s = (float(gl_InstanceID) + float(gl_VertexID & 1)) / ${TUBE.along}.;
+  float z = uForm.y * s * s * (1.4 - .4 * s), wide = uForm.x * (1. - .19 * uForm.w) * mix(.03, 1., uForm.z * uForm.z);
+  float bell = exp(-z / (uForm.x * .75)), r = wide * (1. + 1.15 * bell * uForm.z) * (1. - .75 * s * s);
+  vec3 x = normalize(cross(vec3(.02, 1., .03), uAxis)), y = cross(uAxis, x), n = x * cos(a) + y * sin(a);
+  vWorld = uAt + uAxis * z + n * r;
+  vNormal = normalize(n + uAxis * 1.15 * bell * uForm.z);
+  vTube = vec4(cos(a), sin(a), z, r);
+  gl_Position = uView * vec4(vWorld, 1.);
+}`;
+const TUBE_FRAGMENT = `${HEAD}
+in vec3 vWorld, vNormal;
+in vec4 vTube;
+out vec4 color;
+uniform vec3 uEye, uColor;
+uniform vec4 uForm;
+uniform vec2 uInside;                    // Kamera in der Röhre (0 bis 1), Kennzahl des Kanals
+uniform float uTime, uDay;
+${NOISE}
+${LENS}
+float lines(vec2 at, float z, float many, float pace, float soft) {  // feine Streifen längs der Röhre, in der Ferne gehen sie ineinander über
+  vec3 q = vec3(at * many, z * 1.3 + uTime * pace);
+  float w = max(length(fwidth(at)) * many, fwidth(z) * 1.3) + soft * many, n = noise(q) * .65 + noise(q * vec3(2.1, 2.1, 1.7) + 5.) * .35;
+  return mix(pow(smoothstep(.42, .86, n), 1.6), .17, smoothstep(.35, 1.3, w));
+}
+void main() {
+  float shell = uForm.w, z = vTube.z, s = z / uForm.y, in_ = uInside.x, far = length(uEye - vWorld);
+  vec3 D = (vWorld - uEye) / far;
+  vec2 at = vTube.xy / max(length(vTube.xy), 1e-4);
+  float soft = spread(max(far, .02)) / max(vTube.w, .004) * .35, turn = z * (.55 + .22 * shell) + uTime * (.20 + .13 * shell) + shell * 1.7 + uInside.y, c = cos(turn), n = sin(turn);
+  vec2 q = vec2(at.x * c - at.y * n, at.x * n + at.y * c) + shell * 3.;
+  float pace = 5.5 + 2.8 * shell;
+  float broad = noise(vec3(q * 1.7, z * .9 + uTime * pace * .35)), thin = lines(q, z, 9. + 5. * shell, pace, soft), hair = lines(q + 9., z, 30. + 12. * shell, pace * 1.5, soft);
+  // einzelne Lichter, die vorauseilen
+  float cells = 26., b = (atan(q.y - shell * 3., q.x - shell * 3.) / 6.2831853 + .5) * cells, id = floor(b) + shell * 41., h = hash(vec3(id, 3., uInside.y)), run = fract(h * 7. + uTime * (.16 + .16 * h)), head = (1. - run) * uForm.y * .8;
+  float w = max(fwidth(b), .0001) + soft * cells * .16, line = exp(-pow((fract(b) - .5) / (.07 + w), 2.)) * min(1., .07 / (.07 + w) * 2.);
+  float ahead = z - head, comet = step(.52, h) * line * smoothstep(-.05, .04, ahead) * exp(-max(ahead, 0.) * (1.6 + 3. * h)) * smoothstep(.5, .1, w);
+  float edge = abs(dot(normalize(vNormal), D)), limb = mix(min(.34 / (edge + .10), 1.7) * smoothstep(.02, .42, edge), 1., in_);  // von außen: zum Rand hin dichter, der Umriss selbst weich
+  float outer = shell < .5 ? 1. : 0., fade = pow(max(1. - s, 0.), mix(3.2, .25, in_)) * mix(smoothstep(.02, .02 + .10 * shell, z), 1., outer), frayed = mix(smoothstep(0., .25 + 1.1 * thin * thin, z / uForm.x), 1., in_), rim = outer * exp(-z / (uForm.x * .5)) * (1. - in_);
+  fade *= smoothstep(0., .25, uForm.z) * smoothstep(.01, .05 + .04 * in_, far);
+  float veil = broad * broad, glow = pow(noise(vec3(q * 1.1 + 4., z * .5 + uTime * 1.2)), 2.);
+  vec3 tone = mix(uColor, vec3(uColor.z * .55, uColor.x * .8, uColor.z), glow * .8), pale = mix(uColor, vec3(1.1), .6), deep = uColor * uColor * .20 + uColor * .035;
+  vec3 light = deep * (.25 + 1.1 * veil) * mix(1.3, 1., in_) + tone * thin * mix(.62, .34, in_) + pale * hair * (.18 + 1.1 * thin) * mix(.55, .42, in_);
+  light *= mix(limb, 1. - .12 * shell, in_);
+  light += mix(pale, vec3(1.5, .95, .45), step(.86, h)) * comet * 1.5 * mix(smoothstep(.02, .3, edge), 1., in_) + tone * rim * thin * .9;
+  light = mix(light, pow(max(light, 0.), vec3(1.75)) * 1.25, in_);  // innen dunkler Grund und helle Streifen
+  float deepest = in_ * smoothstep(.8, 7., far);   // innen: in der Ferne wird alles zu Licht
+  light += tone * outer * deepest * deepest * .9;
+  light = light * fade * frayed * mix(mix(1., .42, smoothstep(.8, 4., far)), 1., in_) + pale * (1. - uForm.z) * .9 * pow(max(1. - s, 0.), 1.7) * outer * step(.002, uForm.z);  // solange er sich öffnet: ein heller Faden
+  float strong = max(light.r, max(light.g, light.b)), bright = uDay * (1. - in_), cover = mix(clamp(strong * mix(.55, 2.3, bright), 0., .96), 1., in_ * outer * smoothstep(0., .25, z));
+  color = vec4(mix(light, light / max(strong, .001) * cover * mix(vec3(.80), tone, .45), bright), cover);  // vor hellem Himmel deckt er, statt zu leuchten
+}`;
+
 export const EFFECT_SHADERS = {
+  tube: [TUBE_VERTEX, TUBE_FRAGMENT],
   beam: [BEAM_VERTEX, BEAM_FRAGMENT],
   spark: [SPARK_VERTEX, SPARK_FRAGMENT],
   flare: [FLARE_VERTEX, FLARE_FRAGMENT],
