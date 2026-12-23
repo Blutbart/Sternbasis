@@ -1,16 +1,14 @@
 """Geht die Oberfläche in Safari durch und legt Bilder davon ab. Nur auf dem Mac, auch im CI.
 
-    python3 werkzeuge/safari.py ZIELORDNER            Safari auf dem Mac
-    python3 werkzeuge/safari.py ZIELORDNER iPhone     nachgestelltes iPhone (oder iPad) aus Xcode, gekoppelt wie in echt
+    python3 werkzeuge/safari.py ZIELORDNER
 
 Safari hat denselben Unterbau (WebKit) wie das Fenster der App. Zu sehen ist ein erfundenes Beispiel-Brain, eigene
 Ordner bleiben unberührt. Einmal vorher nötig, im Terminal: sudo safaridriver --enable
-Die Bilder sind Fotos vom Bildschirm, denn auf Safaris eigenen Bildern fehlt das 3D-Bild. Auf dem Mac braucht das Terminal
-dafür die Erlaubnis „Bildschirmaufnahme“, und das Fenster muss vorn bleiben.
+Die Bilder sind Fotos vom Bildschirm, denn auf Safaris eigenen Bildern fehlt das 3D-Bild. Dafür braucht das Terminal die
+Erlaubnis „Bildschirmaufnahme“, und das Fenster muss vorn bleiben.
 Meldet die Oberfläche einen Fehler, endet das Werkzeug mit 1.
 """
 import base64
-import http.cookiejar
 import json
 import os
 import re
@@ -30,7 +28,6 @@ PLACES = {
     "regeln": "#/regeln", "pflege": "#/pflege", "eingang": "#/eingang", "neu": "#/neu", "ordner": "#/einstellungen",
     "aussehen": "#/einstellungen/aussehen", "geraete": "#/einstellungen/geraete", "hilfe": "#/hilfe",
 }
-ON_DEVICE = ("gehirn", "bereich", "seite", "suche", "fragen")
 DARK = ("gehirn", "seite", "regeln")
 WATCH = """window.fehler = [];
 addEventListener('error', (e) => fehler.push(`${e.message} (${e.filename}:${e.lineno})`));
@@ -61,91 +58,73 @@ const look = (now) => {
     + `${colors} Farben, ${late} ms je Bild`);
 };
 requestAnimationFrame(look);"""
-# Wie lange braucht die Grafikkarte für jeden Schritt eines Bildes? Auf eigener Leinwand, ohne die Oberfläche.
-TIMES = """const done = arguments[arguments.length - 1], out = [];
+# Versuche auf dem Bildschirm: Womit bleibt das Bild stehen? Art, Größe, Einstellungen, zeichnet das Gehirn
+OURS = {"antialias": False, "alpha": False, "powerPreference": "high-performance", "preserveDrawingBuffer": False}
+CASES = [["2d", 300, 200, {}, ""], ["webgl2", 300, 200, {}, ""], ["webgl2", 300, 200, OURS, ""], ["webgl2", 1024, 612, OURS, ""],
+         ["webgl2", 300, 200, OURS, "gehirn"], ["webgl2", 1024, 612, OURS, "gehirn"], ["webgl2", 1024, 612, OURS, "gehirn, ein Bild"]]
+SHOW = """const done = arguments[arguments.length - 1];
 (async () => {
-  const { arrange, createBrain, loadModel } = await import('/static/gehirn.js'), get = async (path) => (await fetch(path)).json();
-  const vault = (await get('/api/app')).vaults[0], own = vault.brains.find((b) => b.kind === 'brain');
-  const view = await get(`/api/v/${vault.id}/brain?b=${encodeURIComponent(own.id)}`), model = await loadModel();
-  const brain = createBrain(document.createElement('canvas'), model);
-  if (!brain) return 'kein WebGL2';
-  const { gl } = brain, info = gl.getExtension('WEBGL_debug_renderer_info'), spot = gl.createFramebuffer(), pixel = gl.createTexture();
-  out.push(info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), `Kantenglättung ${gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)}`);
-  gl.bindTexture(gl.TEXTURE_2D, pixel);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, spot);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pixel, 0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  const ready = () => { // wartet, bis die Karte alles bisher Verlangte gezeichnet hat
-    const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, spot);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
-  };
-  const took = (what, run) => {
-    ready();
-    const start = performance.now();
-    run();
-    ready();
-    out.push(`${what} ${Math.round(performance.now() - start)}`);
-  };
-  const steps = (on) => {
-    for (const name of ['clear', 'drawArrays', 'drawElements', 'drawArraysInstanced', 'blitFramebuffer']) {
-      delete gl[name];
-      const real = gl[name];
-      if (on) gl[name] = (...a) => took(`${name}(${name === 'drawElements' ? a[1] : name === 'drawArraysInstanced' ? a[3] : ''})`, () => real.apply(gl, a));
-    }
-  };
-  took('nichts', () => {});
-  took('Inhalt', () => brain.show(arrange(model, view)));
-  for (const [w, h, glass] of [[256, 154, 0], [1024, 612, 0], [1024, 612, 1]]) {
-    brain.goal.glass = glass;
+  const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  canvas.style.cssText = `position:fixed;left:20px;top:20px;width:${w}px;height:${h}px;z-index:9`;
+  document.body.append(canvas);
+  let draw;
+  if (more) {
+    const { arrange, createBrain, loadModel } = await import('/static/gehirn.js'), get = async (path) => (await fetch(path)).json();
+    const vault = (await get('/api/app')).vaults[0], own = vault.brains.find((b) => b.kind === 'brain'), model = await loadModel();
+    const brain = createBrain(canvas, model);
+    brain.show(arrange(model, await get(`/api/v/${vault.id}/brain?b=${encodeURIComponent(own.id)}`)));
+    brain.resize(w, h);
     brain.settle();
-    out.push(`\\n    ${w}×${h}${glass ? ' gläsern' : ''}:`);
-    took('Größe', () => brain.resize(w, h));
-    took('erstes Bild', brain.render);
-    took('zweites Bild', brain.render);
-    steps(true);
-    brain.render();
-    steps(false);
-    if (brain.lost) return `${out.join(', ')}, Karte weg`;
+    draw = (n) => {
+      if (more.includes('ein Bild') && n) return;
+      brain.step(0.016);
+      brain.render();
+    };
+  } else {
+    const c = canvas.getContext(kind, options);
+    draw = (n) => {
+      if (kind === '2d') {
+        c.fillStyle = n % 2 ? 'red' : 'orange';
+        return c.fillRect(0, 0, w, h);
+      }
+      c.clearColor(1, n % 2 ? 0 : 0.6, 0, 1);
+      return c.clear(c.COLOR_BUFFER_BIT);
+    };
   }
-  return out.join(', ');
-})().then(done, (error) => done(`${out.join(', ')}, Fehler: ${error.stack ?? error}`));"""
+  let frames = 0, last = 0, longest = 0, lost = 0;
+  canvas.addEventListener('webglcontextlost', () => lost++);
+  const start = performance.now();
+  await new Promise((end) => {
+    const tick = (now) => {
+      if (last) longest = Math.max(longest, now - last);
+      last = now;
+      draw(frames++);
+      if (now - start < 5000) requestAnimationFrame(tick);
+      else end();
+    };
+    requestAnimationFrame(tick);
+  });
+  return `${frames} Bilder in ${Math.round(performance.now() - start)} ms, längste Pause ${Math.round(longest)}, verloren ${lost}`;
+})().then(done, (error) => done(`Fehler: ${error.stack ?? error}`));"""
 STAGE = "return document.body.classList.contains('alsliste') ? `nein, Liste. ${document.querySelector('#meldung').innerText}` : 'ja'"
 READY = "return !document.body.classList.contains('laedt')"
 
 
-def boot(device) -> str:
-    """Startet ein nachgestelltes Gerät und wartet, bis es bereit ist. Safari allein wartet darauf nicht lange genug."""
-    listed = json.loads(subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"], check=True, capture_output=True).stdout)
-    found = [d for name, group in sorted(listed["devices"].items()) if "iOS" in name for d in group if d["name"].startswith(device)]
-    if not found:
-        raise SystemExit(f"Kein nachgestelltes {device} vorhanden, es kommt mit Xcode.")
-    print("Gerät:", found[-1]["name"])
-    subprocess.run(["xcrun", "simctl", "bootstatus", found[-1]["udid"], "-b"], check=True, stdout=subprocess.DEVNULL, timeout=600)
-    return found[-1]["udid"]
-
-
 class Safari:
-    """So viel vom WebDriver-Protokoll, wie hier nötig ist. device: „iPhone“ oder „iPad“, sonst Safari auf dem Mac."""
+    """So viel vom WebDriver-Protokoll, wie hier nötig ist."""
 
-    def __init__(self, device=""):
-        self.device, self.area = device, None
+    def __init__(self):
+        self.area = None
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         self.driver = subprocess.Popen(["safaridriver", "-p", str(port)])
         self.base = f"http://127.0.0.1:{port}/session"
-        wanted = {"browserName": "safari"}
-        if device:
-            wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": boot(device)}
-        for attempt in range(200):
+        for attempt in range(50):
             try:
-                session = self.call("", {"capabilities": {"alwaysMatch": wanted}})
+                session = self.call("", {"capabilities": {"alwaysMatch": {"browserName": "safari"}}})
                 self.base += "/" + session["sessionId"]
-                self.call("/timeouts", {"script": 300_000})
-                print("Safari", {k: v for k, v in session["capabilities"].items() if "ersion" in k or "device" in k})
+                print("Safari", {k: v for k, v in session["capabilities"].items() if "ersion" in k})
                 return
             except urllib.error.HTTPError as e:
                 raise SystemExit(f"Safari startet nicht: {e.read().decode(errors='replace')[:600]}") from None
@@ -156,7 +135,7 @@ class Safari:
     def call(self, path, body=None):
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.base + path, data, {"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=400) as answer:     # ein nachgestelltes iPhone startet erst
+        with urllib.request.urlopen(request, timeout=60) as answer:
             return json.load(answer)["value"]
 
     def run(self, script, kind="sync"):
@@ -169,11 +148,6 @@ class Safari:
             time.sleep(0.2)
         print("Wartet vergeblich auf:", script[:120])
 
-    def press(self, text):
-        find = f"[...document.querySelectorAll('button, a')].find((e) => e.textContent.trim() === {json.dumps(text)})"
-        self.wait(f"return Boolean({find})")
-        self.run(f"{find}.click()")
-
     def fit(self):
         """Fenster so groß wie nötig, aber nicht über den Bildschirm hinaus."""
         wide, high = self.run("return [screen.availWidth, screen.availHeight]")
@@ -181,67 +155,31 @@ class Safari:
         self.call("/window/rect", self.area)
 
     def picture(self, path):
-        if self.device:
-            take = ["xcrun", "simctl", "io", "booted", "screenshot", path]
-        else:
-            take = ["screencapture", "-x", "-R", ",".join(str(self.area[k]) for k in ("x", "y", "width", "height")), path]
+        take = ["screencapture", "-x", "-R", ",".join(str(self.area[k]) for k in ("x", "y", "width", "height")), path]
         if subprocess.run(take, check=False).returncode or not path.exists():
             path.write_bytes(base64.b64decode(self.call("/screenshot")))
 
-    def dark(self):
-        if self.device:
-            subprocess.run(["xcrun", "simctl", "ui", "booted", "appearance", "dark"], check=False)
-        else:
-            self.run("document.querySelector('#licht').click()")
-
-
-def pairing_link(url) -> str:
-    """Schaltet den Zugang für iPhone und iPad ein und holt einen Code, wie am Mac unter „Einstellungen“."""
-    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    browser.open(url).read()
-
-    def ask(method, path, body):
-        head = {"Content-Type": "application/json", "X-TheBrain": "1"}
-        request = urllib.request.Request(re.match(r"http://[^/]+", url)[0] + path, json.dumps(body).encode(), head, method=method)
-        return json.load(browser.open(request))
-
-    print("Zugang:", {k: v for k, v in ask("PUT", "/api/devices", {"an": True}).items() if k in ("laeuft", "fehler")})
-    return ask("POST", "/api/devices/code", {})["url_ip"]
-
-
-def measure(safari) -> str:
-    """Misst auf einer Seite ohne Oberfläche und kehrt zurück."""
+def visit(safari, url, target):
+    safari.fit()
+    safari.call("/url", {"url": url})
     here = safari.run("return location.href")
-    safari.call("/url", {"url": re.match(r"http://[^/]+", here)[0] + "/static/gehirn.js"})
-    times = safari.run(TIMES, "async")
+    for number, case in enumerate(CASES):
+        safari.call("/url", {"url": re.match(r"http://[^/]+", here)[0] + "/static/gehirn.js"})
+        print("Versuch", number, case, "→", safari.run(f"const [kind, w, h, options, more] = {json.dumps(case)};\n" + SHOW, "async"))
+        safari.picture(target / f"versuch{number}.png")
     safari.call("/url", {"url": here})
     safari.run(WATCH)
-    return times
-
-
-def visit(safari, url, target):
-    before = f"{safari.device.lower()}-" if safari.device else ""
-    if not safari.device:
-        safari.fit()
-    safari.call("/url", {"url": pairing_link(url) if safari.device else url})
-    safari.run(WATCH)
-    if safari.device:
-        safari.wait("return document.body.innerText.includes('Koppeln')")
-        safari.picture(target / f"{before}koppeln.png")
-        safari.press("Koppeln")
-        safari.press("Weiter zum Brain")
-    print("Zeiten in ms:", measure(safari))
     safari.wait(READY)
     print("3D:", safari.run(STAGE))
     print("Leinwand:", safari.run(CANVAS, "async"))
-    for look, names in (("", ON_DEVICE if safari.device else PLACES), ("dunkel-", DARK[:2] if safari.device else DARK)):
+    for look, names in (("", PLACES), ("dunkel-", DARK)):
         if look:
-            safari.dark()
+            safari.run("document.querySelector('#licht').click()")
         for name in names:
             safari.run(f"location.hash = '{PLACES[name]}'")
             time.sleep(2.5)   # Kamerafahrt abwarten
-            safari.picture(target / f"{before}{look}{name}.png")
-            print(before + look + name, "|", " ".join(safari.run("return document.querySelector('#tafel').innerText").split())[:90])
+            safari.picture(target / f"{look}{name}.png")
+            print(look + name, "|", " ".join(safari.run("return document.querySelector('#tafel').innerText").split())[:90])
             print("    rollt:", safari.run(ROLLS) or "nichts")
     print("Leinwand:", safari.run(CANVAS, "async"))
     print("3D:", safari.run(STAGE))
@@ -249,7 +187,7 @@ def visit(safari, url, target):
 
 
 def main(argv) -> int:
-    if not argv or len(argv) > 2 or argv[1:] not in ([], ["iPhone"], ["iPad"]) or sys.platform != "darwin":
+    if len(argv) != 1 or sys.platform != "darwin":
         print(__doc__)
         return 2
     target = Path(argv[0]).expanduser()
@@ -265,7 +203,7 @@ def main(argv) -> int:
         safari = None
         try:
             url = next(m[0] for line in server.stdout if (m := re.search(r"http://\S+", line)))
-            safari = Safari(*argv[1:])
+            safari = Safari()
             errors = visit(safari, url, target)
         finally:
             if safari:

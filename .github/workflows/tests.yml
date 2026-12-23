@@ -55,7 +55,7 @@ jobs:
   # Bilder zum Ansehen, die Tests stehen oben. Ein Fehler hier hält deshalb nichts auf.
   safari:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,12 +64,6 @@ jobs:
       - name: Alle Orte in Safari
         continue-on-error: true
         run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder"
-      - name: Nachgestelltes iPhone
-        continue-on-error: true
-        run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder" iPhone
-      - name: Nachgestelltes iPad
-        continue-on-error: true
-        run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder" iPad
       - name: Bilder bereitstellen
         if: always()
         uses: actions/upload-artifact@v4
