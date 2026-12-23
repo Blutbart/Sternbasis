@@ -393,7 +393,6 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.deleteTexture(target.deep);
       if (target.veil) {
         gl.deleteTexture(target.veil.image);
-        gl.deleteTexture(target.veil.own);
         gl.deleteFramebuffer(target.veil.draw);
       }
     }
@@ -436,22 +435,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, target.deep, 0);
-    return (target.veil = { image, draw, own: null });
-  }
-
-  /** Eigene Tiefe für das zweite Bild. Was dort sich selbst verdeckt, darf die Schärfe der Szene dahinter nicht ändern. */
-  function ownDepth({ draw, own }) {
-    if (!own) {
-      own = target.veil.own = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, own);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, width, height);
-      sampling(gl.NEAREST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, own, 0);
-    }
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.read);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    return (target.veil = { image, draw });
   }
 
   // --- Bewegung
@@ -680,7 +664,6 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     if (guest) {
       const front = veil();
-      if (guest.deep || front.own) ownDepth(front);
       gl.bindFramebuffer(gl.FRAMEBUFFER, front.draw);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -688,7 +671,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       for (const off of [gl.DEPTH_TEST, gl.BLEND]) gl.disable(off); // sonst fällt das fertige Bild durch die Tiefenprüfung
     }
     optics.finish({ image: target.image, veil: guest && target.veil.image, shell: guest?.halo, depth: target.deep }, sight, { body: guest?.body,
-      focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background });
+      focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background, clear: sight.bare ? (station.look.day ? 0.45 : 1) : 0 });
   }
 
   // --- Bilder laden

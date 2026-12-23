@@ -14,6 +14,7 @@ from pathlib import Path
 
 import modelle  # zuerst: lädt Blender
 import bauteile
+import lotse
 import numpy as np
 from bauteile import DARK, HULL, METAL, PAINT, ROOM, STRIPE, WARM
 from mathutils import Matrix, Vector
@@ -729,7 +730,7 @@ def harbour():
 
 SHIPS = {  # Bau, Maßstab der Zahlen (halbe Länge in m), Reichweite der Umgebungsschatten
     "fernschiff": (explorer, 62, 14), "frachter": (freighter, 48, 9), "faehre": (shuttle, 8, 2.4), "eilbote": (courier, 18, 4), "fachschiff": (workshop, 12.5, 3), "beiboot": (lifeboat, 6.5, 1.8), "drohne": (drone, 2.4, 0.7), "kiste": (box_of_news, 2, 0.7),
-    "lager": (store, 42, 9), "hafen": (harbour, 30, 6),
+    "lager": (store, 42, 9), "hafen": (harbour, 30, 6), **lotse.PIECES,
 }
 
 

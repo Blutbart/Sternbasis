@@ -13,7 +13,7 @@ export function mixOf(state, eye) {
   }
   const beam = Math.max(0, ...(state.beams ?? []).map((b) => b.force), ...(state.fans ?? []).map((f) => 0.35 * f.force));
   return { engine: limit(engine), gate: state.gate ? limit(state.gate.open) * limit(1.4 / (0.6 + farFrom(state.gate.p, eye))) : 0, tube: limit(Math.max(0, ...(state.tubes ?? []).map((t) => t.open))),
-    beam: limit(beam), figure: limit(Math.max(0, ...(state.figures ?? []).map((f) => f.here ?? 1))) };
+    beam: limit(beam), guide: limit(state.guide ?? 0) };
 }
 
 /** Was in diesem Bild neu geschieht: Lichter, die ankommen, und Funken, die losfliegen. seen merkt sich das vorige Bild. */
@@ -79,7 +79,7 @@ export function createSound() {
   tone(81.3, 0.035, hum);
   sway(noise('lowpass', 130, 0.4, gain(0.20, hum)).frequency, 13, 40);
   const layer = (name, value) => { const g = gain(0, master); layers[name] = { g, value }; return g; };
-  const engine = layer('engine', 0.38), gate = layer('gate', 0.26), tube = layer('tube', 0.22), beam = layer('beam', 0.20), figure = layer('figure', 0.075);
+  const engine = layer('engine', 0.38), gate = layer('gate', 0.26), tube = layer('tube', 0.22), beam = layer('beam', 0.20), guide = layer('guide', 0.075);
   noise('lowpass', 340, 0.6, engine);
   tone(41, 0.16, engine, 'triangle');
   sway(noise('lowpass', 210, 3, gate).frequency, 5.3, 90);
@@ -87,7 +87,7 @@ export function createSound() {
   sway(noise('bandpass', 1300, 5, tube).frequency, 7, 420);
   noise('bandpass', 820, 2.5, beam);
   tone(123.5, 0.22, beam, 'sawtooth');
-  [220, 329.63, 493.88, 659.25].forEach((f, i) => { const g = gain(0.28, figure); tone(f, 1, g); tone(f * 1.003, 0.7, g); sway(g.gain, 4.1 + 1.3 * i, 0.16); });
+  [220, 329.63, 493.88, 659.25].forEach((f, i) => { const g = gain(0.28, guide); tone(f, 1, g); tone(f * 1.003, 0.7, g); sway(g.gain, 4.1 + 1.3 * i, 0.16); });
 
   function once({ kind, tone: frequency, force }) {
     const at = audio.currentTime, g = gain(0, master);

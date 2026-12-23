@@ -20,8 +20,8 @@ export const EVENTS = [
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
 
-/** Die Reise: alle Ereignisse nacheinander, dazwischen führt die Lichtgestalt */
-export const JOURNEY = { id: 'reise', name: 'Die große Reise', about: 'Eine Lichtgestalt zeigt dir alles: sechs Flüge, etwa zehn Minuten. Du kannst jederzeit weiterspringen oder aussteigen.', next: ['Etwas fragen', '#/fragen'] };
+/** Die Reise: alle Ereignisse nacheinander, dazwischen führt der Lotse */
+export const JOURNEY = { id: 'reise', name: 'Die große Reise', about: 'Ein kleiner Würfel zeigt dir alles: sechs Flüge, etwa zehn Minuten. Du kannst jederzeit weiterspringen oder aussteigen.', next: ['Etwas fragen', '#/fragen'] };
 const ORDER = ['wurmloch', 'wuerfel', 'wartungstrupp', 'beiboot', 'warpkanal', 'fachleute'];
 const guide = (part) => async () => (await import('./reise.js')).loadPart(part, app.scene, app.stage.shape);
 const journey = () => [{ name: 'Begrüßung', load: guide('begruessung') }, ...ORDER.flatMap((id, i) => {

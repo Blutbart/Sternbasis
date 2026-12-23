@@ -11,7 +11,7 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `station.py` | die Ringstation mit den Plätzen für Seiten und Quellen | unter 1 Minute |
 | `bauteile.py` | feine Teile auf der Hülle: Luken, Antennen, Leitungen, Geländer (nach `station.py`) | unter 1 Minute |
 | `schiffe.py` | die sieben Schiffe: Fernschiff, Frachter, Fähre, Eilbote, Fachschiff, Beiboot, Drohne, dazu das Lager im Frachtgitter, die Kiste der Drohnen und der Bootshafen | etwa 2 Minuten |
-| `gestalt.py` | die Lichtgestalt der Reise mit ihren Gelenken | etwa 2 Minuten |
+| `lotse.py` | die Stücke des Lotsen, des kleinen Würfels, der durch die Reise führt. `schiffe.py` baut sie mit | wird mitgebaut |
 | `wuerfel.py` | die Kacheln des Würfelschiffs | unter 1 Minute |
 
 Aufruf, zum Beispiel aus dem Hauptordner:

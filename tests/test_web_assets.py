@@ -108,7 +108,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "gestaltshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -118,7 +118,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "gestaltshader.js", "optik.js"):
+        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"):
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -358,13 +358,13 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
           const data = new Uint8Array(raw).buffer, wide = unfold(head, new Uint16Array(data, head.points * 12, head.indices)), m = placed([1, 2, 3], [0, 0, 1], 0, 230);
           const within = Object.values(head.modelle).every((s) => {{ for (let i = s.start; i < s.start + s.count; i++) if (wide[i] < s.first || wide[i] >= s.first + s.points) return false; return true; }});
           return {{ bytes: [raw.length, head.points * 12 + head.indices * 2], within, names: Object.keys(KIND).sort(),
-            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && (['kiste', 'lager'].includes(name) || head.modelle[name].duesen.length > 0)),
+            coarse: Object.keys(KIND).every((name) => head.modelle[name].count / head.modelle[name + '-grob'].count >= (name.startsWith('lotse_') ? 1 : 3) && (/^(kiste|lager|lotse_.*)$/.test(name) || head.modelle[name].duesen.length > 0)),
             known: FLEET.every((ship) => KIND[ship.model]), place: [...m].map((v) => Math.round(v * 1000) / 1000),
             low: Math.min(...FLEET.filter((ship) => ship.model === 'fernschiff').flatMap((ship) => Array.from({{ length: 300 }}, (_, t) => Math.hypot(ship.at(t)[12], ship.at(t)[14])))) }};
         }})()""")
         self.assertEqual(out["bytes"][0], out["bytes"][1])
         self.assertTrue(out["within"], "ein Dreieck zeigt auf einen Punkt eines anderen Schiffs")
-        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "hafen", "kiste", "lager"])
+        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "hafen", "kiste", "lager", *(f"lotse_{piece}" for piece in ("auge", "ecke", "kante", "kern", "lamelle", "reif", "seite", "vorn"))])
         self.assertTrue(out["coarse"] and out["known"])
         self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
         self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
@@ -498,39 +498,44 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertIn("Sicherung deines Macs", mac)
         self.assertIn("Sicherung deiner NAS", nas)
 
-    FIGURE = """globalThis.fetch = async (name) => { const last = name.split('/').at(-1), data = last.endsWith('.gz') ? gunzipSync(read(last)) : read(last); return { ok: true, json: async () => JSON.parse(data), arrayBuffer: async () => new Uint8Array(data).buffer }; };
-      const { PARTS, loadPart } = await import('./reise.js'), { POSES, bonesOf, loadFigure } = await import('./gestalt.js');"""
-
     def test_the_journey_has_a_guide_between_all_flights(self):
-        """Begrüßung, ein Zwischenstück vor jedem Flug, Abschied: Kamera, Texte und Bewegungen ohne Sprünge. Zum Schluss läuft ihr Licht zu Seiten."""
-        out = self.play(self.FIGURE + """const names = Object.keys(PARTS), stories = [];
+        """Begrüßung, ein Zwischenstück vor jedem Flug, Abschied: Kamera, Texte und Bewegungen ohne Sprünge. Zum Schluss läuft das Licht des Lotsen zu Seiten."""
+        out = self.play("""const { PARTS, loadPart } = await import('./reise.js'), { MOODS } = await import('./lotse.js'), names = Object.keys(PARTS), stories = [];
           for (const name of names) stories.push(await loadPart(name, null, shape));
-          const { head } = await loadFigure(), wild = [];
+          const wild = [], seen = new Set();
           names.forEach((name, i) => { let last = null; for (let t = 0; t < stories[i].long; t += 0.02) {
             stories[i].set(t, 0);
-            const [figure] = stories[i].now().figures, bones = figure && bonesOf(head.bones, figure);
-            if (bones && !(bones.every(Number.isFinite) && (!last || bones.every((v, k) => Math.abs(v - last[k]) < 0.2)))) wild.push(name + ' ' + t.toFixed(1));
-            last = bones;
+            const { ships, flares, guide } = stories[i].now(), size = PARTS[name].size / 230;
+            ships.forEach((s) => seen.add(s.model));
+            const good = ships.every((s) => [...s.matrix, s.glow].every(Number.isFinite)) && (flares ?? []).every((f) => f.force >= 0 && f.p.every(Number.isFinite));
+            // Nach einer Vierteldrehung sitzt ein gleiches Stück an derselben Stelle: Darum zählt nur, ob dort eben schon eines war
+            const near = !last || ships.length !== last.length || ships.every((s) => last.some((o) => o.model === s.model && Math.hypot(...[12, 13, 14].map((k) => s.matrix[k] - o.matrix[k])) < 0.16 * size));
+            if (!good || !near) wild.push(name + ' ' + t.toFixed(2));
+            last = guide >= 1 ? ships : null;
           } });
           stories.at(-1).set(21.5, 0);
-          const { trails } = stories.at(-1).now(), used = names.flatMap((name) => ['left', 'right'].flatMap((side) => PARTS[name][side].map(([, pose]) => pose)));
-          return { names, stories: stories.map(walk), wild, lights: trails.length, poses: [...new Set(used)].sort().join(), known: Object.keys(POSES).sort().join() };""")
+          const { trails } = stories.at(-1).now(), used = names.flatMap((name) => PARTS[name].moods.map(([, mood]) => mood));
+          return { names, stories: stories.map(walk), wild, lights: trails.length, moods: [...new Set(used)].sort().join(), known: Object.keys(MOODS).sort().join(), pieces: [...seen].sort() };""")
         order = re.search(r"const ORDER = \[([^\]]+)\]", JS["ereignisse.js"])[1].replace("'", "").split(", ")
         self.assertEqual(out["names"], ["begruessung", *order, "abschied"])
         self.assertEqual(sorted(order), sorted(re.findall(r"^  \{ id: '(\w+)'", JS["ereignisse.js"], re.M)), "die Reise zeigt jedes Ereignis")
-        self.assertEqual((out["wild"], out["poses"]), ([], out["known"]))
+        self.assertEqual((out["wild"], out["moods"]), ([], out["known"]))
         self.assertGreater(out["lights"], 20)
+        self.assertEqual(out["pieces"], sorted(name for name in json.loads((WEB / "sternenbasis" / "schiffe.json").read_text(encoding="utf-8"))["modelle"] if name.startswith("lotse_") and "-grob" not in name))
 
-    def test_the_figure_is_complete(self):
-        """Jeder Punkt gehört zu höchstens vier Knochen, die es gibt, und jedes Dreieck zu Punkten, die es gibt."""
-        folder = WEB / "sternenbasis"
-        head, data = json.loads((folder / "gestalt.json").read_text(encoding="utf-8")), gzip.decompress((folder / "gestalt.bin.gz").read_bytes())
-        points, stride, size = head["points"], head["stride"], head["points"] * head["stride"]
-        self.assertEqual(len(data), size + head["indices"] * 2)
-        self.assertLess(points, 65536)
-        self.assertLess(max(struct.unpack_from(f"<{head['indices']}H", data, size)), points)
-        self.assertLess(max(data[i] for at in range(12, 16) for i in range(at, size, stride)), len(head["bones"]))
-        self.assertEqual({sum(data[at + 16:at + 20]) for at in range(0, size, stride)}, {255})
+    def test_the_guide_is_a_whole_cube(self):
+        """26 Stücke liegen rundum, jedes an seinem Platz, und nach einer Vierteldrehung einer Lage passt wieder alles zusammen."""
+        out = self.run_js("lotse.js", "PLACES, spin, blink", """(() => {
+          const turn = (m, v) => [0, 1, 2].map((k) => m[0][k] * v[0] + m[1][k] * v[1] + m[2][k] * v[2]), size = (a) => Math.hypot(...a), sub = (a, b) => a.map((v, i) => v - b[i]);
+          const right = ({ r }) => r.every((a, i) => Math.abs(size(a) - 1) < 1e-9 && Math.abs(a.reduce((sum, v, k) => sum + v * r[(i + 1) % 3][k], 0)) < 1e-9) && Math.abs(turn([r[0], r[1], r[2]], [0, 0, 1]).reduce((sum, v, k) => sum + v * [r[0][1] * r[1][2] - r[0][2] * r[1][1], r[0][2] * r[1][0] - r[0][0] * r[1][2], r[0][0] * r[1][1] - r[0][1] * r[1][0]][k], 0) - 1) < 1e-9;
+          const fits = [0, 1, 2].every((axis) => [1, -1].every((side) => { const m = spin([0, 1, 2].map((i) => Number(i === axis)), Math.PI / 2), layer = PLACES.filter((p) => Math.round(p.side[axis]) === side);
+            return layer.length === 9 && layer.every((p) => layer.some((q) => q.model === p.model && size(sub(turn(m, p.at), q.at)) < 1e-9)); }));
+          const eyes = Array.from({ length: 4000 }, (_, i) => blink(i * 0.01));
+          return { count: PLACES.length, right: PLACES.every(right), fits, open: eyes.filter((v) => v > 0.99).length / eyes.length, shut: Math.min(...eyes), good: eyes.every((v) => v >= 0 && v <= 1) };
+        })()""")
+        self.assertEqual((out["count"], out["right"], out["fits"], out["good"]), (26, True, True, True))
+        self.assertGreater(out["open"], 0.85)
+        self.assertLess(out["shut"], 0.05, "er blinzelt")
 
     def test_the_sound_follows_the_picture(self):
         """Nahe Triebwerke sind laut, ferne nicht. Ein Licht klingt einmal, wenn es ankommt, nicht beim Springen."""

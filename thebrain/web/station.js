@@ -269,7 +269,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       vectors(at, { uRight: v.right, uUp: v.up, uBack: v.back, uPlanet: sky.at, uPlanetX: sky.x, uPlanetY: sky.y, uSun: sky.sun, uShadeColor: look.shadeColor });
       gl.uniform2f(at.uTan, v.tan * v.aspect, v.tan);
       gl.uniform2f(at.uShift, v.shift[0], v.shift[1]);
-      numbers(at, { uHalf: planet.half * DEGREE, uHigh: planet.high, uPlanetGain: planet.gain * (1 - (look.day ? 0 : 0.6) * glass), uNebulaGain: look.nebula * (1 - 0.4 * glass), uDay: look.day, uTime: v.time, uTurn: v.turn });
+      numbers(at, { uHalf: planet.half * DEGREE, uHigh: planet.high, uPlanetGain: planet.gain * (1 - (look.day ? 0 : 0.6) * glass), uNebulaGain: look.nebula * (1 - 0.4 * glass) * (v.bare ? 0.6 : 1), uDay: look.day, uTime: v.time, uTurn: v.turn });
       gl.uniform4fv(at.uShade, v.bare ? [0, 0, 0, 0] : look.shade); // läuft ein Ereignis, steht am Rand keine Schrift
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -322,6 +322,15 @@ void main() {
     base = vec3(.010, .013, .018); rough = .14;
   }
   else if (stuff == 7) { glow = vec3(1.7, 1.75, 1.9) * uBlink; }
+  else if (stuff == 15) { // Auge des Lotsen: Pupille, zwei Strichkränze, ein wandernder Bogen
+    float r = length(vOwn.xy) / .143, a = atan(vOwn.y, vOwn.x), soft = fwidth(r) * 1.2, fine = fwidth(a) * 1.5;
+    float inner = smoothstep(.34 - soft, .34 + soft, r) * (1. - smoothstep(.56 - soft, .56 + soft, r)), outer = smoothstep(.70 - soft, .70 + soft, r) * (1. - smoothstep(.80 - soft, .80 + soft, r));
+    float ticks = smoothstep(.30 - fine * 8., .30 + fine * 8., abs(fract(a * 7.63944) - .5) * 2.), marks = smoothstep(.45, .45 + fine * 6., abs(fract(a * 3.81972 + uTime * .06) - .5) * 2.);
+    float arc = smoothstep(.55, .95, cos(a - uTime * .9)) * (1. - smoothstep(0., .02 + soft, abs(r - .64)));
+    glow = (vec3(1.5, .66, .17) * (inner * (.30 + .70 * ticks) * (1.1 - .5 * r) + outer * marks * .55 + arc * .9) + vec3(2.3, 1.55, .80) * exp(-r * r * 26.) + vec3(.40, .13, .025) * (1. - smoothstep(.2, 1., r))) * uDrive;
+    base = vec3(.012, .010, .009); rough = .14;
+  }
+  else if (stuff == 16) { glow = vec3(1.55, .72, .24) * uDrive * (.35 + .65 * vOpen); base = vec3(.10, .07, .05); rough = .4; } // Glut
   if (stuff == 8) {
     vec3 up = normalize(vec3(0., 1., 0.) - own * own.y + vec3(0., 0., 1e-4)), across = cross(up, own), sight = V * turn;
     vec3 inside = rooms(vec2(dot(vOwn, across), vOwn.y), vec3(-dot(sight, across), -dot(sight, up), dot(sight, own)), uRoom, uLit, uPaint, uTime);

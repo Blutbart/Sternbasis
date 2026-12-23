@@ -5,6 +5,7 @@
 import { FULL_VERTEX, HEAD } from './shader.js';
 
 export const SHADOW = { size: 4096, reach: 1.42, middle: [0, -0.04, 0] }; // Kantenlänge der Schattenkarte und wie viel sie abdeckt
+const CALM = 0.22; // so viel der Unschärfe bekommt das Weltall ab
 const FAR = 30; // wie in raum.js
 
 /** Schlagschatten: 1 = im Licht. Gemessen an acht Stellen, die in jedem Bild andere sind, damit der Rand weich ausläuft. */
@@ -108,7 +109,7 @@ void main() {
     // Deckung der Szene: 0 = feste Oberfläche, 1 = Licht, Himmel oder ein Punkt darüber. Nur Oberflächen dunkeln nach
     if (uCorner > 0.) c.rgb *= mix(1., texture(uCorners, (vec2(t) + .5) / vec2(size)).r, uCorner * (1. - clamp(c.a, 0., 1.)));
     float z = depthOf(d);
-    c = vec4(tame(min(c.rgb, vec3(60.))), uShell > 0. ? c.a : .5 + .5 * clamp(uBlur * (z - uFocus) / z / uMost, -1., 1.));
+    c = vec4(tame(min(c.rgb, vec3(60.))), uShell > 0. ? c.a : .5 + .5 * clamp(uBlur * (z - uFocus) / z / uMost, -1., 1.) * (d > .999999 ? ${CALM} : 1.)); // das Weltall bleibt fast scharf, sonst wird aus Sternen und Nebel ein grauer Schleier
     vec2 way = (vec2(t) + .5 - at) * uFine;
     float w = exp(-2.29 * dot(way, way));
     sum += c * w; total += w; near = min(near, d);
@@ -142,6 +143,18 @@ void main() {
 const BLUR_HEAD = `
 uniform float uMost;                     // größter Zerstreuungskreis (Bildpunkte der halben Auflösung)
 float circle(float a) { return (a * 2. - 1.) * uMost; }`;
+// Wie viel an dieser Stelle Weltall ist, 0 bis 1. Den Versatz des Bilds rechnet es heraus, sonst zitterten die Ränder.
+const SPACE = `
+uniform sampler2D uDepth;
+uniform vec2 uJitter;
+float space(vec2 at) {
+  vec2 size = vec2(textureSize(uDepth, 0)), p = (at + uJitter) * size - .5, f = fract(p);
+  ivec2 i = ivec2(floor(p)), most = ivec2(size) - 1;
+  vec4 far = vec4(texelFetch(uDepth, clamp(i, ivec2(0), most), 0).r, texelFetch(uDepth, clamp(i + ivec2(1, 0), ivec2(0), most), 0).r,
+    texelFetch(uDepth, clamp(i + ivec2(0, 1), ivec2(0), most), 0).r, texelFetch(uDepth, clamp(i + 1, ivec2(0), most), 0).r);
+  far = step(.999999, far);
+  return mix(mix(far.x, far.y, f.x), mix(far.z, far.w, f.x), f.y);
+}`;
 const HALF_FRAGMENT = `${HEAD}
 in vec2 vAt;
 out vec4 color;
@@ -171,6 +184,7 @@ in vec2 vAt;
 out vec4 color;
 uniform sampler2D uImage;
 uniform float uMost, uStep;
+${SPACE}
 void main() {
   vec4 own = texture(uImage, vAt);
   vec2 px = 1. / vec2(textureSize(uImage, 0));
@@ -189,6 +203,17 @@ void main() {
     r += uStep / r;
   }
   color = vec4(sum / all, clamp(front / count * 2.6, 0., 1.));
+  float sky = space(vAt), reach = size / ${CALM}, wide = .5;
+  if (sky < .01 || size < .05) return;
+  vec4 edge = vec4(0.);                  // das Weltall ist scharf, aber der weiche Rand von allem anderen liegt davor
+  for (int i = 0; i < 20; i++) {
+    float a = float(i) * 2.39996 + 1., at = reach * sqrt((float(i) + .5) / 20.);
+    vec4 s = texture(uImage, vAt + vec2(cos(a), sin(a)) * px * at);
+    float c = abs(s.a), m = smoothstep(at - .7, at + .7, c) * smoothstep(size * 1.2, size * 1.8, c);
+    edge += vec4(s.rgb, 1.) * m; wide = max(wide, c * step(.01, m));
+  }
+  float rim = clamp(edge.a / 20. * 1.9 * reach * reach / (wide * wide), 0., 1.) * sky;
+  if (rim > color.a) color = vec4(edge.rgb / edge.a, rim);
 }`;
 
 // Dritter Schritt: die Lücken zwischen den Messpunkten glätten
@@ -206,9 +231,10 @@ const PICTURE_FRAGMENT = `${HEAD}
 in vec2 vAt;
 out vec4 color;
 uniform sampler2D uImage, uSoft, uVeil; // uVeil: Licht eines Ereignisses, liegt über der Unschärfe
-uniform float uFade, uBlur;
+uniform float uFade, uBlur, uClear;     // uClear: tiefe Schatten und kräftige Farben für die Ereignisse, 0 bis 1
 uniform vec3 uFadeColor;
 ${BLUR_HEAD}
+${SPACE}
 vec3 soften(vec3 c) {                    // sehr helle Stellen weich begrenzen, ohne den Farbton zu ändern
   float peak = max(c.r, max(c.g, c.b));
   if (peak < .62) return c;
@@ -223,10 +249,12 @@ void main() {
     vec4 soft = texture(uSoft, vAt);
     float size = abs(circle(own.a)) * 2.;
     c = mix(c, soft.rgb, max(smoothstep(.7, 2.2, size), smoothstep(.0, .55, soft.a)));
-    hide = smoothstep(.1, .9, soft.a);    // was unscharf davor steht, verdeckt es
+    hide = smoothstep(.1, .9, soft.a) * (1. - space(vAt));  // was unscharf davor steht, verdeckt es
   }
   vec4 veil = texture(uVeil, vAt) * (1. - hide);
   c = c * (1. - clamp(veil.a, 0., 1.)) + veil.rgb;
+  float bright = dot(c, vec3(.2126, .7152, .0722)), deep = bright * bright / (bright * bright + .0045 * bright + 1e-7) * mix(.62, 1., smoothstep(.05, .75, bright));
+  c = max(mix(c, mix(vec3(bright), c, 1.14) * deep, uClear), 0.);
   c = mix(uFadeColor, clamp(soften(c), 0., 1.), uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(vec3(.0031308), c));
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); // gegen Streifen im Verlauf
@@ -366,8 +394,8 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
     },
 
     /** Fertiges Bild. from: Textur der Szene und ihre Tiefe. sight: der Blick (raum.js) mit steady (ohne Versatz) und jitter. body: bewegter Körper mit into und out.
-     *  focus: Entfernung, in der es scharf ist, blur: Blende, 0 = alles scharf */
-    finish(from, sight, { body, focus, blur, corner, fade, fadeColor }) {
+     *  focus: Entfernung, in der es scharf ist, blur: Blende, 0 = alles scharf, clear: siehe uClear */
+    finish(from, sight, { body, focus, blur, corner, fade, fadeColor, clear: contrast = 0 }) {
       const tan = [sight.tan * sight.aspect, sight.tan], most = Math.max(2, height / 44), open = blur * height;
       if (corner > 0) {
         gl.viewport(0, 0, Math.max(1, coarse[0] >> 1), Math.max(1, coarse[1] >> 1));
@@ -396,11 +424,11 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
       if (open > 0.01) {
         gl.viewport(0, 0, width, height);
         pass('half', half.frame, { uImage: next.texture }, { uMost: most });
-        pass('bokeh', soft.frame, { uImage: half.texture }, { uMost: most, uStep: Math.max(0.8, most ** 2 / 240) });
+        pass('bokeh', soft.frame, { uImage: half.texture, uDepth: from.depth }, { uMost: most, uJitter: common.uJitter, uStep: Math.max(0.8, most ** 2 / 240) });
         pass('fill', half.frame, { uImage: soft.texture }, {});
       }
       gl.viewport(0, 0, pasts.wide, pasts.high);
-      pass('picture', null, { uImage: next.texture, uSoft: half.texture, uVeil: from.veil ? veils[0].texture : clear }, { uBlur: open, uMost: most, uFade: fade, uFadeColor: [...fadeColor] });
+      pass('picture', null, { uImage: next.texture, uSoft: half.texture, uVeil: from.veil ? veils[0].texture : clear, uDepth: from.depth }, { uBlur: open, uMost: most, uJitter: common.uJitter, uFade: fade, uFadeColor: [...fadeColor], uClear: contrast });
     },
   };
 }

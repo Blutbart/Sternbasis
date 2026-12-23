@@ -386,7 +386,7 @@ function moreItems() {
     ['Station', () => setView('station'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
-    !list && ['Die große Reise', '#/ereignis/reise', { below: 'Eine Lichtgestalt zeigt dir alles' }],
+    !list && ['Die große Reise', '#/ereignis/reise', { below: 'Ein kleiner Würfel zeigt dir alles' }],
     !list && null,
     ['Alle Seiten', '#/alle'],
     app.scene.archive.length > 0 && ['Archiv', '#/archiv'],

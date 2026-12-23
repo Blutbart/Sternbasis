@@ -48,6 +48,8 @@ export const KIND = {
   hafen: { tiles: 0.075, room: [1.5, 2.2, 2.2], paint: ORANGE, second: BLUE, lit: 0.85 },
   lager: { tiles: 0.05, room: [1, 1, 1], paint: [0.21, 0.068, 0.034], second: [0.030, 0.105, 0.125], lit: 1 },
 };
+const PILOT = { tiles: 0.9, room: [1, 1, 1], paint: [0.66, 0.61, 0.52], second: [0.50, 0.175, 0.055], lit: 1 }; // die Stücke des Lotsen (lotse.js)
+for (const piece of ['ecke', 'kante', 'seite', 'vorn', 'lamelle', 'auge', 'kern', 'reif']) KIND[`lotse_${piece}`] = PILOT;
 
 /** Was im Alltag an und um die Station zu sehen ist. at: Lage zur Zeit t, drive: Schub der Triebwerke */
 export const FLEET = [
@@ -97,7 +99,7 @@ export function createShips({ gl, buffer }, { head, data }) {
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, m.start * 4);
       }
     },
-    /** list: was gezeichnet wird, die Flotte oder die Schiffe eines Ereignisses */
+    /** list: was gezeichnet wird, die Flotte oder die Schiffe eines Ereignisses. glow: Leuchten eines Stücks ohne Triebwerk */
     draw(at, v, list) {
       gl.enable(gl.DEPTH_TEST);
       gl.bindVertexArray(shapes);
@@ -111,7 +113,7 @@ export function createShips({ gl, buffer }, { head, data }) {
         gl.uniform1f(at.uScale, kind.tiles);
         gl.uniform1f(at.uLit, kind.lit);
         gl.uniform1f(at.uBlink, beat < 0.12 ? 1.6 : 0.25);
-        gl.uniform1f(at.uDrive, thrust(ship, v.time));
+        gl.uniform1f(at.uDrive, ship.glow ?? thrust(ship, v.time));
         room.set(kind.room);
         gl.uniform3fv(at.uRoom, room);
         gl.uniform3fv(at.uPaint, ship.paint ?? kind.paint);
