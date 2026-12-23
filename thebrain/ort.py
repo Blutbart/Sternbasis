@@ -6,10 +6,13 @@ Die Mac-App setzt nichts. Der Container (nas/compose.yml) setzt:
 - THEBRAIN_ADRESSE: ihre Adresse im Heimnetz. Von innen sieht der Container nur seine eigene.
 - THEBRAIN_ABSTAND: so viele Sekunden liegen mindestens zwischen zwei Blicken auf geänderte Dateien
 - THEBRAIN_CLAUDE: vollständiger Pfad zu Claude Code
+- THEBRAIN_PAPIERKORB: Ordner für gelöschte Dateien, so wie der Container ihn sieht
+- THEBRAIN_PAPIERKORB_NAS: derselbe Ordner, so wie er auf der NAS heißt. Nur zum Anzeigen.
 """
 import os
 import re
 
+TRASH_NOTES = "Woher die Dateien stammen.txt"     # so heißt die Liste auch in hilfsprogramm.py
 _NAME = re.compile(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*")
 
 
@@ -30,6 +33,16 @@ def names() -> list:
 
 def address() -> str:
     return os.environ.get("THEBRAIN_ADRESSE", "").strip()
+
+
+def trash():
+    """{"ort", "dateien", "groesse"} des Papierkorbs oder None. Er leert sich nie von selbst, darum zeigt ihn die Oberfläche."""
+    folder = os.environ.get("THEBRAIN_PAPIERKORB", "")
+    if not os.path.isabs(folder) or not os.path.isdir(folder):
+        return None
+    with os.scandir(folder) as found:
+        sizes = [f.stat(follow_symlinks=False).st_size for f in found if f.is_file(follow_symlinks=False) and f.name != TRASH_NOTES]
+    return {"ort": os.environ.get("THEBRAIN_PAPIERKORB_NAS", "") or folder, "dateien": len(sizes), "groesse": sum(sizes)}
 
 
 def interval(usual: float) -> float:

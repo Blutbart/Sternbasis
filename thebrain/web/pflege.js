@@ -177,7 +177,7 @@ export async function openCare(room, { alive }) {
       linked.length > 0 && h('p.hinweis', `Auf ${listed(linked.map((n) => `„${n.title}“`))} verweisen noch andere Seiten. Diese Verweise gehen danach ins Leere.`),
       missing.length > 0 && h('p.leise', `Nicht mehr da: ${missing.join(', ')}.`),
       attachments.length > 0 && h('label.schalter', files, h('span', `${plural(attachments.length, 'Anhang', 'Anhänge')} mitnehmen, die sonst niemand nutzt`)),
-      !available && h('p.hinweis', 'Den Papierkorb gibt es nur in der Mac-App.'),
+      !available && h('p.hinweis', wording('Den Papierkorb gibt es nur in der Mac-App.', 'Auf der NAS ist kein Papierkorb eingerichtet.')),
       h('p.leise', `${bytes(size)}. Vorher legt die App eine Sicherung an.`),
       h('div.reihe', available && free.length > 0 && button('In den Papierkorb', () => remove(free, files.checked), { kind: 'warnt' }), button('Abbrechen', () => {
         removal = null;

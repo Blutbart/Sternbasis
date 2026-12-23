@@ -1,7 +1,7 @@
 """PDF-Text: Zwischenspeicher für den Text von PDFs mit Textebene.
 
-Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“. Der Kern ruft sie auf
-(Pfad über THEBRAIN_PDF_HELPER). Ohne Hülle (Tests, Linux) passiert nichts, die Suche hat dann keine PDF-Treffer.
+Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“, auf der NAS hilfsprogramm.py. Der Kern ruft sie auf
+(Pfad über THEBRAIN_PDF_HELPER). Ohne Helfer (Tests) passiert nichts, die Suche hat dann keine PDF-Treffer.
 
 Der Text liegt in den App-Daten (pdftext/<Kennung>.sqlite), nie im eingebundenen Ordner. Neu gelesen werden nur neue oder
 geänderte PDFs (Pfad, Größe, Änderungszeit). Fehler (kaputt, verschlüsselt, zu groß) werden gemerkt, damit
@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from . import woerter
+from . import ort, woerter
 from .laufwerk import DriveGone, Reading
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -28,6 +28,7 @@ TIMEOUT = 30
 PAGE_CHARS = 200_000
 OCR_VERSION = 1
 OCR_TIMEOUT = 120
+OCR_TIMEOUT_NAS = 600            # ein Scan mit 50 Seiten braucht dort länger als auf dem Mac
 OCR_MAX_PAGES = 50
 EMPTY_CHARS = 20                 # Seite mit weniger Zeichen gilt als leer (Scan)
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
@@ -61,7 +62,7 @@ def run_helper(cmd: list, path: str, mode: str = "pdf"):
     Fehler → PdfError."""
     try:
         r = subprocess.run([*cmd, *helper_args(path, mode)], capture_output=True,
-                           timeout=TIMEOUT if mode == "pdf" else OCR_TIMEOUT, stdin=subprocess.DEVNULL)
+                           timeout=TIMEOUT if mode == "pdf" else ort.wording(OCR_TIMEOUT, OCR_TIMEOUT_NAS), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise PdfError("Zeitlimit beim Auslesen") from None
     except OSError as e:

@@ -38,7 +38,6 @@ NO_FOLDER = "Den Ordner dieses Brains gibt es gerade nicht."
 CHECK_LATER = "Nach dem Lauf war das Laufwerk nicht erreichbar. Die App prüft nach, sobald es wieder da ist."
 CHANGED_SINCE = "Seitdem geändert."
 PLACE_TAKEN = "Der alte Platz ist belegt."
-TRASH_ONLY_IN_APP = "Neue Seite. In den Papierkorb geht es nur in der Mac-App."
 
 _files = threading.Lock()   # Sicherung vor einem Lauf, Nachholen und Zurücknehmen nie gleichzeitig
 
@@ -373,7 +372,7 @@ def _take_back(home, vault, reading: laufwerk.Reading, data: dict, result: dict,
         elif not _there(reading, rel):
             ok = True
         elif helper is None:
-            stayed.append({"seite": rel, "grund": TRASH_ONLY_IN_APP})
+            stayed.append({"seite": rel, "grund": f"Neue Seite. {vw.no_trash()}"})
             continue
         else:
             ok = attempt(rel, lambda: vw.move_to_trash(root, rel, stand.get(rel, ""), helper))

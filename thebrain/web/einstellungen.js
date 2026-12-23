@@ -191,7 +191,7 @@ async function backups(box, { rest: id, alive }) {
   if (id) return backup(box, id, alive);
 
   async function draw() {
-    const { keep, backups: list } = await get(inVault('backups'));
+    const { keep, backups: list, papierkorb: trash } = await get(inVault('backups'));
     if (!alive()) return;
     show(box, h('p', `Vor jedem Lauf und vor jeder Änderung sichert The Brain die Seiten auf ${wording('diesem Mac', 'der NAS')}. Hier holst du einen alten Stand zurück.`), whichFolder(draw),
       list.length ? h('ul.liste', list.map((b) => h('li', h('a.treffer', { href: `#/einstellungen/sicherungen/${b.id}` }, h('b', upperFirst(moment(b.created))), h('span', plural(b.count, 'Datei', 'Dateien')), b.reason && h('p', upperFirst(b.reason))))))
@@ -200,7 +200,8 @@ async function backups(box, { rest: id, alive }) {
       field('So viele Sicherungen behalten', String(keep), async (text) => {
         await api('PATCH', vaultUrl(app.vault.id), { backup_keep: Number(text) });
         notify('Gespeichert.');
-      }, { type: 'number', min: '3', max: '50', below: 'Ältere fallen weg. Einzelne gesicherte Seiten zählen nicht mit.' }));
+      }, { type: 'number', min: '3', max: '50', below: 'Ältere fallen weg. Einzelne gesicherte Seiten zählen nicht mit.' }),
+      trash && [h('h2', 'Papierkorb'), h('p', trash.dateien ? `${plural(trash.dateien, 'Datei', 'Dateien')}, ${bytes(trash.groesse)}. ` : 'Der Papierkorb ist leer. ', 'Er liegt auf der NAS im Ordner ', h('code', trash.ort), '. Er leert sich nie von selbst, das machst du im Finder oder in der Dateiverwaltung der NAS.')]);
   }
 
   async function make(force) {

@@ -112,7 +112,7 @@ def _scope(v: config.VaultConfig) -> dict:
 @route("GET", "/api/v/{vid}/backups")
 def backups_view(c: Call) -> dict:
     v = c.vault()
-    return {"keep": v.backup_keep, "backups": backup.list_backups(c.home, v.id)}
+    return {"keep": v.backup_keep, "backups": backup.list_backups(c.home, v.id), "papierkorb": ort.trash()}
 
 
 @route("POST", "/api/v/{vid}/backups")
