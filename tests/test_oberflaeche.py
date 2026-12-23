@@ -75,6 +75,13 @@ OLD_DATA = {
 }
 
 
+def put_old_data(home):
+    for name, data in OLD_DATA.items():
+        file = home / name
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps(data), encoding="utf-8")
+
+
 class StartTests(WindowBase):
     def every_place(self):
         out = self.window("""const seen = {};
@@ -93,10 +100,7 @@ class StartTests(WindowBase):
         self.every_place()
 
     def test_every_place_opens_with_the_data_of_the_older_version(self):
-        for name, data in OLD_DATA.items():
-            file = self.home / name
-            file.parent.mkdir(exist_ok=True)
-            file.write_text(json.dumps(data), encoding="utf-8")
+        put_old_data(self.home)
         self.every_place()
         self.assertEqual(json.loads((self.home / f"laeufe/{OLD_ID}.json").read_text(encoding="utf-8")), OLD_RUN)
 

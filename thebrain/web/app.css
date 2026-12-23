@@ -285,8 +285,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .lesen a.file, .lesen a.embed-note, .lesen a.remote-img { font: 15px var(--ui); display: inline-block; padding: 4px 11px; border-radius: 99px; background: var(--soft); text-decoration: none; }
 .lesen blockquote { font: inherit; color: var(--muted); margin: 0 0 1em; }
 .lesen hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
-.lesen pre { font: 13.5px/1.55 var(--mono); background: var(--soft); padding: 12px 14px; border-radius: 9px; overflow: auto; margin: 0 0 1em; }
-.lesen pre code { background: none; padding: 0; font-size: inherit; }
+.lesen pre, .teil pre { font: 13.5px/1.55 var(--mono); background: var(--soft); padding: 12px 14px; border-radius: 9px; overflow: auto; margin: 0 0 1em; }
+.lesen pre code, .teil pre code { background: none; padding: 0; font-size: inherit; }
 .lesen img { max-width: 100%; height: auto; border-radius: 8px; cursor: zoom-in; }
 .lesen .tag { color: var(--muted); font: .84em var(--ui); }
 .lesen .table-wrap { overflow-x: auto; margin: 0 0 1.2em; }

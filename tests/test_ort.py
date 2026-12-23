@@ -166,6 +166,13 @@ class NasWindowTests(WindowBase):
         self.assertNotIn("Finder", out["sicherungen"])
         self.assertIn("Dein Mac darf dabei aus sein", out["geraete"])
 
+    def test_a_new_version_comes_with_the_commands_for_the_nas(self):
+        self.services.update_fetch = lambda url: {"tag_name": "v9.8.7"}
+        code = "await until(() => text('#tafel').includes('9.8.7')); return text('#tafel');"
+        self.assertIn("VERSION=9.8.7/' .env\ndocker compose pull && docker compose up -d", self.window(code, "#/einstellungen/app"))
+        on_nas(self, THEBRAIN_ORT="")
+        self.assertNotIn("docker", self.window(code, "#/einstellungen/app"))
+
     def test_says_at_the_start_that_the_key_is_missing(self):
         self.assertNotIn("Schlüssel", self.window("return text('#meldung');"))
         on_nas(self, CLAUDE_CODE_OAUTH_TOKEN="")

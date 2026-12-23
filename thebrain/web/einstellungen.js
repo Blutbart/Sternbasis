@@ -439,13 +439,18 @@ async function skills(box, { alive }) {
 }
 
 // --- App ---------------------------------------------------------------------------------------------------------------------------------------------------
+/** Auf der NAS holt niemand von selbst eine neue Version: Was dort zu tippen ist, steht fertig da. */
+const updateNas = (version) => h('div', h('p', 'Erneuere zuerst die Mac-App, dann die NAS. Dort im Ordner mit der Datei ', h('code', 'compose.yml'), ':'),
+  h('pre', h('code', `sed -i 's/^VERSION=.*/VERSION=${version}/' .env\ndocker compose pull && docker compose up -d`)),
+  h('p.leise', 'Vor dem ersten Start sichert die NAS ihre App-Daten. Klappt etwas nicht, trägst du die alte Nummer wieder ein.'));
+
 async function about(box, { alive }) {
-  const line = h('p.leise');
+  const line = h('div.leise');
 
   async function news(work = get('/api/update')) {
     const update = await work;
     if (!alive()) return;
-    show(line, !update.enabled ? 'Die Suche nach neuen Versionen ist aus.' : update.available ? [`Version ${update.version} ist da. `, h('a', { href: update.url, target: '_blank', rel: 'noopener' }, 'Auf GitHub ansehen')] : 'Du hast die neueste Version.');
+    show(line, !update.enabled ? 'Die Suche nach neuen Versionen ist aus.' : update.available ? [`Version ${update.version} ist da. `, h('a', { href: update.url, target: '_blank', rel: 'noopener' }, 'Auf GitHub ansehen'), wording(null, updateNas(update.version))] : 'Du hast die neueste Version.');
     show(toggle, tick('Einmal am Tag nach neuen Versionen sehen', update.enabled, (enabled) => news(api('PUT', '/api/update', { enabled })), 'Dabei wird nur GitHub gefragt, nichts über dich verschickt.'));
   }
 

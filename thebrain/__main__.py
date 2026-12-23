@@ -36,6 +36,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("nas", help="Auf der NAS: den Kern im Container starten")
     kp = sub.add_parser("koppeln", help="Auf der NAS: Zeile zum Koppeln der Mac-App ausgeben")
     kp.add_argument("--alle-trennen", action="store_true", help="jeden gekoppelten Mac abmelden")
+    um = sub.add_parser("umzug", help="Am Mac: Kopie der App-Daten für die NAS anlegen")
+    um.add_argument("ziel", help="neuer Ordner für die Kopie")
+    um.add_argument("--ordner", action="append", metavar="VON=NACH",
+                    help="wo ein Ordner im Container liegt (ohne Angabe: /Volumes=/brains)")
     sv = sub.add_parser("serve", help="Oberfläche über einen lokalen Webserver bereitstellen")
     sv.add_argument("--port", type=int, default=0)
     sv.add_argument("--open", action="store_true", help="im Standardbrowser öffnen")
@@ -91,6 +95,14 @@ def main(argv=None) -> int:
         if args.cmd == "koppeln":
             from .nas import pairing
             pairing(home, datetime.now(), args.alle_trennen)
+            return 0
+        if args.cmd == "umzug":
+            from . import umzug
+            done = umzug.move(home, args.ziel, args.ordner or umzug.FOLDERS)
+            print(f"Kopie für die NAS angelegt: {args.ziel} ({done['dateien']} Dateien). Die App-Daten hier sind unverändert.")
+            for name, path in done["ordner"]:
+                print(f"Im Container: {name} unter {path}")
+            print(f"Nicht mitgenommen: {', '.join(done['hier']) or 'nichts'}")
             return 0
         if args.cmd == "serve":
             from .server import serve

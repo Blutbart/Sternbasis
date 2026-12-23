@@ -35,11 +35,17 @@ IMAGE_EXT = (".png", ".jpg", ".jpeg")
 IMAGE_MIN_BYTES = 30 * 1024      # kleiner: meist Symbole, wird übersprungen
 IMAGE_MAX_BYTES = 30 * 1024 * 1024
 SF_DATALESS = 0x40000000  # macOS: Datei liegt nur in iCloud, ist nicht geladen
+CLOSE = 0.002                    # Sekunden: Über das Netzlaufwerk kommt eine Änderungszeit gerundet an, auf der NAS genau
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
 
 
 class PdfError(Exception):
     pass
+
+
+def _same(known, st) -> bool:
+    """Ist die Datei noch die, deren Text hier steht? known: (Größe, Änderungszeit, …) oder None."""
+    return bool(known) and known[0] == st.st_size and known[1] is not None and abs(known[1] - st.st_mtime) < CLOSE
 
 
 def db_path(home, vault_id: str) -> Path:
@@ -184,7 +190,7 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
             if getattr(st, "st_flags", 0) & SF_DATALESS:
                 out["skipped"] += 1  # nicht geladen: später noch einmal
                 continue
-            if known.get(rel) == (st.st_size, st.st_mtime):
+            if _same(known.get(rel), st):
                 continue
             pages, error = [], None
             if st.st_size > max_bytes:
@@ -240,7 +246,7 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
                     con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))
                 out["skipped"] += 1
                 continue
-            if state.get(rel) == (st.st_size, st.st_mtime, OCR_VERSION):
+            if _same(state.get(rel), st) and state[rel][2] == OCR_VERSION:
                 continue
             found, error = _run(runner, reading, p, "image")
             text = (found or "")[:PAGE_CHARS]
