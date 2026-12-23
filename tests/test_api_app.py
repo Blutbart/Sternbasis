@@ -105,7 +105,7 @@ class BackupTests(ApiBase):
         made = self.post(V + "/backups")
         self.assertEqual(self.get(V + "/backups"), {"keep": 10, "backups": [
             {"id": made["id"], "created": "2030-01-06T20:00:00", "reason": "von Hand", "folder": "", "single": False,
-             "count": made["count"], "size": made["size"]}]})
+             "count": made["count"], "size": made["size"]}], "papierkorb": None})
         old = self.text("Haus/wiki/dach.md")
         self.write("Haus/wiki/dach.md", "# Dach\n\nKaputt.\n")
         one = f"{V}/backups/{made['id'].replace(' ', '%20')}"
