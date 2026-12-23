@@ -197,10 +197,10 @@ export function createSpace(canvas, model, { still = false } = {}) {
   if (!gl || gl.isContextLost()) return null;
 
   // Kamera und Regler. Alles läuft gedämpft auf sein Ziel zu.
-  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1, focus: 5.2, blur: 0 };
-  // focus: Entfernung, in der das Bild scharf ist, blur: wie stark es davor und dahinter verschwimmt (0 = überall scharf)
+  const cam = { az: 1.12, el: 0.24, dist: 5.2, tx: 0, ty: -0.06, tz: -0.02, sx: 0, sy: 0, glass: 0, sleep: 0, fold: 1, flow: 0.1, fade: 1, pages: 1, crowd: 1, focus: 5.2, blur: 0, field: 0.5 };
+  // focus: Entfernung, in der das Bild scharf ist, blur: wie stark es davor und dahinter verschwimmt (0 = überall scharf), field: Öffnungswinkel
   const goal = { ...cam }, speed = Object.fromEntries(Object.keys(cam).map((k) => [k, 0]));
-  const FIELD = 0.5; // Öffnungswinkel
+  const FIELD = cam.field;
   const coarse = matchMedia('(pointer: coarse)').matches ? 1.7 : 1; // iPhone und iPad: feine Teile erst aus der Nähe
   let gpu = null, scene = null, theme = 'dark', time = 0, stiffness = 3.4, view = null, eye = [0, 0, 5];
   let width = 0, height = 0, target = null;
@@ -209,7 +209,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
   const shape = shapeOf(model);
-  let optics = null, station = null, dressed = null, sight = null, warp = 0; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen
+  let optics = null, station = null, dressed = null, sight = null, warp = 0, guest = null, lightFrom = null, casts = null; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen, ein Ereignis (siehe ereignisse.js), seine Lichtrichtung, die Schattenkarten
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -387,6 +387,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.deleteRenderbuffer(target.depth);
       gl.deleteTexture(target.image);
       gl.deleteTexture(target.deep);
+      if (target.veil) for (const free of ['deleteTexture', 'deleteFramebuffer']) gl[free](target.veil[free === 'deleteTexture' ? 'image' : 'draw']);
     }
     target = framebuffers(gpu.format) ?? framebuffers((gpu.format = gl.RGBA8));
     optics.resize(width, height);
@@ -415,6 +416,19 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, out.deep, 0);
     const readable = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     return (drawable && readable) || format === gl.RGBA8 ? out : null;
+  }
+
+  /** Zweites Bild für das Licht eines Ereignisses vor der Szene. Es liegt über der Tiefenschärfe und bringt seine Unschärfe selbst mit. */
+  function veil() {
+    if (target.veil) return target.veil;
+    const image = gl.createTexture(), draw = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, image);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gpu.format, width, height);
+    sampling(gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, target.deep, 0);
+    return (target.veil = { image, draw });
   }
 
   // --- Bewegung
@@ -475,10 +489,10 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   function look() {
     eye = eyeOf(cam);
-    const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(FIELD / 2);
-    view = multiply(perspective(FIELD, width / height, 0.05, 30, cam.sx, cam.sy), turned);
+    const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(cam.field / 2);
+    view = multiply(perspective(cam.field, width / height, 0.05, 30, cam.sx, cam.sy), turned);
     // Das Hauptlicht kommt immer von links oben, egal wohin man die Station dreht
-    const s = Math.sin(cam.az), k = Math.cos(cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
+    const s = Math.sin(lightFrom ?? cam.az), k = Math.cos(lightFrom ?? cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
     sight = { eye, view, width, height, time, tan, aspect: width / height, shift: [cam.sx, cam.sy], pixel: (2 * tan) / height,
       right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
@@ -537,7 +551,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.uniform2f(at.uPixels, width / 2, height / 2);
     gl.uniform3fv(at.uEye, eye);
     gl.uniform4fv(at.uColors, colors);
-    for (const [name, value] of [['uZoom', height / 2 / Math.tan(FIELD / 2)], ['uTime', time], ['uAlpha', alpha],
+    for (const [name, value] of [['uZoom', height / 2 / Math.tan(cam.field / 2)], ['uTime', time], ['uAlpha', alpha],
       ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, pointState.texture);
@@ -545,13 +559,27 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gpu.drawPoints(0, scene.points.length);
   }
 
+  /** Schattenkarten. Licht und Schiffe wandern langsam, darum reicht jedes zweite Bild, außer es hat sich viel geändert. Liefert die des Ereignisses. */
+  function cast() {
+    const form = [cam.fold, cam.pages, away(), ...sight.key], frame = guest?.frame;
+    if (casts && casts.age && Boolean(frame) === Boolean(casts.own) && form.every((v, i) => Math.abs(v - casts.form[i]) < 0.004)) casts.age = 0;
+    else {
+      const own = frame && optics.shadows(sight.key, (from) => guest.cast(from), { ...frame, second: true });
+      casts = { own, form, age: 1, main: optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away())) };
+    }
+    sight.shadow = casts.main;
+    return casts.own;
+  }
+
   function render() {
     if (!scene || !target || gl.isContextLost()) return;
     look();
     if (!station) return; // die Bilder sind noch unterwegs
     for (const off of [gl.CULL_FACE, gl.DEPTH_TEST, gl.BLEND]) gl.disable(off);
+    Object.assign(sight, { bare: Boolean(guest) }, guest?.lamp?.());
     station.choose(sight, coarse);
-    sight.shadow = optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away()));
+    guest?.choose(sight, coarse);
+    const own = cast();
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.draw);
     gl.viewport(0, 0, width, height);
     gl.depthMask(true);
@@ -563,7 +591,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     if (glass) surroundings();
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (glass) drawGlass();
-    else drawSolid();
+    else drawSolid(own);
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -576,16 +604,18 @@ export function createSpace(canvas, model, { still = false } = {}) {
   }
 
   /** Undurchsichtig: die Außenhaut, dann der Himmel nur dort, wo noch nichts steht, zuletzt die Punkte. */
-  function drawSolid() {
+  function drawSolid(own) {
     gl.enable(gl.DEPTH_TEST);
     drawHull(setHull());
     station.fittings(sight, windowsLit(), regions, lerp(1, cam.fold, 1 - cam.pages), away());
+    guest?.solid(own ? { ...sight, shadow: own } : sight, station.light, station.look);
     surroundings();
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     fibres(setFibres(), true, 1.6 * cam.pages);
     if (cam.pages > 0.01) points(cam.pages);
+    guest?.over(sight, station.look.day, false);
   }
 
   /** Durchsichtig: Rückseite, alle Fasern, dann die Vorderseite nur einmal je Bildpunkt (erst Tiefe, dann Farbe). */
@@ -615,7 +645,13 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.draw);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.read);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-    optics.finish({ image: target.image, depth: target.deep, width, height }, { tan: [sight.tan * sight.aspect, sight.tan],
+    if (guest) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, veil().draw);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      guest.over({ ...sight, focus: cam.focus, blur: cam.blur * height, most: optics.most * 2 }, station.look.day, true);
+    }
+    optics.finish({ image: target.image, veil: guest && target.veil.image, depth: target.deep, width, height }, { tan: [sight.tan * sight.aspect, sight.tan],
       focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background });
   }
 
@@ -625,6 +661,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     const files = await loadStation(name, model.scale);
     if (theme !== name || gl.isContextLost()) return false;
     station ??= createStation({ gl, program, buffer, random: sequence }, files, model);
+    casts = null;
     station.add(files);
     station.setTheme(name);
     layParts();
@@ -637,6 +674,12 @@ export function createSpace(canvas, model, { still = false } = {}) {
   function project(p) {
     const at = (r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r], w = at(3);
     return { x: (at(0) / w) * 0.5 + 0.5, y: 0.5 - (at(1) / w) * 0.5, w };
+  }
+
+  /** Vom Auge durch eine Stelle der Leinwand (Anteile 0 bis 1): Ort und Richtung */
+  function ray(x, y) {
+    const { right, up, back, tan, aspect } = sight, a = (x * 2 - 1 - cam.sx) * tan * aspect, b = (1 - y * 2 - cam.sy) * tan;
+    return [eye, unit(add(add(add([0, 0, 0], right, a), up, b), back, -1))];
   }
 
   /** Wie weit eine Stelle der Oberfläche zum Betrachter zeigt (1 = genau, unter 0 = abgewandt). */
@@ -713,9 +756,18 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   prepare();
   return {
-    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape,
+    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, ray, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape,
     get dressed() { return dressed; },
     set warp(value) { warp = value; },
+    /** Etwas, das für eine Weile mit im Bild ist, zum Beispiel das Würfelschiff. make bekommt die Helfer der Grafikkarte. null: wieder fort */
+    invite(make) {
+      guest?.release();
+      if (!make) optics.forget();
+      guest = make && make({ gl, program, buffer, random: sequence });
+      return guest;
+    },
+    /** Fester Winkel fürs Hauptlicht während einer Kamerafahrt, null: Es wandert mit dem Blick */
+    set lightFrom(value) { lightFrom = value; },
     get scene() { return scene; },
     get lost() { return gl.isContextLost(); },
     get preview() { return preview; },
@@ -733,7 +785,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     restore() {
       const old = scene;
       scene = null;
-      preview = station = dressed = null;
+      preview = station = dressed = guest = casts = null;
       prepare();
       if (old) show(old);
       return dress(theme);

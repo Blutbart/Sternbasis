@@ -9,7 +9,9 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `wolken.py` | Wolkenmeer für die helle Ansicht | etwa 5 Minuten |
 | `himmel.py` | Nebel, Mond, Ringplanet | etwa 1 Minute |
 | `station.py` | die Ringstation mit den Plätzen für Seiten und Quellen | unter 1 Minute |
+| `bauteile.py` | feine Teile auf der Hülle: Luken, Antennen, Leitungen, Geländer (nach `station.py`) | unter 1 Minute |
 | `modelle.py` | Schiffe | unter 1 Minute |
+| `wuerfel.py` | die Kacheln des Würfelschiffs | unter 1 Minute |
 
 Aufruf, zum Beispiel aus dem Hauptordner:
 

@@ -33,6 +33,7 @@ export async function createStage({ open, lost }) {
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
   let wanted = '', arrival = 0, shown = false; // hell oder dunkel, wie zuletzt gewünscht; Rest des Anflugs beim Start (1 bis 0); schon zu sehen
+  let actor = null; // spielt gerade ein Ereignis (ereignisse.js), führt es die Kamera
   let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
@@ -66,6 +67,7 @@ export async function createStage({ open, lost }) {
   const distance = () => Math.max(base / (view.zoom * zoom), 1.25);
 
   function zoomBy(step) {
+    if (actor) { actor.zoom(Math.exp(step)); return wake(); }
     if (flight) return;
     zoom = clamp(zoom * Math.exp(-step), 0.7, 3.2);
     goal.dist = distance();
@@ -74,6 +76,7 @@ export async function createStage({ open, lost }) {
   }
 
   function turnBy(az, el) {
+    if (actor) { actor.turn(az, el); return wake(); }
     if (flight) return;
     goal.az += az;
     goal.el = clamp(goal.el + el, -0.7, 1.35);
@@ -223,7 +226,7 @@ export async function createStage({ open, lost }) {
   }
 
   /** Die Namen brauchen links und rechts Platz: nur ohne Tafel und nicht auf dem iPhone. */
-  const named = () => kind === 'home' && withNames && !panelOpen() && !phone();
+  const named = () => !actor && kind === 'home' && withNames && !panelOpen() && !phone();
 
   function toggleNames() {
     names.classList.toggle('aus', !named());
@@ -294,6 +297,7 @@ export async function createStage({ open, lost }) {
     const bottom = phone() && panelOpen() ? high * 0.4 - 26 : high - 24, taken = [];
     let list = withNames || kind === 'page' ? shownTags : [], used = 0;
     if (flight) list = [data];
+    if (actor) list = [];
     if (pointer) list = [pointer, ...list.filter((p) => p !== pointer)];
     for (const point of list) {
       if (used >= TAGS) break;
@@ -370,6 +374,11 @@ export async function createStage({ open, lost }) {
   const release = (e) => {
     if (!fingers.delete(e.pointerId)) return;
     canvas.classList.remove('zieht');
+    if (actor) {
+      if (drag && drag.far < 5 && e.type === 'pointerup') actor.click(...sightTo(e));
+      drag = null;
+      return wake();
+    }
     if (drag && drag.far >= 5) {
       if (moves()) turnBy(drag.speed * 9, 0);
       if (!flight) space.stiffness = 3.4;
@@ -387,7 +396,14 @@ export async function createStage({ open, lost }) {
     hover(-1);
   });
 
+  /** Ort der Kamera und Richtung durch den Zeiger */
+  function sightTo(e) {
+    const [x, y] = place(e);
+    return space.ray(x, y);
+  }
+
   function hoverAt(e) {
+    if (actor) return void canvas.classList.toggle('zeigt', Boolean(actor.pick(...sightTo(e))));
     const point = pointAt(e), through = cam.glass > 0.6 && kind !== 'home';
     const area = point ? (point.kind === 'page' ? point.area : -1) : through ? -1 : space.pickArea(...place(e));
     if (point !== pointer || kind === 'home') {
@@ -439,16 +455,27 @@ export async function createStage({ open, lost }) {
     last = now;
     if (!measure(long, now)) return lost(true);
     const dt = Math.min(long / 1000, 0.05);
-    if (flight) flyOn(dt);
+    if (actor) space.step(dt);
+    else if (flight) flyOn(dt);
     else if (arrival > 0) {
       arrival = Math.max(0, arrival - dt / 1.4);
       space.warp = arrival ** 2;
     }
-    sway(dt);
-    const moving = space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
+    if (actor) film(dt);
+    else sway(dt);
+    const moving = actor ? !actor.still || fingers.size : space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
     size(moving ? quality : 1); // im Stillstand ein letztes Bild in voller Schärfe
     draw(dt);
     if (moving) frame = requestAnimationFrame(tick);
+  }
+
+  /** Ein Ereignis führt die Kamera: Ort, Blick, Schärfe, dazu der eigene Blick des Betrachters (az, el, zoom) */
+  function film(dt) {
+    const tele = phone() ? 1.5 : 1, c = actor.step(dt, !moves(), clamp((1.45 * innerHeight) / innerWidth / tele, 1, 2.1)), d = c.eye.map((v, i) => v - c.target[i]), far = Math.hypot(...d), looks = c.zoom === 1 && !c.az && !c.el;
+    const next = { az: nearest(Math.atan2(d[0], d[2]) + c.az, cam.az), el: clamp(Math.asin(d[1] / far) + c.el, -1.5, 1.5), dist: far * c.zoom, tx: c.target[0], ty: c.target[1], tz: c.target[2],
+      sx: 0, sy: 0.04, focus: looks ? c.focus : c.focus + far * (c.zoom - 1), blur: c.blur * (looks ? 1 : 0.6), field: Math.min(1.1, c.field * tele), glass: 0, sleep: 0, fold: 1, pages: 1, fade: shown ? 1 : 0 };
+    Object.assign(goal, next);
+    Object.assign(cam, next);
   }
 
   function draw(dt) {
@@ -456,6 +483,7 @@ export async function createStage({ open, lost }) {
     space.render();
     drawLabels(dt);
     drawTags();
+    actor?.drawn(space.project);
   }
 
   /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher.
@@ -495,6 +523,7 @@ export async function createStage({ open, lost }) {
   });
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(lostTimer);
+    actor?.lost();
     space.restore().then(wake, () => lost());
     setDay(day);
     look(kind, data);
@@ -538,6 +567,24 @@ export async function createStage({ open, lost }) {
       wake();
     },
     look,
+    wake,
+    /** Ein Ereignis spielen (siehe ereignisse.js), null beendet es. Danach fährt die Kamera zurück zur Station. */
+    perform(next) {
+      if (Boolean(next) !== Boolean(actor)) pointer = null;
+      actor = next;
+      space.invite(next?.make ?? null);
+      space.lightFrom = next?.light ?? null;
+      toggleNames();
+      if (next) {
+        flight = null;
+        arrival = space.warp = 0;
+        space.mark(null);
+      } else {
+        Object.assign(goal, { blur: 0, field: space.field });
+        look(kind, data);
+      }
+      wake();
+    },
     setDay,
     /** Neues Brain: Aufteilung der Bereiche zeigen, noch ohne Seiten */
     preview(areas, region) {

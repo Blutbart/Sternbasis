@@ -68,6 +68,34 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 #liste a.stark { background: var(--btn); color: var(--btn-ink); }
 #liste .neu { text-decoration: underline; text-underline-offset: 4px; }
 
+/* Ein Ereignis läuft: Nur das Bild, der Text und die Steuerung bleiben */
+.ereignis header, .ereignis footer, .ereignis #schilder, .ereignis #lage { opacity: 0; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
+#ereignis { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+#ereignis .unten { position: absolute; inset: auto 0 0; padding: 90px 24px max(22px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 18px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--stage) 78%, transparent) 62%); }
+#ereignis .sagt { margin: 0; max-width: 31em; min-height: 2.6em; display: flex; align-items: flex-end; text-align: center; font: 500 23px/1.32 var(--serif); text-wrap: balance; text-shadow: 0 0 12px var(--stage), 0 0 3px var(--stage); transition: opacity .3s; }
+#ereignis .leer.sagt { opacity: 0; }
+#ereignis .steuer { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
+#ereignis .steuer .rund { color: var(--ink); background: var(--soft); border-radius: 50%; }
+#ereignis .steuer .rund:hover { background: var(--hover); }
+#ereignis .steuer .knopf { margin: 0; }
+#ereignis .reihe { margin: 0; pointer-events: auto; justify-content: center; }
+.kapitelreihe { display: flex; gap: 6px; }
+.kapitel { padding: 14px 0; display: grid; align-items: center; height: 34px; }
+.kapitel span { display: block; width: 44px; height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--ink) var(--v, 0%), var(--line) var(--v, 0%)); transition: height .15s; }
+.kapitel:hover span, .kapitel[aria-current] span { height: 5px; }
+#ereignis .feld { position: absolute; left: 0; top: 0; width: max-content; max-width: min(340px, calc(100vw - 32px)); padding: 12px 16px 13px; border-radius: 12px; background: color-mix(in srgb, var(--flaeche) 90%, transparent); color: var(--ink); box-shadow: var(--shadow); }
+#ereignis .feld span { display: block; font-size: 13px; color: var(--muted); }
+#ereignis .feld b { display: block; font: 600 18px/1.3 var(--serif); }
+#ereignis .feld p { margin: 7px 0 0; font-size: 14.5px; line-height: 1.45; }
+@media (max-width: 820px) {
+  #ereignis .sagt { font-size: 19px; }
+  #ereignis .steuer { width: 100%; justify-content: center; }
+  .kapitelreihe { flex: 0 1 260px; min-width: 0; }
+  .kapitel { flex: 1; }
+  .kapitel span { width: auto; }
+}
+
 /* --- Kopf --------------------------------------------------------------------------------------------------------------- */
 header { position: fixed; inset: 0 0 auto 0; height: 64px; padding: 0 24px; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 44px; z-index: 6; pointer-events: none; }
 header > * > * { pointer-events: auto; }

@@ -40,10 +40,18 @@ Plate plates(vec3 p, vec3 dx, vec3 dy, vec3 n, float scale, float far) {
 }`;
 
 // Licht auf lackiertem Metall: Hauptlicht von links oben, die Sonne am Horizont, der Widerschein des Planeten
-const METAL = `${SHADE}
+export const METAL = `${SHADE}
 uniform vec3 uEye, uKey, uKeyColor, uSky, uGround, uSun, uSunColor, uPlanet;
 uniform float uDay, uEdge;                // uEdge: Kosinus des Winkels zwischen Planetenmitte und Horizont
 float spread(float nh, float a2) { float d = nh * nh * (a2 - 1.) + 1.; return a2 / (3.14159 * d * d); }
+uniform vec4 uLamp;                      // ein Lichtblitz in der Nähe: Ort und Stärke
+uniform vec3 uLampColor;
+vec3 lamp(vec3 p, vec3 n, vec3 base) {
+  if (uLamp.w < .001) return vec3(0.);
+  vec3 l = uLamp.xyz - p;
+  float d = dot(l, l);
+  return (base + .03) * uLampColor * uLamp.w * (max(dot(n, l) / sqrt(d), 0.) + .06) / (d + .02);
+}
 vec3 metal(vec3 base, float rough, vec3 N, vec3 V, float open, float lit, float dim) {
   float ndv = clamp(dot(N, V), .02, 1.), k = rough * rough * .5, a2 = max(pow(rough, 4.), .002);
   vec3 light = base * mix(uSky, uGround, smoothstep(-.35, .95, dot(N, uPlanet))) * open;
@@ -52,13 +60,13 @@ vec3 metal(vec3 base, float rough, vec3 N, vec3 V, float open, float lit, float 
     vec3 L = i == 0 ? uKey : uSun, c = i == 0 ? uKeyColor * lit * dim : uSunColor * smoothstep(.15, .75, open);
     float nl = max(dot(N, L), 0.);
     vec3 H = normalize(L + V);
-    vec3 f = f0 + (1. - f0) * pow(1. - max(dot(L, H), 0.), 5.);
+    vec3 f = f0 + (1. - f0) * pow(1. - clamp(dot(L, H), 0., 1.), 5.);
     float g = .25 / ((nl * (1. - k) + k) * (ndv * (1. - k) + k));
     light += c * nl * (base * .82 + f * min(spread(max(dot(N, H), 0.), a2) * g * 3.14159, 4.5));
   }
   // Spiegelung der Umgebung: dunkler Himmel, heller Planet, dazwischen der leuchtende Saum
   vec3 R = reflect(-V, N);
-  float q = dot(R, uPlanet), edge = uEdge, side = .5 + .5 * dot(normalize(R - uPlanet * q + 1e-4), normalize(uSun - uPlanet * dot(uSun, uPlanet)));
+  float q = dot(R, uPlanet), edge = uEdge, side = max(0., .5 + .5 * dot(normalize(R - uPlanet * q + 1e-4), normalize(uSun - uPlanet * dot(uSun, uPlanet))));
   vec3 around = mix(uSky * .8, uGround * 1.2, smoothstep(edge - .10 - rough * .3, edge + .06 + rough * .2, q))
     + uSunColor * .10 * pow(side, 6.) * exp(-abs(q - edge) * mix(26., 7., rough));
   light += around * (f0 + (1. - f0) * pow(1. - ndv, 5.) * (1. - rough * .6)) * open * open * 1.6;
@@ -75,7 +83,8 @@ vec3 rooms(vec2 at, vec3 ray, vec3 size, float share, vec3 own, float time) {
   float seed = chance(cell + 7.3), kind = chance(cell * 1.7 + 3.1), on = step(seed, share), far = smoothstep(.35, .9, max(blur.x, blur.y));
   vec3 lamp = mix(vec3(1., .74, .46), mix(vec3(.80, .90, 1.), own * 1.3 + .12, step(.86, kind)), step(.62, kind));
   ray.z = max(ray.z, .05);
-  vec3 t = vec3((ray.x > 0. ? size.x - in_.x : -in_.x) / (abs(ray.x) < 1e-4 ? 1e-4 : ray.x), (ray.y > 0. ? size.y - in_.y : -in_.y) / (abs(ray.y) < 1e-4 ? 1e-4 : ray.y), size.z / ray.z);
+  ray.xy = mix(ray.xy, vec2(1e-4), lessThan(abs(ray.xy), vec2(1e-4)));
+  vec3 t = vec3((step(0., ray.xy) * size.xy - in_) / ray.xy, size.z / ray.z);
   float near = min(t.x, min(t.y, t.z));
   vec3 p = vec3(in_, 0.) + ray * near, q = p / size;       // q: Stelle im Raum, 0 bis 1
   vec3 wall = mix(vec3(.30, .29, .28), lamp * .42, .35);
@@ -194,7 +203,7 @@ void main() {
     }
     if (stuff == 1) { base = vec3(.02, .05, .1); glow = uLine * (1.1 + .25 * sin(uTime * 1.7 + q.y * 30.)) + .25; }
     if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * (.35 + 1.3 * step(.86, fract(uTime * .55 + r * 3.1)));
-    light = metal(base, rough, bump, V, open * o.shade, shadowed(vWorld, N), 1. - .55 * uSleep);
+    light = metal(base, rough, bump, V, open * o.shade, shadowed(vWorld, N), 1. - .55 * uSleep) + lamp(vWorld, bump, base);
     if (stuff == 0) {
       // Fenster: Räume mit warmem oder kühlem Licht. Je mehr Wissen im Bereich, desto mehr sind besetzt.
       float on = 1. - smoothstep(vLit - .03, vLit + .03, o.lamps.g);
@@ -281,7 +290,7 @@ void main() {
   if (stuff == 5) { float f = pow(max(dot(o.normal, V), 0.), 2.); glow = mix(vec3(.05, .24, .75), vec3(.55, .85, 1.3), f) * 1.2; base = vec3(.02, .03, .05); }
   if (stuff == 6) { glow = vec3(1.5, .40, .13); base = vec3(.05); }
   if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * uBlink;
-  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, normalize(vNormal)), 1.);
+  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, normalize(vNormal)), 1.) + lamp(vWorld, o.normal, base);
   if (stuff == 0) {
     vec3 room = mix(vec3(1., .72, .42), vec3(.72, .87, 1.), step(.6, fract(o.lamps.g * 7.13)));
     glow += room * o.lamps.r * (1. - smoothstep(uLit - .03, uLit + .03, o.lamps.g)) * mix(.13, 1.7, night);
@@ -371,7 +380,7 @@ void main() {
     glow = inside * mix(1.25, .35, uDay) * mix(1., .5, weak);
     base = vec3(.012); rough = .16;
   }
-  vec3 light = metal(base, rough, N, V, open, shadowed(vWorld, normalize(vNormal)), 1. - .55 * uSleep);
+  vec3 light = metal(base, rough, N, V, open, shadowed(vWorld, normalize(vNormal)), 1. - .55 * uSleep) + lamp(vWorld, N, base);
   glow *= stuff == 8 ? 1. : mix(.55, 1.15, night);
   color = vec4(light + glow, clamp(max(max(glow.r, glow.g), glow.b) * 1.4, 0., 1.));
 }`;

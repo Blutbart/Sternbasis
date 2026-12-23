@@ -8,6 +8,7 @@ const PATH = '/static/sternenbasis/';
 const HOME = 1.34; // Blickrichtung der Startansicht (siehe buehne.js): Danach richtet sich, was dort am Himmel steht
 const DEGREE = Math.PI / 180;
 const STARS = 9000;
+const DARK = [0, 0, 0, 0]; // kein Lichtblitz
 
 const LOOKS = {
   dark: {
@@ -227,11 +228,14 @@ export function createStation({ gl, program, buffer, random }, files, model) {
     gl.uniform1i(at.uShadow, 7);
     gl.uniformMatrix4fv(at.uShadowView, false, v.shadow.view);
     gl.uniform2fv(at.uShadowSoft, v.shadow.soft);
+    gl.uniform4fv(at.uLamp, v.lamp ?? DARK);
+    gl.uniform3fv(at.uLampColor, v.lampColor ?? DARK.slice(1));
     gl.uniformMatrix4fv(at.uView, false, v.view);
   }
 
   return {
-    add, setTheme,
+    add, setTheme, light,
+    get look() { return look; },
     get background() { return look.shadeColor; },
     get line() { return look.line; },
 
@@ -312,7 +316,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       gl.uniform2f(at.uTan, v.tan * v.aspect, v.tan);
       gl.uniform2f(at.uShift, v.shift[0], v.shift[1]);
       numbers(at, { uHalf: planet.half * DEGREE, uHigh: planet.high, uPlanetGain: planet.gain * (1 - (look.day ? 0 : 0.6) * glass), uNebulaGain: look.nebula * (1 - 0.4 * glass), uDay: look.day });
-      gl.uniform4fv(at.uShade, look.shade);
+      gl.uniform4fv(at.uShade, v.bare ? [0, 0, 0, 0] : look.shade); // läuft ein Ereignis, steht am Rand keine Schrift
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 

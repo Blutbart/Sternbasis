@@ -4,6 +4,7 @@ import { openArea, openShelf } from './bereich.js';
 import { createStage } from './buehne.js';
 import { acceptDrops, openInbox } from './eingang.js';
 import { openSettings } from './einstellungen.js';
+import { playEvent } from './ereignisse.js';
 import { applyColors } from './farben.js';
 import { openFind } from './finden.js';
 import { openQuestion, openQuestions } from './frage.js';
@@ -39,6 +40,7 @@ const PLACES = {
   neu: { open: openNew, width: 540, mac: true },
   einstellungen: { open: openSettings, width: 660, mac: true },
   hilfe: { open: openHelp, width: 700, wide: true },
+  ereignis: { play: playEvent },
 };
 
 const panel = $('#tafel'), body = document.body;
@@ -92,6 +94,17 @@ async function enter() {
   if (!place.open) {
     app.stage.look('home');
     showStatus();
+    if (!place.play) return;
+    const alive = () => turn === turns;
+    try {
+      const playing = await place.play(rest, { alive });
+      if (!alive()) playing?.leave();
+      else if (playing) current = playing;
+      else go('#/');
+    } catch (error) {
+      notify(error.message);
+      if (alive()) go('#/');
+    }
     return;
   }
   const room = h('div.ort', { 'data-ort': name });
@@ -359,6 +372,8 @@ function moreItems() {
     ['Station', () => setView('station'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
+    !list && ['Das Würfelschiff', '#/ereignis/wuerfel', { below: 'Ein Ereignis erklärt die Regeln' }],
+    !list && null,
     ['Alle Seiten', '#/alle'],
     app.scene.archive.length > 0 && ['Archiv', '#/archiv'],
     ['Zufällige Seite', randomPage],

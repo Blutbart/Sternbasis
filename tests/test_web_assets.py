@@ -13,7 +13,7 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-from thebrain import api, api_app, api_arbeit, brains, layout  # noqa: F401  (api_app und api_arbeit melden ihre Wege an)
+from thebrain import api, api_app, api_arbeit, brains, layout, vorlagen  # noqa: F401  (api_app und api_arbeit melden ihre Wege an)
 
 WEB = Path(__file__).resolve().parent.parent / "thebrain" / "web"
 TEXT = {p.name: p.read_text(encoding="utf-8") for p in sorted(WEB.iterdir()) if p.suffix in (".js", ".css", ".html", ".svg")}
@@ -82,11 +82,16 @@ class ModuleTests(unittest.TestCase):
     """Ohne Bauschritt meldet niemand einen Tippfehler in einem Import. Das übernehmen diese Prüfungen."""
 
     IMPORT = re.compile(r"^import (?:\{([^}]*)\} )?from '\./([\w.]+)';$|^import '\./([\w.]+)';$", re.M)
+    LATER = re.compile(r"(?:const \{ ([^}]*) \} = |\()await import\('\./([\w.]+)'\)(?:\)\.(\w+))?")   # erst bei Bedarf geladen
     EXPORT = re.compile(r"^export (?:async )?(?:const|let|function|class) (\$?\$?\w*)", re.M)
 
     def imports(self, name):
         for names, source, bare in self.IMPORT.findall(JS[name]):
             yield source or bare, [n.strip() for n in names.split(",") if n.strip()]
+
+    def later(self, name):
+        for names, source, one in self.LATER.findall(JS[name]):
+            yield source, [n.strip() for n in (names or one).split(",") if n.strip()]
 
     def test_every_import_exists_and_is_used(self):
         for name, text in JS.items():
@@ -101,7 +106,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -111,7 +116,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js", "optik.js"):
+        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "optik.js"):
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -120,9 +125,11 @@ class ModuleTests(unittest.TestCase):
             name = todo.pop()
             if name not in seen:
                 seen.add(name)
-                todo += [source for source, _ in self.imports(name)]
+                todo += [source for source, _ in (*self.imports(name), *self.later(name))]
         self.assertEqual(sorted(seen), sorted(JS))
-        wanted = {(source, one) for name in JS for source, names in self.imports(name) for one in names}
+        wanted = {(source, one) for name in JS for source, names in (*self.imports(name), *self.later(name)) for one in names}
+        for source, one in wanted:
+            self.assertIn(one, self.EXPORT.findall(JS[source]), source)
         for name, text in JS.items():
             for one in self.EXPORT.findall(text):
                 inside = len(re.findall(rf"(?<![\w$]){re.escape(one)}(?![\w$])", without_comments(name))) > 1
@@ -346,6 +353,62 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         })()""")
         self.assertTrue(all(abs(v) < 1e-6 for v in out["middle"]))
         self.assertTrue(out["nearer"] and out["ring"])
+
+    def test_the_cube_fits_its_files_and_the_graphics_card(self):
+        """Jede Kachel des Würfelschiffs hat ein Modell, fein und grob, und die Blöcke passen in das Programm der Grafikkarte."""
+        folder = json.dumps(str(WEB / "sternenbasis"))
+        out = self.run_js("wuerfel.js", "buildCube, poseOf, PANES, SIDE", f"""await (async () => {{
+          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
+          const read = (name) => readFileSync({folder} + '/' + name), head = JSON.parse(read('wuerfel.json')), size = (a) => Math.hypot(...a);
+          let s = 7;
+          const {{ blocks, tiles }} = buildCube(() => (s = (s * 16807) % 2147483647) / 2147483647, head.felder), poses = [0, 3, 11, 40].flatMap((t) => blocks.map((b) => poseOf(b, t, 1, 0.1)));
+          return {{ bytes: [gunzipSync(read('wuerfel.bin.gz')).length, head.points * 12 + head.indices * 2], blocks: blocks.length,
+            shapes: [...new Set(tiles.map((t) => t.shape))].every((name) => head.modelle[name].count > head.modelle[name + '-grob'].count || name === 'boden'),
+            whole: tiles.every((t) => Math.abs(size(t.x) - 1) < 1e-9 && Math.abs(size(t.n) - 1) < 1e-9 && t.block < blocks.length && t.reach > 0),
+            closed: blocks.reduce((sum, b) => sum + b.size.reduce((a, v) => a * v), 0) <= SIDE ** 3, still: poses.every((p) => Math.abs(size(p.q) - 1) < 1e-9 && size(p.p) < SIDE * 1.5),
+            panes: PANES.map((p, i) => [size(p), Math.min(...PANES.flatMap((q, k) => (k === i ? [] : [size(p.map((v, c) => v - q[c]))])))]) }};
+        }})()""")
+        self.assertEqual(out["bytes"][0], out["bytes"][1])
+        self.assertTrue(20 < out["blocks"] <= 60, out["blocks"])
+        self.assertTrue(out["shapes"] and out["whole"] and out["closed"] and out["still"])
+        self.assertEqual(len(out["panes"]), 12)
+        self.assertTrue(all(abs(long - 1) < 1e-9 and abs(near - 1.0515) < 1e-3 for long, near in out["panes"]))
+
+    def test_every_field_of_the_shield_is_one_rule(self):
+        """Zwölf Felder, zwölf Regeln. Ein Klick von außen oder von innen trifft die richtige."""
+        out = self.run_js("angriff.js", "TITLES, PANE_OF, RULE_OF, HOLD, paneSpot, ruleAt", """(() => {
+          const rules = TITLES.map((_, i) => i + 1), away = (a, s) => a.map((v) => v * s), unit = (a) => away(a, 1 / Math.hypot(...a));
+          return { titles: TITLES, panes: [...PANE_OF].sort((a, b) => a - b), back: rules.map((r) => RULE_OF[PANE_OF[r - 1]]),
+            outside: rules.map((r) => ruleAt(away(paneSpot(r), 3), unit(away(paneSpot(r), -1)), HOLD)), inside: rules.map((r) => ruleAt([0, 0, 0], unit(paneSpot(r)), HOLD)),
+            early: rules.map((r) => ruleAt([0, 0, 0], unit(paneSpot(r)), 5)), beside: ruleAt([0, 9, 0], [1, 0, 0], HOLD), behind: ruleAt([0, 9, 0], [0, 1, 0], HOLD) };
+        })()""")
+        numbers = list(range(1, 13))
+        self.assertEqual(out["titles"], [title for _, title, _ in vorlagen.RULES.values()])
+        self.assertEqual(out["panes"], list(range(12)))
+        for way in ("back", "outside", "inside"):
+            self.assertEqual(out[way], numbers, way)
+        self.assertEqual((out["early"], out["beside"], out["behind"]), ([0] * 12, 0, 0))
+
+    def test_the_attack_runs_without_gaps(self):
+        """Kamera, Texte und Kapitel zu jeder Zehntelsekunde: nichts springt, nichts überlappt, jeder Text ist zu schaffen."""
+        out = self.run_js("angriff.js", "CHAPTERS, HOLD, LINES, LONG, SHOTS, attackAt, cameraAt, lineAt, stateAt", """(() => {
+          const times = Array.from({ length: LONG * 10 }, (_, i) => i / 10), flat = (c) => [...c.eye, ...c.target, c.focus, c.blur, c.field], far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+          const starts = SHOTS.map((s) => s.keys[0][0]), shot = (t) => starts.findLastIndex((s) => t >= s);
+          return { whole: times.every((t) => flat(cameraAt(t)).every(Number.isFinite) && [...stateAt(t).matrix].every(Number.isFinite)),
+            leaps: times.filter((t) => shot(t) === shot(t + 0.1) && far(cameraAt(t).eye, cameraAt(t + 0.1).eye) > 0.35), calm: new Set(times.map((t) => cameraAt(t, true).field)).size <= SHOTS.length,
+            joined: SHOTS.every((s, i) => s.keys.at(-1)[0] === (starts[i + 1] ?? LONG) && s.keys.every((k, j) => !j || k[0] > s.keys[j - 1][0])),
+            sharp: SHOTS.every((s) => s.keys.every((k, j) => !j || [0.2, 0.5, 0.8].every((u) => { const f = cameraAt(s.keys[j - 1][0] + u * (k[0] - s.keys[j - 1][0])).focus, [a, b] = [s.keys[j - 1][3], k[3]].sort((x, y) => x - y); return f > a - 1e-6 && f < b + 1e-6; }))),
+            back: Math.hypot(...cameraAt(30, false, 2).eye) > 1.5 * Math.hypot(...cameraAt(30).eye), cuts: CHAPTERS.map((c) => starts.includes(c.at)), lines: LINES.map(([a, b, text]) => [a, b, text.length]),
+            attacked: [...new Set(times.map(attackAt))], empty: lineAt(3.4), shield: [Math.max(...stateAt(20).panes), Math.min(...stateAt(HOLD).panes), Math.max(...stateAt(LONG).panes)] };
+        })()""")
+        self.assertTrue(out["whole"] and out["calm"] and out["joined"] and out["sharp"] and out["back"])
+        self.assertEqual((out["leaps"], out["empty"]), ([], ""))
+        self.assertTrue(all(out["cuts"]), "jedes Kapitel beginnt mit einer neuen Einstellung")
+        self.assertEqual(out["attacked"], [0, 9, 10, 11, 12])
+        self.assertEqual(out["shield"], [0, 1, 0])
+        for (start, end, size), after in zip(out["lines"], [*out["lines"][1:], [81, 82, 0]]):
+            self.assertLessEqual(end, after[0])
+            self.assertLess(size / (end - start), 19.5, f"zu schnell weg: Text ab Sekunde {start}")
 
     def test_dates_read_like_speech(self):
         out = self.run_js("basis.js", "ago, today, dayOf, longDate, moment, lasting, plural, listed, bytes", """{

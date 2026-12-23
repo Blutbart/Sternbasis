@@ -83,15 +83,17 @@ ${BLUR_HEAD}
 void main() {
   vec2 px = 1. / vec2(textureSize(uImage, 0));
   vec3 sum = vec3(0.);
-  float all = 0., near = 1e9;
+  float all = 0., size[4], most = 0.;
   for (int i = 0; i < 4; i++) {
-    vec2 at = vAt + (vec2(i & 1, i >> 1) - .5) * px;
-    vec3 c = min(texture(uImage, at).rgb, vec3(9.));
-    float w = 1. / (1. + max(c.r, max(c.g, c.b)));
-    sum += c * w; all += w;
-    near = min(near, depthOf(texture(uDepth, at).r));
+    size[i] = circle(depthOf(texture(uDepth, vAt + (vec2(i & 1, i >> 1) - .5) * px).r));
+    if (abs(size[i]) > abs(most)) most = size[i];
   }
-  color = vec4(sum / all, circle(near));
+  for (int i = 0; i < 4; i++) {            // am Rand zählt nur, was unscharf ist: Scharfes nimmt das fertige Bild ohnehin aus der vollen Auflösung
+    vec3 c = min(texture(uImage, vAt + (vec2(i & 1, i >> 1) - .5) * px).rgb, vec3(9.));
+    float w = (.002 + step(abs(size[i] - most), .6)) / (1. + max(c.r, max(c.g, c.b)));
+    sum += c * w; all += w;
+  }
+  color = vec4(sum / all, most);
 }`;
 
 // Zweiter Schritt: Licht aus der Umgebung einsammeln. Helle Fenster werden zu Scheibchen, wie bei einem lichtstarken Objektiv.
@@ -126,14 +128,14 @@ in vec2 vAt;
 out vec4 color;
 uniform sampler2D uImage;
 void main() {
-  vec2 px = .75 / vec2(textureSize(uImage, 0));
+  vec2 px = 1. / vec2(textureSize(uImage, 0));
   color = .25 * (texture(uImage, vAt + px) + texture(uImage, vAt - px) + texture(uImage, vAt + vec2(px.x, -px.y)) + texture(uImage, vAt + vec2(-px.x, px.y)));
 }`;
 
 const PICTURE_FRAGMENT = `${HEAD}
 in vec2 vAt;
 out vec4 color;
-uniform sampler2D uImage, uCorners, uSoft, uDepth;
+uniform sampler2D uImage, uCorners, uSoft, uDepth, uVeil; // uVeil: Licht eines Ereignisses, liegt über der Unschärfe
 uniform float uFade, uCorner;            // uCorner: wie kräftig Winkel und Fugen dunkeln
 uniform vec3 uFadeColor;
 ${EYE}
@@ -149,11 +151,15 @@ void main() {
   vec3 c = own.rgb;
   // Deckung der Szene: 0 = feste Oberfläche, 1 = Licht, Himmel oder ein Punkt darüber. Nur Oberflächen dunkeln nach
   if (uCorner > 0.) c *= mix(1., texture(uCorners, vAt).r, uCorner * (1. - clamp(own.a, 0., 1.)));
+  float hide = 0.;
   if (uBlur > .01) {
     vec4 soft = texture(uSoft, vAt);
     float size = abs(circle(depthOf(texture(uDepth, vAt).r))) * 2.;
     c = mix(c, soft.rgb, max(smoothstep(.7, 2.2, size), smoothstep(.0, .55, soft.a)));
+    hide = smoothstep(.1, .9, soft.a);    // was unscharf davor steht, verdeckt es
   }
+  vec4 veil = texture(uVeil, vAt) * (1. - hide);
+  c = c * (1. - clamp(veil.a, 0., 1.)) + veil.rgb;
   c = mix(uFadeColor, clamp(soften(c), 0., 1.), uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(vec3(.0031308), c));
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); // gegen Streifen im Verlauf
@@ -178,16 +184,26 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
   const programs = Object.fromEntries(Object.entries(PROGRAMS).map(([name, source]) => [name, program([FULL_VERTEX, source])]));
   const empty = gl.createVertexArray(), size = small ? 2048 : SHADOW.size;
 
-  const map = gl.createTexture(), shadowBuffer = gl.createFramebuffer();
-  gl.bindTexture(gl.TEXTURE_2D, map);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
-  sampling(gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
-  gl.drawBuffers([gl.NONE]);
-  gl.readBuffer(gl.NONE);
+  /** Leere Schattenkarte: Textur nur für die Tiefe und der Rahmen, um hineinzuzeichnen */
+  function chart(across) {
+    const map = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, map);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, across, across);
+    sampling(gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    return { map, frame, across };
+  }
+  const main = chart(size);
+  const clear = gl.createTexture(); // nichts davor
+  gl.bindTexture(gl.TEXTURE_2D, clear);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  sampling(gl.NEAREST);
+  let extra = null; // zweite Karte, nur solange ein Ereignis läuft
 
   let halves = null, width = 0, height = 0;
   function plane(kind) {
@@ -228,12 +244,14 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
   return {
     resize,
     get size() { return width; },
+    /** größter Zerstreuungskreis in Bildpunkten der halben Auflösung */
+    get most() { return Math.max(2, height / 44); },
 
-    /** Schattenkarte zeichnen: draw(view) malt alles, was Schatten wirft. Liefert die Werte für SHADE. */
-    shadows(key, draw, { middle = SHADOW.middle, reach = SHADOW.reach } = {}) {
-      const view = shadowView(key, middle, reach);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
-      gl.viewport(0, 0, size, size);
+    /** Schattenkarte zeichnen: draw(view) malt alles, was Schatten wirft. Liefert die Werte für SHADE. second: in die zweite Karte */
+    shadows(key, draw, { middle = SHADOW.middle, reach = SHADOW.reach, second = false } = {}) {
+      const view = shadowView(key, middle, reach), { map, frame, across } = second ? (extra ??= chart(size)) : main;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.viewport(0, 0, across, across);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
@@ -243,12 +261,20 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
       gl.polygonOffset(1.6, 3);
       draw(view);
       gl.disable(gl.POLYGON_OFFSET_FILL);
-      return { map, view, soft: [0.0016 / reach, 0.0009 * (4096 / size) * (reach / SHADOW.reach)] };
+      return { map, view, soft: [0.0016 / reach, 0.0009 * (4096 / across) * (reach / SHADOW.reach)] };
+    },
+
+    /** Die zweite Schattenkarte wieder freigeben */
+    forget() {
+      if (!extra) return;
+      gl.deleteTexture(extra.map);
+      gl.deleteFramebuffer(extra.frame);
+      extra = null;
     },
 
     /** Fertiges Bild. from: Textur der Szene und ihre Tiefe. lens: focus (Entfernung) und blur (Blende, 0 = alles scharf) */
     finish(from, { tan, focus, blur, corner, fade, fadeColor }) {
-      const lens = { uTan: tan, uFocus: focus, uBlur: blur * height, uMost: Math.max(2, height / 44) };
+      const lens = { uTan: tan, uFocus: focus, uBlur: blur * height, uMost: this.most };
       gl.viewport(0, 0, width, height);
       if (corner > 0) {
         pass('corner', halves.corners.frame, { uDepth: from.depth }, { uTan: tan, uReach: 0.045 });
@@ -260,7 +286,7 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
         pass('fill', halves.half.frame, { uImage: halves.soft.texture }, {});
       }
       gl.viewport(0, 0, from.width, from.height);
-      pass('picture', null, { uImage: from.image, uCorners: halves.still.texture, uSoft: halves.half.texture, uDepth: from.depth },
+      pass('picture', null, { uImage: from.image, uCorners: halves.still.texture, uSoft: halves.half.texture, uDepth: from.depth, uVeil: from.veil || clear },
         { ...lens, uCorner: corner, uFade: fade, uFadeColor: [...fadeColor] });
     },
   };

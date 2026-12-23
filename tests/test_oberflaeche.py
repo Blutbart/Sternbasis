@@ -367,6 +367,55 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
           return [await click({ button: 2 }), await click({ ctrlKey: true }), await click()];""", "#/alle", stage=True)
         self.assertEqual(out, ["#/alle", "#/alle", "#/"])
 
+    def test_an_event_plays_stops_and_leaves_nothing_behind(self):
+        """Das Würfelschiff: anhalten, weiterspringen, eine Regel ansehen, beenden."""
+        out = self.window(self.REST + """TheBrain.go('#/ereignis/wuerfel');
+          await until(() => $('#ereignis'));
+          const said = () => text('#ereignis .sagt'), now = () => $('.kapitel[aria-current]').title, seen = [];
+          film(2);
+          seen.push(said(), now(), document.body.classList.contains('ereignis'));
+          press('Anhalten');
+          const rests = film(3), before = card.pictures;
+          film(3);
+          seen.push(rests, card.pictures - before);
+          press('Weiter abspielen');
+          key('ArrowRight');
+          film(1);
+          seen.push(now());
+          [...$$('.kapitel')].at(-2).click();
+          film(6);
+          seen.push(said(), $('#ereignis .steuer .knopf').hidden, $('#ereignis .feld').hidden);
+          const canvas = $('#buehne');
+          for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new Event(type, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 640, clientY: 380 }));
+          film(1);
+          seen.push(/^Regel \\d+/.test(text('#ereignis .feld')), $('#ereignis .feld').hidden);
+          key('Escape');
+          film(0.1);
+          seen.push($('#ereignis .feld').hidden, location.hash);
+          press('Weiter');
+          film(14);
+          seen.push(now(), $('#ereignis .unten .reihe').hidden);
+          key('Escape');
+          await until(() => !$('#ereignis'));
+          await quiet();
+          return [...seen, location.hash, document.body.classList.contains('ereignis'), film(120)];""", stage=True)
+        self.assertEqual(out[:3], ["Ruhiger Abend. Fast zu ruhig.", "Besuch", True])
+        self.assertEqual(out[3:5], [True, 0], "angehalten zeichnet sie nichts mehr")
+        self.assertEqual(out[5], "Das Schiff")
+        self.assertIn("Klick ein Feld an", out[6])
+        self.assertEqual(out[7:9], [False, True])
+        self.assertEqual(out[9:11], [True, False])
+        self.assertEqual(out[11:13], [True, "#/ereignis/wuerfel"], "Esc schließt erst die Karte")
+        self.assertEqual(out[13:15], ["Abzug", False])
+        self.assertEqual(out[15:], ["#/", False, True])
+
+    def test_an_event_needs_the_picture_of_the_station(self):
+        out = self.window("""TheBrain.go('#/ereignis/wuerfel');
+          await until(() => text('#meldung'));
+          return [text('#meldung'), Boolean($('#ereignis'))];""")
+        self.assertIn("brauchen das Bild der Station", out[0])
+        self.assertFalse(out[1])
+
     LOADED = "const loaded = (name) => asked.filter((a) => a.endsWith(`${name}.webp`)).length;\n"
 
     def test_light_and_dark_have_their_own_pictures(self):
