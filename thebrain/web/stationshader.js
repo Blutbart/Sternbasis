@@ -219,6 +219,9 @@ void main() {
       // Fenster: Räume mit warmem oder kühlem Licht. Je mehr Wissen im Bereich, desto mehr sind besetzt.
       float on = 1. - smoothstep(vLit - .03, vLit + .03, o.lamps.g);
       vec3 room = mix(vec3(1., .70, .38), vec3(.70, .86, 1.), step(.62, fract(o.lamps.g * 7.13))) * (.55 + 1.1 * fract(o.lamps.g * 13.7));
+      // Aus der Nähe sieht man, dass dort jemand lebt: Ab und zu geht einer am Fenster vorbei, in manchen Räumen läuft ein Schirm
+      float who = fract(o.lamps.g * 41.3), pass = fract(uTime / (9. + 14. * who) + who * 5.), by = smoothstep(0., .02, pass) * (1. - smoothstep(.05, .08, pass));
+      room *= 1. - smoothstep(1.7, .9, far) * (.72 * by + step(.86, who) * .22 * (.5 + .5 * sin(uTime * (2. + 5. * who) + sin(uTime * 3.7))));
       shine += room * o.lamps.r * on * mix(1.9, .10, uDay) * mix(1., .45, weak);
       // Leisten am Fuß der Platten tragen die Farbe des Bereichs
       shine += region * o.lamps.b * mix(1.7, .55, uDay) * (1. + 1.4 * strong) * (1. - .85 * weak);
@@ -502,9 +505,54 @@ out vec4 color;
 uniform sampler2D uNebula, uSurface, uLimb;
 uniform vec3 uRight, uUp, uBack, uPlanet, uPlanetX, uPlanetY, uSun, uShadeColor;
 uniform vec2 uTan, uShift;
-uniform float uHalf, uHigh, uNebulaGain, uPlanetGain, uDay;
+uniform float uHalf, uHigh, uNebulaGain, uPlanetGain, uDay, uTime, uTurn;
 uniform vec4 uShade;                     // Abdunklung hinter Text: links und rechts, oben, unten, Breite
 ${DECODE}
+float grainy(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float waves(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(grainy(i), grainy(i + vec2(1., 0.)), f.x), mix(grainy(i + vec2(0., 1.)), grainy(i + 1.), f.x), f.y); }
+
+// Polarlicht: Vorhänge in einem Kranz um den Pol der Nachtseite. Der Blick geht durch mehrere Schalen über dem Boden, so stehen sie räumlich da.
+// q: Blick in den Achsen des Planeten, seine Kugel hat den Halbmesser 1 und liegt so weit weg, dass sie uHalf groß erscheint
+vec3 aurora(vec3 q, vec3 sun, float shake) {
+  float away = 1. / sin(uHalf), near = away * q.z, miss = away * away - near * near;
+  vec2 dark = -normalize(sun.xy);
+  vec3 pole = normalize(vec3(dark * .16 + vec2(-dark.y, dark.x) * .72, -.60)), e = normalize(cross(pole, vec3(0., 0., 1.))), f = cross(pole, e), light = vec3(0.);
+  float edge = acos(clamp(dot(q * (near - sqrt(max(1.05 - miss, 0.))) - vec3(0., 0., away), pole), -1., 1.));
+  if (edge < .08 || edge > .80) return light;
+  for (int i = 0; i < 16; i++) {
+    float up = (float(i) + shake) / 16., high = 1.004 + .062 * up, inner = high * high - miss;
+    if (inner <= 0.) continue;
+    inner = sqrt(inner);
+    for (int side = 0; side < (miss < 1. ? 1 : 2); side++) { // neben der Kugel sieht man auch die Vorhänge dahinter
+      vec3 p = (q * (near + (side == 0 ? -inner : inner)) - vec3(0., 0., away)) / high;
+      float from = acos(clamp(dot(p, pole), -1., 1.)), night = smoothstep(.10, -.22, dot(p, sun));
+      if (from < .18 || from > .62 || night <= 0.) continue;
+      float turn = atan(dot(p, e), dot(p, f)), slow = uTime * .012;
+      vec2 round_ = vec2(cos(turn), sin(turn));
+      float bend = .36 + .075 * (waves(round_ * 2.3 + slow) - .5) * 2. + .030 * (waves(round_ * 9. - slow * 2.) - .5) * 2.;
+      float main_ = exp(-pow((from - bend) / .0050, 2.)), second = .45 * exp(-pow((from - bend - .035 - .03 * waves(round_ * 5. + 4.)) / .004, 2.));
+      float rays = .30 + 1.1 * pow(waves(vec2(turn * 95. + uTime * .10, 3.)), 1.6) * (.5 + waves(vec2(turn * 23. - uTime * .06, 9.)));
+      float strong = smoothstep(.22, .60, waves(round_ * 1.9 + 7. + slow * .7));
+      vec3 tone = mix(mix(vec3(.16, 1., .46), vec3(.20, .75, .85), smoothstep(.15, .55, up)), vec3(.62, .22, .80), smoothstep(.45, 1., up));
+      light += tone * (main_ + second) * rays * strong * night * exp(-up * 2.6) * smoothstep(0., .08, up);
+    }
+  }
+  return light * .62;
+}
+
+// Gewitter auf der Nachtseite: Ein paar Wolken leuchten ab und zu von innen auf, erst einmal, dann flackernd
+vec3 storms(vec2 at, vec2 dark) {
+  float light = 0.;
+  for (int i = 0; i < 7; i++) {
+    float n = float(i), a = (grainy(vec2(n, 3.)) - .5) * 2.3, beat = uTime / (4. + 5. * grainy(vec2(n, 8.))) + n * .37, now = fract(beat) * 9., turn = floor(beat);
+    vec2 way = dark * cos(a) + vec2(-dark.y, dark.x) * sin(a), jump = vec2(grainy(vec2(turn, n)), grainy(vec2(n, turn))) - .5;
+    vec2 off = at - way * (.45 + .45 * grainy(vec2(n, 5.))) - jump * .035;
+    float flash = step(now, .55) * exp(-now * 5.) * (.45 + .55 * step(.4, grainy(vec2(floor(now * 26.), n))));
+    light += flash * exp(-dot(off, off) * 2600.) * (.25 + 1.5 * pow(waves(at * 150. + n), 2.));
+  }
+  return vec3(.72, .82, 1.) * light;
+}
+
 void main() {
   vec3 d = normalize(uRight * (vAt.x - uShift.x) * uTan.x + uUp * (vAt.y - uShift.y) * uTan.y - uBack);
   // ferner Nebel
@@ -526,8 +574,11 @@ void main() {
     vec2 k = vec2(turn, clamp(up, .008, .992));
     vec3 air = decode(textureLod(uLimb, k, 0.).rgb) * uPlanetGain;
     float on = smoothstep(-pixel, pixel, uHalf - angle);
+    vec3 sun = vec3(dot(uSun, uPlanetX), dot(uSun, uPlanetY), dot(uSun, uPlanet));
+    if (uDay < .5) ground += storms(way * min(angle / uHalf, 1.), -normalize(sun.xy)) * .55 * uPlanetGain;
     light = mix(light * (1. - max(.8 * exp(-up * 7.), uDay)) + air * max(1. - smoothstep(.85, 1., up), uDay), ground, on);
   }
+  if (uDay < .5 && angle < uHalf + .07) light += aurora(vec3(way * side, q.z), vec3(dot(uSun, uPlanetX), dot(uSun, uPlanetY), dot(uSun, uPlanet)), fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))) + uTurn)) * uPlanetGain;
   // hinter Text etwas ruhiger
   vec2 v = vAt * .5 + .5;
   float calm = uShade.x * (1. - smoothstep(0., uShade.w, min(v.x, 1. - v.x)));

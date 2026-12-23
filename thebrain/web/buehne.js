@@ -101,6 +101,13 @@ export async function createStage({ open, lost }) {
     goal.az = middle + wide * end * Math.sin((idle - 1.6) * 0.21);
   }
 
+  /** Aus der Nähe bekommt das Bild Tiefe: Scharf ist, worum es geht, dahinter wird es weich. Von weitem bleibt alles scharf. */
+  function sharpen() {
+    const spot = flight ? flight.spot : kind === 'page' ? data.p : kind === 'area' ? scene.areas[data]?.anchors[0]?.p : null;
+    goal.focus = spot ? Math.hypot(...space.eyeOf(cam).map((v, i) => v - spot[i])) : Math.max(0.45, cam.dist - 0.95); // ohne Ziel: auf das, was vorn liegt
+    goal.blur = flight ? 0.004 + 0.007 * flight.high : 0.0045 * smooth(3.4, 1.7, cam.dist);
+  }
+
   // --- Was gezeigt wird -----------------------------------------------------------------------------------------------------
   const marks = (points, value) => new Map(points.map((p) => [p.gid, value]));
   const byDegree = (points, count) => [...points].sort((a, b) => b.degree - a.degree).slice(0, count);
@@ -175,7 +182,7 @@ export async function createStage({ open, lost }) {
     const near = scene.near[from.gid].find(({ point }) => point === to), path = near && scene.links[near.number].path;
     if (!path || !moves()) return;
     const forward = scene.links[near.number].a === from;
-    flight = { path: forward ? path : [...path].reverse(), time: 0, long: 1.5, az: cam.az, el: cam.el, to: { ...stand('home'), ...target }, dist: goal.dist };
+    flight = { path: forward ? path : [...path].reverse(), time: 0, long: 1.5, spot: path[forward ? 0 : path.length - 1], high: 0, az: cam.az, el: cam.el, to: { ...stand('home'), ...target }, dist: goal.dist };
     space.travel(near.number, forward, flight.long);
     space.stiffness = 7.5;
   }
@@ -187,6 +194,7 @@ export async function createStage({ open, lost }) {
     const at = e * (f.path.length - 1), i = Math.min(Math.floor(at), f.path.length - 2), p = mix(f.path[i], f.path[i + 1], at - i);
     goal.az = f.az + (nearest(f.to.az, f.az) - f.az) * e;
     goal.el = lerp(f.el, f.to.el, e) + 0.12 * high;
+    Object.assign(f, { spot: p, high });
     const spot = mix(scaled(p, 0.34 + 0.5 * high), f.to.at, e * e);
     [goal.tx, goal.ty, goal.tz] = spot;
     goal.dist = f.dist * (1 - 0.5 * high);
@@ -465,7 +473,10 @@ export async function createStage({ open, lost }) {
       space.warp = arrival ** 2;
     }
     if (actor) film(dt);
-    else sway(dt);
+    else {
+      sway(dt);
+      sharpen();
+    }
     const moving = actor ? !actor.still || fingers.size : space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
     still = moving ? 0 : still + 1;
     size(quality);

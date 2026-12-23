@@ -787,7 +787,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   prepare();
   return {
-    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, ray, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape,
+    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, ray, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape, eyeOf,
     get dressed() { return dressed; },
     set warp(value) { warp = value; },
     /** Etwas, das für eine Weile mit im Bild ist, zum Beispiel das Würfelschiff. make bekommt die Helfer der Grafikkarte. null: wieder fort */
