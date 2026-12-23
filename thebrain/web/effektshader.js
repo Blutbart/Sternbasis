@@ -51,7 +51,7 @@ void main() {
 const SPARK_VERTEX = `${HEAD}
 uniform mat4 uView;
 uniform vec3 uEye, uAt, uNormal;
-uniform vec2 uAge;                       // Sekunden seit dem Einschlag, Stärke
+uniform vec3 uAge;                       // Sekunden seit dem Einschlag, Stärke, Größe (1: so groß wie am Schild)
 ${LENS}
 out vec2 vAt;
 out vec3 vColor;
@@ -62,11 +62,12 @@ void main() {
   float a = h(id) * 6.2832, up = .12 + .75 * h(id + 7.) * h(id + 3.), speed = .25 + 1.3 * h(id + 11.) * h(id + 13.);
   vec3 x = normalize(cross(uNormal, vec3(.13, .9, .41))), y = cross(uNormal, x), way = normalize((x * cos(a) + y * sin(a)) * (1. - up * up) + uNormal * up);
   float gone = speed * (1. - exp(-uAge.x * 2.2)) / 2.2, tail = speed * exp(-uAge.x * 2.2) * .055 + .004;
-  vec3 p = uAt + way * (gone - tail * end) , aside = normalize(cross(way, uEye - p));
+  gone *= uAge.z; tail *= uAge.z;
+  vec3 p = uAt + way * (gone - tail * end), aside = normalize(cross(way, uEye - p));
   vAt = vec2(side, end);
   float heat = (1. - t) * (1. - t);
   vColor = mix(vec3(1., .25, .04), mix(vec3(1.6, 1., .5), vec3(.6, 1., 1.6), step(.72, h(id + 5.))), heat) * heat * uAge.y * 2.2;
-  float thin = .0016 + .0022 * h(id + 2.), blur = spread(max(length(uEye - p), .05)); // unscharf wird aus dem Strich ein breiter, blasser Fleck
+  float thin = (.0016 + .0022 * h(id + 2.)) * uAge.z, blur = spread(max(length(uEye - p), .05)); // unscharf wird aus dem Strich ein breiter, blasser Fleck
   vColor *= thin * 2.2 / (thin * 2.2 + blur);
   p += normalize(way) * (1. - 2. * end) * blur * 1.6;
   gl_Position = uView * vec4(p + aside * side * (thin + blur), 1.);
@@ -98,6 +99,29 @@ void main() {
   float line = uForce.z * exp(-abs(p.y) * 70.) * exp(-abs(p.x) * 1.1) * smoothstep(1., .5, abs(vAt.x));
   vec3 c = (uColor * (glow + line * .9) + vec3(1.) * exp(-r * r * 160.) * 2.5) * uForce.y;
   color = vec4(c, clamp((glow + line) * uForce.y * .7, 0., 1.));
+}`;
+
+// --- Prüfstrahl: ein Fächer aus Licht von einem Punkt auf eine Linie ---------------------------------------------------------------------
+const FAN_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uAt, uFrom, uTo;            // Ursprung und die beiden Enden der Linie
+out vec3 vAt;                            // Weg vom Ursprung zur Linie, Ort auf ihr mal Breite, Breite: so bleiben die Strahlen gerade
+void main() {
+  float side = float(gl_VertexID & 1), along = max(float(gl_VertexID >> 1) / 12., .002);
+  vAt = vec3(along, side * along, along);
+  gl_Position = uView * vec4(mix(uAt, mix(uFrom, uTo, side), along), 1.);
+}`;
+const FAN_FRAGMENT = `${HEAD}
+in vec3 vAt;
+out vec4 color;
+uniform vec3 uColor;
+uniform float uTime, uDay, uForce;
+void main() {
+  float side = vAt.y / vAt.z, x = abs(side * 2. - 1.), rays = .5 + .25 * sin(side * 47. + uTime * .9) + .25 * sin(side * 83. - uTime * 1.3);
+  float body = smoothstep(1., .80, x) * (.05 + .17 * rays) * mix(1.5, .45, vAt.x), edge = exp(-pow((1. - x) / .05, 2.)) * smoothstep(1., .985, x) * .22;
+  float line = (exp(-pow((1. - vAt.x) / .012, 2.)) + .25 * exp(-pow((1. - vAt.x) / .05, 2.))) * smoothstep(1., .86, x);
+  float power = (body + edge + line * 1.6) * uForce;
+  color = vec4(mix(uColor, vec3(1.3), clamp(line, 0., 1.) * .45) * power, clamp(power * mix(.2, .9, uDay), 0., 1.));
 }`;
 
 // --- Leuchtspur: ein Licht, das an einer Leitung entlangläuft und einen Schweif hinter sich herzieht -------------------------------------
@@ -316,6 +340,7 @@ export const EFFECT_SHADERS = {
   tube: [TUBE_VERTEX, TUBE_FRAGMENT],
   beam: [BEAM_VERTEX, BEAM_FRAGMENT],
   spark: [SPARK_VERTEX, SPARK_FRAGMENT],
+  fan: [FAN_VERTEX, FAN_FRAGMENT],
   flare: [FLARE_VERTEX, FLARE_FRAGMENT],
   trail: [TRAIL_VERTEX, TRAIL_FRAGMENT],
   gate: [GATE_VERTEX, GATE_FRAGMENT],

@@ -5,7 +5,7 @@ import { plus, unit } from './film.js';
 
 const ORANGE = [1, 0.3, 0.05];
 
-/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails, tubes und dazu gate, jedes darf fehlen */
+/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails, tubes, fans und dazu gate, jedes darf fehlen */
 export function createEffects({ gl, program, buffer }, state) {
   const programs = {}, kept = [], ball = gl.createVertexArray(), empty = gl.createVertexArray(), path = new Float32Array(TRAIL_POINTS * 3);
   const keep = (thing) => { kept.push(thing); return thing; };
@@ -94,12 +94,23 @@ export function createEffects({ gl, program, buffer }, state) {
         strip();
       }
     }
+    if (some(state.fans)) {
+      const at = use('fan', v, day);
+      for (const { p, from, to, force, color } of state.fans) {
+        gl.uniform3fv(at.uAt, p);
+        gl.uniform3fv(at.uFrom, from);
+        gl.uniform3fv(at.uTo, to);
+        gl.uniform1f(at.uForce, force);
+        gl.uniform3fv(at.uColor, color);
+        strip(26);
+      }
+    }
     if (some(state.sparks)) {
       const at = use('spark', v, day);
-      for (const { p, n, age, force } of state.sparks) {
+      for (const { p, n, age, force, size = 1 } of state.sparks) {
         gl.uniform3fv(at.uAt, p);
         gl.uniform3fv(at.uNormal, n);
-        gl.uniform2f(at.uAge, age, force);
+        gl.uniform3f(at.uAge, age, force, size);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 220);
       }
     }

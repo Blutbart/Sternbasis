@@ -39,10 +39,10 @@ export const lineAt = (lines, t) => lines.find(([from, to]) => t >= from && t < 
 
 /** Kamera zur Sekunde t. Je Einstellung Stützpunkte: Sekunde, Ort der Kamera, wohin sie schaut, Entfernung der Schärfe (null: dorthin, wohin
  *  sie schaut), Blende, Öffnungswinkel. calm: „Bewegung reduzieren“, dann steht jede Einstellung still. room: so viel weiter weg muss die Kamera auf
- *  schmalen Bildschirmen, wenn alles aufs Bild soll (whole). place: rechnet einen Ort der Einstellung in den Raum um. shake: Erschütterung. */
+ *  schmalen Bildschirmen, wenn alles aufs Bild soll (whole: true, oder 0 bis 1 für einen Teil davon). place: rechnet einen Ort der Einstellung in den Raum um. shake: Erschütterung. */
 export function filmAt(shots, t, { calm = false, room = 1, place = (shot, v) => v, shake = [0, 0, 0] } = {}) {
   const shot = shots.findLast((s) => t >= s.keys[0][0]) ?? shots[0], { keys } = shot, when = calm ? keys[0][0] + 0.8 * (keys.at(-1)[0] - keys[0][0]) : t;
-  const target = place(shot, pathAt(keys, when, 2)), back = shot.whole ? room : 1, way = plus(place(shot, pathAt(keys, when, 1)), target, -1), far = Math.hypot(...way);
+  const target = place(shot, pathAt(keys, when, 2)), back = 1 + (room - 1) * Number(shot.whole ?? 0), way = plus(place(shot, pathAt(keys, when, 1)), target, -1), far = Math.hypot(...way);
   const focus = keys[0][3] === null ? far : along(keys, when, (key) => key[3]);
   return { eye: plus(plus(target, way, back), shake, 0.5), target: plus(target, shake), focus: Math.max(0.01, focus + (back - 1) * far), blur: Math.max(0, along(keys, when, (key) => key[4])), field: along(keys, when, (key) => key[5]) };
 }

@@ -573,6 +573,28 @@ def drone():
     skin.scatter(dict(gitter=5, luke=4, platte=4), (0.016, 0.022), (-0.7, 0.3), flat=0.75)
 
 
+def box_of_news():
+    """Kiste, 3,4 m: Was die Drohnen tragen. Rahmen mit Griffen, vorn ein Leuchtstreifen."""
+    box((0, 0, 0), (2.9, 2.0, 2.0), PAINT, 0.10)
+    for x in (-1.45, 1.45):
+        for y, z in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+            box((x, y, z), (0.34, 0.34, 0.34), METAL, 0.05)
+    for y, z in ((-1.02, -1.02), (-1.02, 1.02), (1.02, -1.02), (1.02, 1.02)):
+        tube((-1.45, y, z), (1.45, y, z), 0.075, METAL, few(10, 4))
+    for x in (-1.52, 1.52) if bauteile.fine else ():
+        for a, b in (((-1, -1), (-1, 1)), ((-1, 1), (1, 1)), ((1, 1), (1, -1)), ((1, -1), (-1, -1))):
+            tube((x, *a), (x, *b), 0.075, METAL, few(10, 4))
+    for z in (-1.0, 1.0):
+        box((0, 0, z), (1.5, 0.22, 0.10), WARM, 0.02)
+        for x in (-0.95, 0.95):
+            box((x, 0, z), (0.10, 1.7, 0.12), STRIPE, 0.02)
+    for y in (-1.0, 1.0):
+        for x in (-0.7, 0.7):
+            box((x, y, 0), (0.12, 0.14, 1.7), DARK, 0.03)
+    skin = Skin(83)
+    skin.scatter(dict(gitter=2, luke=2, platte=5), (0.016, 0.024), (-0.9, 0.9), flat=0.8)
+
+
 def store():
     """Lager im Frachtgitter unter dem Kern: fünf Decks um einen Mast, darauf Behälter mit der Tür nach außen. Mitte bei y = -0,785.
     Je Deck zwölf Plätze, je Platz zwei Lagen (stationsbau.js legt die Originale auf die Türen)."""
@@ -618,7 +640,7 @@ def store():
 
 
 SHIPS = {  # Bau, Maßstab der Zahlen (halbe Länge in m), Reichweite der Umgebungsschatten
-    "fernschiff": (explorer, 62, 14), "frachter": (freighter, 48, 9), "faehre": (shuttle, 8, 2.4), "eilbote": (courier, 18, 4), "fachschiff": (workshop, 12.5, 3), "beiboot": (lifeboat, 6.5, 1.8), "drohne": (drone, 2.4, 0.7),
+    "fernschiff": (explorer, 62, 14), "frachter": (freighter, 48, 9), "faehre": (shuttle, 8, 2.4), "eilbote": (courier, 18, 4), "fachschiff": (workshop, 12.5, 3), "beiboot": (lifeboat, 6.5, 1.8), "drohne": (drone, 2.4, 0.7), "kiste": (box_of_news, 2, 0.7),
     "lager": (store, 42, 9),
 }
 

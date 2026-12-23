@@ -355,13 +355,13 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
           const data = new Uint8Array(raw).buffer, wide = unfold(head, new Uint16Array(data, head.points * 12, head.indices)), m = placed([1, 2, 3], [0, 0, 1], 0, 230);
           const within = Object.values(head.modelle).every((s) => {{ for (let i = s.start; i < s.start + s.count; i++) if (wide[i] < s.first || wide[i] >= s.first + s.points) return false; return true; }});
           return {{ bytes: [raw.length, head.points * 12 + head.indices * 2], within, names: Object.keys(KIND).sort(),
-            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && (name === 'lager' || head.modelle[name].duesen.length > 0)),
+            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && (['kiste', 'lager'].includes(name) || head.modelle[name].duesen.length > 0)),
             known: FLEET.every((ship) => KIND[ship.model]), place: [...m].map((v) => Math.round(v * 1000) / 1000),
             low: Math.min(...FLEET.filter((ship) => ship.model === 'fernschiff').flatMap((ship) => Array.from({{ length: 300 }}, (_, t) => Math.hypot(ship.at(t)[12], ship.at(t)[14])))) }};
         }})()""")
         self.assertEqual(out["bytes"][0], out["bytes"][1])
         self.assertTrue(out["within"], "ein Dreieck zeigt auf einen Punkt eines anderen Schiffs")
-        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "lager"])
+        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "kiste", "lager"])
         self.assertTrue(out["coarse"] and out["known"])
         self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
         self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
@@ -471,6 +471,19 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual(out["text"], "Kennt deine Termine. Läuft auf deinem Mac. Eingetragen in: Claude Code")
         for story, part in zip(out["stories"], ["So sieht das mit vier Diensten aus", "Noch hast du keine Verbindung", "Eine Verbindung hast du", "Du hast drei Verbindungen", "Du hast acht Verbindungen. Sechs davon"]):
             self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
+
+    def test_the_crew_shows_what_is_waiting(self):
+        """Der Wartungstrupp: fünf Aufgaben an fünf Stellen, die Zahlen kommen aus der Pflege. Ohne Auskunft steht keine Zahl da."""
+        out = self.play("""const { loadCrew, sitesOf } = await import('./wartung.js'), care = (on, corrections, findings = {}, questions = []) => ({ plan: { an: on }, corrections, findings, questions });
+          const pages = Array.from({ length: 40 }, (_, i) => ({ kind: 'page', ...shape.seat(i * 7) })), full = care(true, 2, { stale: { count: 1 }, broken: { count: 3 }, thin: { count: 4 }, conflicts: { count: 1 } }, [{}]);
+          const stories = [loadCrew(null, shape, null), loadCrew({ points: pages }, shape, full), loadCrew({ points: [] }, shape, care(false, 0))];
+          return { stories: stories.map(walk), notes: stories.map((s) => [1, 2, 3, 4, 5].map((id) => s.cards(id)[0].text.match(/ (Gerade .*)$/)?.[1] ?? '')), apart: [[], pages].map((list) => new Set(sitesOf(list, shape).map((s) => s.p.join())).size) };""")
+        self.assertEqual([len(story["marks"]) for story in out["stories"]], [5, 5, 5])
+        self.assertEqual(out["apart"], [5, 5])
+        self.assertEqual(out["notes"][0], [""] * 5)
+        self.assertEqual(out["notes"][1], ["Gerade warten hier 2 Korrekturen.", "", "Gerade wartet hier eine alte Seite.", "Gerade warten hier 7 Auffälligkeiten.", "Gerade warten hier 2 offene Punkte."])
+        self.assertEqual(out["notes"][2], ["Gerade wartet hier nichts.", "", *["Gerade wartet hier nichts."] * 3])
+        self.assertIn("Einschalten", out["stories"][2]["said"][-1])
 
     def test_the_shield_follows_the_own_rules(self):
         """Fehlende Regeln sind Löcher, eigene kommen dazu, und die Texte versprechen nichts, was nicht dasteht."""

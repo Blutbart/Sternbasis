@@ -9,6 +9,8 @@ export const EVENTS = [
     load: async () => (await import('./wurmloch.js')).loadArrival(app.scene, app.stage.shape), next: ['Etwas Neues hineingeben', '#/eingang'] },
   { id: 'warpkanal', name: 'Der Warp-Kanal', about: 'So holt sich Claude Auskunft von anderen Diensten. Jeder MCP-Server ist ein Kanal, und du siehst deine eigenen.',
     load: async () => (await import('./warpkanal.js')).loadChannels(await serversOf(), app.stage.shape), next: ['Deine Verbindungen ansehen', '#/einstellungen/skills'] },
+  { id: 'wartungstrupp', name: 'Der Wartungstrupp', about: 'Einmal in der Woche räumt Claude auf. Drohnen zeigen dir die fünf Aufgaben an der Außenhaut.',
+    load: async () => (await import('./wartung.js')).loadCrew(app.scene, app.stage.shape, await careOf()), next: ['Zur Pflege', '#/pflege'] },
   { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(await rulesOf()),
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
@@ -37,6 +39,16 @@ async function rulesOf() {
 async function serversOf() {
   try {
     return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`)).filter((s) => s.kind === 'mcp');
+  } catch {
+    return null;
+  }
+}
+
+/** Was gerade auf den Wochenlauf wartet, oder null */
+async function careOf() {
+  if (isDevice() || !isBrain()) return null;
+  try {
+    return await get(inBrain('care'));
   } catch {
     return null;
   }
