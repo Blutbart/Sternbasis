@@ -1,0 +1,260 @@
+// Programme für alles, was in den Ereignissen leuchtet: Strahlen, Funken, Lichtblitze, Leuchtspuren, Wurmloch, Kanal (GLSL).
+import { HEAD } from './shader.js';
+
+export const NOISE = `
+float hash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float noise(vec3 p) {
+  vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float cloud(vec3 p) { return .5 * noise(p) + .27 * noise(p * 2.1 + 7.) + .15 * noise(p * 4.3 + 3.) + .08 * noise(p * 8.7); }`;
+
+// Die Kamera sieht unscharf, was nicht in ihrer Schärfe liegt. Licht vor der Szene rechnet das selbst: Breite des Zerstreuungskreises im Raum
+export const LENS = `
+uniform vec3 uLens;                      // Entfernung der Schärfe, Blende in Bildpunkten, größter Kreis
+uniform float uPixel;
+float spread(float z) { return min(uLens.y * abs(z - uLens.x) / z, uLens.z) * uPixel * z; }`;
+
+// --- Strahl, Funken, Lichtblitz ----------------------------------------------------------------------------------------------
+const BEAM_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uEye, uFrom, uTo, uForce;   // uForce: Stärke, wie weit der Strahl schon ist, Breite
+out vec3 vAt;
+out float vWide;                         // so viel breiter macht ihn die Unschärfe
+${LENS}
+void main() {
+  float along = float(gl_VertexID >> 1) * uForce.y, side = float(gl_VertexID & 1) * 2. - 1.;
+  vec3 p = mix(uFrom, uTo, along), way = normalize(uTo - uFrom), aside = normalize(cross(way, uEye - p));
+  vWide = sqrt(1. + pow(spread(max(length(uEye - p), .05)) / uForce.z * .6, 2.));
+  vAt = vec3(side, along * length(uTo - uFrom), length(uTo - uFrom) * uForce.y);
+  gl_Position = uView * vec4(p + aside * side * uForce.z * 5. * vWide, 1.);
+}`;
+const BEAM_FRAGMENT = `${HEAD}
+in vec3 vAt;
+in float vWide;
+out vec4 color;
+uniform vec3 uForce, uColor;
+uniform float uTime, uDay;
+${NOISE}
+void main() {
+  float run = vAt.y * 6. - uTime * 22., wild = cloud(vec3(run, vAt.x * 1.5, uTime * 3.)) - .5, x = vAt.x * 5. + wild * .9 * smoothstep(0., .3, vAt.y) ;
+  float core = exp(-x * x * 5.), body = exp(-x * x * .9) * (.55 + .8 * cloud(vec3(run * .6, 3., 1.))), halo = exp(-abs(vAt.x) * 5.) * (1. - abs(vAt.x)) * .22;
+  float twist = exp(-pow(vAt.x * 5. - 1.3 * sin(vAt.y * 16. - uTime * 30.), 2.) * 9.) + exp(-pow(vAt.x * 5. + 1.3 * sin(vAt.y * 16. - uTime * 30. + .6), 2.) * 9.);
+  float head = 1. + 2.5 * exp(-(vAt.z - vAt.y) * 9.), end = smoothstep(0., .05, vAt.y);
+  vec3 c = uColor * (body * 1.5 + halo + twist * .55) + mix(vec3(1.4), uColor * 1.4, .4) * core * 2.;
+  float power = uForce.x * end * head / pow(vWide, .8);
+  power *= smoothstep(1., .82, abs(vAt.x));
+  color = vec4(c * power, clamp((core + body * .8 + twist * .3 + halo * uDay) * power, 0., 1.));
+}`;
+
+const SPARK_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uEye, uAt, uNormal;
+uniform vec2 uAge;                       // Sekunden seit dem Einschlag, Stärke
+${LENS}
+out vec2 vAt;
+out vec3 vColor;
+float h(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
+void main() {
+  float id = float(gl_InstanceID), life = .5 + 1.9 * h(id * 1.3) * h(id * 1.3), t = uAge.x / life, side = float(gl_VertexID & 1) * 2. - 1., end = float(gl_VertexID >> 1);
+  if (t >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  float a = h(id) * 6.2832, up = .12 + .75 * h(id + 7.) * h(id + 3.), speed = .25 + 1.3 * h(id + 11.) * h(id + 13.);
+  vec3 x = normalize(cross(uNormal, vec3(.13, .9, .41))), y = cross(uNormal, x), way = normalize((x * cos(a) + y * sin(a)) * (1. - up * up) + uNormal * up);
+  float gone = speed * (1. - exp(-uAge.x * 2.2)) / 2.2, tail = speed * exp(-uAge.x * 2.2) * .055 + .004;
+  vec3 p = uAt + way * (gone - tail * end) , aside = normalize(cross(way, uEye - p));
+  vAt = vec2(side, end);
+  float heat = (1. - t) * (1. - t);
+  vColor = mix(vec3(1., .25, .04), mix(vec3(1.6, 1., .5), vec3(.6, 1., 1.6), step(.72, h(id + 5.))), heat) * heat * uAge.y * 2.2;
+  float thin = .0016 + .0022 * h(id + 2.), blur = spread(max(length(uEye - p), .05)); // unscharf wird aus dem Strich ein breiter, blasser Fleck
+  vColor *= thin * 2.2 / (thin * 2.2 + blur);
+  p += normalize(way) * (1. - 2. * end) * blur * 1.6;
+  gl_Position = uView * vec4(p + aside * side * (thin + blur), 1.);
+}`;
+const SPARK_FRAGMENT = `${HEAD}
+in vec2 vAt;
+in vec3 vColor;
+out vec4 color;
+void main() {
+  float a = exp(-vAt.x * vAt.x * 3.) * smoothstep(1., .6, abs(vAt.x)) * smoothstep(0., .22, vAt.y) * smoothstep(1., .3, vAt.y);
+  color = vec4(vColor * a, a * clamp(vColor.r, 0., 1.));
+}`;
+
+const FLARE_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uAt, uRight, uUp, uForce;   // uForce: Größe, Stärke, Streifen quer durchs Bild
+out vec2 vAt;
+void main() {
+  vAt = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+  gl_Position = uView * vec4(uAt + (uRight * vAt.x * (1. + 4. * uForce.z) + uUp * vAt.y) * uForce.x, 1.);
+}`;
+const FLARE_FRAGMENT = `${HEAD}
+in vec2 vAt;
+out vec4 color;
+uniform vec3 uColor, uForce;
+void main() {
+  vec2 p = vAt * vec2(1. + 4. * uForce.z, 1.);
+  float r = length(p), glow = (exp(-r * r * 60.) * 3. + exp(-r * 7.) * .55) * smoothstep(1., .6, r);
+  float line = uForce.z * exp(-abs(p.y) * 70.) * exp(-abs(p.x) * 1.1) * smoothstep(1., .5, abs(vAt.x));
+  vec3 c = (uColor * (glow + line * .9) + vec3(1.) * exp(-r * r * 160.) * 2.5) * uForce.y;
+  color = vec4(c, clamp((glow + line) * uForce.y * .7, 0., 1.));
+}`;
+
+// --- Leuchtspur: ein Licht, das an einer Leitung entlangläuft und einen Schweif hinter sich herzieht -------------------------------------
+export const TRAIL_POINTS = 45; // so viele Stützpunkte hat jede Leitung (raum.js)
+const TRAIL_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uEye, uPath[${TRAIL_POINTS}];
+uniform vec4 uRun;                       // Kopf und Länge des Schweifs (0 bis 1 auf dem Weg), Breite, Stärke
+${LENS}
+out vec2 vAt;
+out float vThin;
+vec3 on(float u) {                       // Punkt der Leitung
+  float k = clamp(u, 0., 1.) * ${TRAIL_POINTS - 1}.;
+  int i = min(int(k), ${TRAIL_POINTS - 2});
+  return mix(uPath[i], uPath[i + 1], k - float(i));
+}
+void main() {
+  float s = float(gl_VertexID >> 1) / 40., side = float(gl_VertexID & 1) * 2. - 1.;  // s: 0 hinten, 1 am Kopf
+  float u = uRun.x - uRun.y * (1. - s);
+  vec3 p = on(u), way = on(u + .012) - on(u - .012), aside = cross(way, uEye - p);
+  aside /= max(length(aside), 1e-6);
+  float far = max(length(uEye - p), .02), least = max(uRun.z, uPixel * far * 1.1), wide = least + spread(far);
+  vThin = uRun.z / wide;
+  vAt = vec2(side, s);
+  gl_Position = uView * vec4(p + aside * side * wide * 3., 1.);
+}`;
+const TRAIL_FRAGMENT = `${HEAD}
+in vec2 vAt;
+in float vThin;
+out vec4 color;
+uniform vec4 uRun;
+uniform vec3 uColor;
+uniform float uTime, uDay;
+void main() {
+  float x = vAt.x * 3., s = vAt.y, tail = s * s * s, core = exp(-x * x * 2.2), halo = exp(-abs(x) * 1.7) * (1. - abs(vAt.x)) * .30;
+  float pearls = .75 + .25 * sin(s * 90. - uTime * 9.);
+  float power = (core * pearls + halo) * tail * uRun.w * vThin * smoothstep(1., .985, s);
+  color = vec4(mix(uColor, vec3(1.5), core * tail * .6) * power * 2.2, clamp(power * mix(.5, .9, uDay), 0., 1.));
+}`;
+
+// --- Wurmloch -------------------------------------------------------------------------------------------------------------------------------
+// Kein Loch in einer Wand, sondern eine Kugel: Von jeder Seite sieht man hinein, und dahinter liegt ein anderer Himmel, zum Rand hin
+// immer stärker verzerrt. Darum kreist ein Strudel aus Gas.
+const GATE_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uView;
+uniform vec3 uAt;
+uniform float uSize;
+out vec3 vWorld;
+void main() {
+  vWorld = uAt + aPosition * uSize;
+  gl_Position = uView * vec4(vWorld, 1.);
+}`;
+const GATE_FRAGMENT = `${HEAD}
+in vec3 vWorld;
+out vec4 color;
+uniform vec3 uEye, uAt, uAxis;           // uAxis: dorthin kommen die Schiffe heraus
+uniform vec4 uCross;                     // wo gerade ein Schiff durch die Haut tritt, Stärke der Wellen
+uniform float uSize, uOpen, uTime, uDay;
+${NOISE}
+vec3 beyond(vec3 d, float fine) {        // der andere Himmel: eine Galaxie von der Kante, Staubbänder, viele Sterne
+  vec3 k = normalize(-uAxis + vec3(.10, .16, -.05)), g = normalize(cross(k, vec3(.42, .86, .28)));
+  float turn = acos(clamp(dot(d, k), -1., 1.)), high = dot(d, g), wide = .10 + .16 * exp(-turn * 2.4);
+  vec3 q = d * 3.2 + vec3(uTime * .006, 0., 0.);
+  float mist = cloud(q + 1.6 * cloud(q * .7 + 5.)), dust = cloud(d * 9. + 11.), band = exp(-high * high / (wide * wide));
+  float lane = smoothstep(.40, .66, dust + .35 * exp(-high * high / (.0016 + .02 * turn * turn)) - .05);
+  vec3 light = vec3(.004, .010, .022) + vec3(.02, .16, .22) * pow(mist, 3.) * 1.5;
+  light += mix(vec3(.10, .34, .46), vec3(1., .66, .36), exp(-turn * 2.2)) * band * (.25 + .9 * mist) * (1. - .82 * lane) * 1.25;
+  light += (vec3(1.5, 1.1, .70) * exp(-turn * turn * 70.) + vec3(.62, .33, .15) * exp(-turn * 5.) * (.5 + .9 * mist)) * (1. - .80 * lane * band);
+  light += vec3(.75, .12, .22) * pow(cloud(d * 5. + 31.), 5.) * band * 5.;
+  for (int i = 0; i < 2; i++) {          // Sterne, zum Rand hin gehen sie ineinander über
+    float size = i == 0 ? 34. : 78.;
+    vec3 p = d * size, c = floor(p);
+    float h = hash(c + float(i) * 17.), there = step(.90 - .10 * band, h), r = length(fract(p) - .5 - .3 * (vec3(hash(c + 1.), hash(c + 2.), hash(c + 3.)) - .5));
+    float soft = max(.055, fine * size * .8);
+    light += mix(vec3(.6, .8, 1.3), vec3(1.4, 1., .7), hash(c + 5.)) * there * exp(-r * r / (soft * soft)) * min(1., .0060 / (soft * soft)) * (.5 + 5. * pow(hash(c + 9.), 5.));
+  }
+  return light;
+}
+void main() {
+  vec3 D = normalize(vWorld - uEye), N = normalize(vWorld - uAt);
+  float c = clamp(-dot(N, D), 0., 1.), b = sqrt(max(1. - c * c, 0.));  // b: 0 in der Mitte, 1 am Rand
+  vec3 aside = normalize(N + D * c + 1e-5);
+  float hit = uCross.w > 0. ? length(vWorld - uCross.xyz) / uSize : 9., ripple = 0.;
+  for (int i = 0; i < 4; i++) { float r = fract(uTime * .42 + float(i) * .25); ripple += sin(1.) * exp(-pow((hit - .10 - r * .95) / (.02 + .05 * r), 2.)) * (1. - r) * (1. - r); }
+  ripple *= uCross.w;
+  float bend = 1.15 * b + .50 * b * b * b / (1.035 - b) + ripple * .22;
+  vec3 d = D * cos(bend) - aside * sin(bend);
+  vec3 light = beyond(d, fwidth(bend) + length(fwidth(D))) * mix(1., .72, b * b);
+  // Haut: Strudel am Rand, dünne helle Kante, Wellen, wo ein Schiff durchtritt
+  vec3 x = normalize(cross(uAxis, vec3(.1, 1., .2))), y = cross(uAxis, x);
+  float a = atan(dot(aside, y), dot(aside, x)), run = 2.6 * b * b - uTime * .22;
+  float flame = cloud(vec3(cos(a + run) * 2.6, sin(a + run) * 2.6, b * 5. - uTime * .35)), strand = pow(clamp(1. - abs(flame - .5) * 7., 0., 1.), 2.);
+  float rim = smoothstep(.72, 1., b), edge = exp(-pow((b - .990) / .012, 2.));
+  float thread = pow(clamp(1. - abs(cloud(vec3(cos(a + run * 1.4) * 7., sin(a + run * 1.4) * 7., b * 9. - uTime * .5)) - .5) * 9., 0., 1.), 2.);
+  light *= 1. - .55 * rim;
+  light += (vec3(.03, .24, .38) * smoothstep(.30, .75, flame) + vec3(.40, .80, 1.) * strand * .55 + vec3(.55, .85, 1.) * thread * .35) * rim * rim;
+  light += vec3(.60, .95, 1.10) * edge * smoothstep(.25, .75, flame) * .8;
+  light += mix(vec3(.10, .55, .75), vec3(1.1, 1.25, 1.35), clamp(ripple, 0., 1.)) * ripple * .62 + vec3(.9, 1.1, 1.25) * uCross.w * exp(-hit * hit * 60.) * .8;
+  light = mix(vec3(1.5, 1.9, 2.1) * (.5 + flame), light, smoothstep(.15, .95, uOpen));
+  color = vec4(light * mix(1., 1.25, uDay), 1.);
+}`;
+
+// Gas um das Wurmloch: ein Strudel, durch den der Sehstrahl in Schritten läuft. Erst die Hälfte hinter der Kugel, dann die davor.
+const MIST_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uEye, uAt, uRight, uUp;
+uniform float uSize, uFront;
+out vec3 vWorld;
+void main() {
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+  vec3 to = uAt - uEye;
+  float far = length(to), here = uFront > .5 ? max(far - 1.5 * uSize, far * .3) : far;
+  vWorld = uEye + to / far * here + (uRight * q.x + uUp * q.y) * uSize * 3.1 * (uFront > .5 ? 1. : 1.12);
+  gl_Position = uView * vec4(vWorld, 1.);
+}`;
+const MIST_FRAGMENT = `${HEAD}
+in vec3 vWorld;
+out vec4 color;
+uniform vec3 uEye, uAt, uAxis;
+uniform float uSize, uFront, uOpen, uTime, uDay, uTurn;
+${NOISE}
+void main() {
+  vec3 o = (uEye - uAt) / uSize, d = normalize(vWorld - uEye);
+  float mid = -dot(o, d), b2 = dot(o, o) - mid * mid, reach = sqrt(max(7.3 - b2, 0.));
+  if (reach <= 0.) discard;
+  float from = mid, to = mid + reach;
+  if (uFront > .5) { from = max(mid - reach, .05); to = b2 < 1. ? mid - sqrt(1. - b2) : mid; }
+  else if (b2 < 1.) discard;
+  if (to <= from) discard;
+  vec3 axis = normalize(uAxis + vec3(.22, .42, -.16)), x = normalize(cross(axis, vec3(.3, 1., .1))), y = cross(axis, x);
+  const int STEPS = 13;
+  float pace = (to - from) / float(STEPS), start = fract(uTurn + 52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
+  vec3 sum = vec3(0.);
+  float clear = 1.;
+  for (int i = 0; i < STEPS; i++) {
+    vec3 p = o + d * (from + (float(i) + start) * pace);
+    float h = dot(p, axis), px = dot(p, x), py = dot(p, y), r = length(vec2(px, py)), thick = .055 + .11 * max(r - 1., 0.);
+    float disc = exp(-h * h / (thick * thick)) * smoothstep(1., 1.10, length(p)) * smoothstep(2.65 * uOpen, 1.05, r);
+    if (disc < .004) continue;
+    float a = 2.6 * log(max(r, .3)) - uTime * .16, ca = cos(a), sa = sin(a);
+    vec3 q = vec3(px * ca - py * sa, px * sa + py * ca, h * 2.4);
+    float n = cloud(q * 2.3 + vec3(0., 0., uTime * .07)), fine = cloud(q * vec3(8., 8., 4.) + 9.), dens = disc * pow(clamp(n * 1.45 + (fine - .5) * 1.1 - .30, 0., 1.), 2.2) * 6.5;
+    vec3 tone = mix(vec3(.55, 1.15, 1.35), vec3(.06, .34, .62), smoothstep(1.02, 1.45, r));
+    tone = mix(tone, vec3(.62, .20, .24), smoothstep(1.35, 2.2, r + (fine - .5) * .8) * .85);
+    float take = 1. - exp(-dens * pace * 1.5);
+    sum += clear * take * tone * (.55 + 1.3 * exp(-(r - 1.) * 3.2));
+    clear *= 1. - take * .8;
+  }
+  color = vec4(sum * uOpen * mix(1., .9, uDay), (1. - clear) * uOpen);
+}`;
+
+export const EFFECT_SHADERS = {
+  beam: [BEAM_VERTEX, BEAM_FRAGMENT],
+  spark: [SPARK_VERTEX, SPARK_FRAGMENT],
+  flare: [FLARE_VERTEX, FLARE_FRAGMENT],
+  trail: [TRAIL_VERTEX, TRAIL_FRAGMENT],
+  gate: [GATE_VERTEX, GATE_FRAGMENT],
+  mist: [MIST_VERTEX, MIST_FRAGMENT],
+};

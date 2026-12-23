@@ -209,7 +209,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
   const shape = shapeOf(model);
-  let optics = null, station = null, dressed = null, sight = null, warp = 0, guest = null, lightFrom = null, casts = null; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen, ein Ereignis (siehe ereignisse.js), seine Lichtrichtung, die Schattenkarten
+  let optics = null, station = null, dressed = null, sight = null, warp = 0, guest = null, lightFrom = null, casts = null, nearest = 0.05; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen, ein Ereignis (siehe ereignisse.js), seine Lichtrichtung, die Schattenkarten, ab dieser Entfernung wird gezeichnet
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -494,13 +494,13 @@ export function createSpace(canvas, model, { still = false } = {}) {
   function look() {
     eye = eyeOf(cam);
     const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(cam.field / 2);
-    view = multiply(perspective(cam.field, width / height, 0.05, 30, cam.sx, cam.sy), turned);
+    view = multiply(perspective(cam.field, width / height, nearest, 30, cam.sx, cam.sy), turned);
     // Gezeichnet wird mit einem winzigen Versatz, der in jedem Bild ein anderer ist (optik.js). Beschriftung und Maus rechnen ohne ihn.
     const jitter = optics.jitter(), shift = [cam.sx + (2 * jitter[0]) / width, cam.sy + (2 * jitter[1]) / height];
     // Das Hauptlicht kommt immer von links oben, egal wohin man die Station dreht
     const s = Math.sin(lightFrom ?? cam.az), k = Math.cos(lightFrom ?? cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
-    sight = { eye, view: multiply(perspective(cam.field, width / height, 0.05, 30, ...shift), turned), shift, steady: view, steadyShift: [cam.sx, cam.sy], jitter, turn: optics.turn,
-      width, height, fine: canvas.height, time, tan, aspect: width / height, pixel: (2 * tan) / height,
+    sight = { eye, view: multiply(perspective(cam.field, width / height, nearest, 30, ...shift), turned), shift, steady: view, steadyShift: [cam.sx, cam.sy], jitter, turn: optics.turn,
+      width, height, fine: canvas.height, time, tan, nearest, aspect: width / height, pixel: (2 * tan) / height,
       right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
 
@@ -568,11 +568,11 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   /** Schattenkarten. Licht und Schiffe wandern langsam, darum reicht jedes zweite Bild, außer es hat sich viel geändert. Liefert die des Ereignisses. */
   function cast() {
-    const form = [cam.fold, cam.pages, away(), ...sight.key], frame = guest?.frame;
+    const everything = (from) => station.cast(from, sight, setCast, away(), guest?.ships), form = [cam.fold, cam.pages, away(), ...sight.key], frame = guest?.frame;
     if (casts && casts.age && Boolean(frame) === Boolean(casts.own) && form.every((v, i) => Math.abs(v - casts.form[i]) < 0.004)) casts.age = 0;
     else {
-      const own = frame && optics.shadows(sight.key, (from) => guest.cast(from), { ...frame, second: true });
-      casts = { own, form, age: 1, main: optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away(), guest?.ships)) };
+      const own = frame && optics.shadows(sight.key, (from) => (guest.cast ? guest.cast(from) : everything(from)), { ...frame, second: true });
+      casts = { own, form, age: 1, main: optics.shadows(sight.key, everything) };
     }
     sight.shadow = casts.main;
     return casts.own;
@@ -605,8 +605,10 @@ export function createSpace(canvas, model, { still = false } = {}) {
     present();
   }
 
-  function surroundings() {
-    station.fleet(sight, guest?.ships);
+  /** own: Schattenkarte eines Ereignisses, seine Schiffe sind darin feiner */
+  function surroundings(own) {
+    station.fleet(sight);
+    if (guest?.ships) station.fleet(own ? { ...sight, shadow: own } : sight, guest.ships);
     station.sky(sight, warp, cam.glass);
     station.jets(sight, guest?.ships);
   }
@@ -617,7 +619,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     drawHull(setHull());
     station.fittings(sight, windowsLit(), regions, lerp(1, cam.fold, 1 - cam.pages), away());
     guest?.solid(own ? { ...sight, shadow: own } : sight, station.light, station.look);
-    surroundings();
+    surroundings(own);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
@@ -774,6 +776,8 @@ export function createSpace(canvas, model, { still = false } = {}) {
       guest = make && make({ gl, program, buffer, random: sequence });
       return guest;
     },
+    /** Was näher an der Kamera steht, wird nicht gezeichnet. Kleiner heißt: feinere Nahaufnahmen, dafür weniger Tiefe in der Ferne */
+    set nearest(value) { nearest = value; },
     /** Fester Winkel fürs Hauptlicht während einer Kamerafahrt, null: Es wandert mit dem Blick */
     set lightFrom(value) { lightFrom = value; },
     get scene() { return scene; },

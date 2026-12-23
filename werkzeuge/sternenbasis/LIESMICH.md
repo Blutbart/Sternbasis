@@ -10,7 +10,7 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `himmel.py` | Nebel, Mond, Ringplanet | etwa 1 Minute |
 | `station.py` | die Ringstation mit den Plätzen für Seiten und Quellen | unter 1 Minute |
 | `bauteile.py` | feine Teile auf der Hülle: Luken, Antennen, Leitungen, Geländer (nach `station.py`) | unter 1 Minute |
-| `schiffe.py` | die sieben Schiffe: Fernschiff, Frachter, Fähre, Eilbote, Fachschiff, Beiboot, Drohne | etwa 1 Minute |
+| `schiffe.py` | die sieben Schiffe: Fernschiff, Frachter, Fähre, Eilbote, Fachschiff, Beiboot, Drohne, dazu das Lager im Frachtgitter | etwa 2 Minuten |
 | `wuerfel.py` | die Kacheln des Würfelschiffs | unter 1 Minute |
 
 Aufruf, zum Beispiel aus dem Hauptordner:

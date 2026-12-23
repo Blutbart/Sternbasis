@@ -106,7 +106,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -116,7 +116,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "optik.js"):
+        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"):
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -355,13 +355,13 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
           const data = new Uint8Array(raw).buffer, wide = unfold(head, new Uint16Array(data, head.points * 12, head.indices)), m = placed([1, 2, 3], [0, 0, 1], 0, 230);
           const within = Object.values(head.modelle).every((s) => {{ for (let i = s.start; i < s.start + s.count; i++) if (wide[i] < s.first || wide[i] >= s.first + s.points) return false; return true; }});
           return {{ bytes: [raw.length, head.points * 12 + head.indices * 2], within, names: Object.keys(KIND).sort(),
-            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && head.modelle[name].duesen.length > 0),
+            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && (name === 'lager' || head.modelle[name].duesen.length > 0)),
             known: FLEET.every((ship) => KIND[ship.model]), place: [...m].map((v) => Math.round(v * 1000) / 1000),
-            low: Math.min(...FLEET.slice(0, 2).flatMap((ship) => Array.from({{ length: 300 }}, (_, t) => Math.hypot(ship.at(t)[12], ship.at(t)[14])))) }};
+            low: Math.min(...FLEET.filter((ship) => ship.model === 'fernschiff').flatMap((ship) => Array.from({{ length: 300 }}, (_, t) => Math.hypot(ship.at(t)[12], ship.at(t)[14])))) }};
         }})()""")
         self.assertEqual(out["bytes"][0], out["bytes"][1])
         self.assertTrue(out["within"], "ein Dreieck zeigt auf einen Punkt eines anderen Schiffs")
-        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter"])
+        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "lager"])
         self.assertTrue(out["coarse"] and out["known"])
         self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
         self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
@@ -411,7 +411,7 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
 
     def test_the_attack_runs_without_gaps(self):
         """Kamera, Texte und Kapitel zu jeder Zehntelsekunde: nichts springt, nichts überlappt, jeder Text ist zu schaffen."""
-        out = self.run_js("angriff.js", "CHAPTERS, HOLD, LINES, LONG, SHOTS, attackAt, cameraAt, lineAt, stateAt", """(() => {
+        out = self.run_js("angriff.js", "CHAPTERS, HOLD, LINES, LONG, SHOTS, attackAt, cameraAt, stateAt", """(() => {
           const times = Array.from({ length: LONG * 10 }, (_, i) => i / 10), flat = (c) => [...c.eye, ...c.target, c.focus, c.blur, c.field], far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
           const starts = SHOTS.map((s) => s.keys[0][0]), shot = (t) => starts.findLastIndex((s) => t >= s);
           return { whole: times.every((t) => flat(cameraAt(t)).every(Number.isFinite) && [...stateAt(t).matrix].every(Number.isFinite)),
@@ -419,16 +419,46 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
             joined: SHOTS.every((s, i) => s.keys.at(-1)[0] === (starts[i + 1] ?? LONG) && s.keys.every((k, j) => !j || k[0] > s.keys[j - 1][0])),
             sharp: SHOTS.every((s) => s.keys.every((k, j) => !j || [0.2, 0.5, 0.8].every((u) => { const f = cameraAt(s.keys[j - 1][0] + u * (k[0] - s.keys[j - 1][0])).focus, [a, b] = [s.keys[j - 1][3], k[3]].sort((x, y) => x - y); return f > a - 1e-6 && f < b + 1e-6; }))),
             back: Math.hypot(...cameraAt(30, false, 2).eye) > 1.5 * Math.hypot(...cameraAt(30).eye), cuts: CHAPTERS.map((c) => starts.includes(c.at)), lines: LINES.map(([a, b, text]) => [a, b, text.length]),
-            attacked: [...new Set(times.map(attackAt))], empty: lineAt(3.4), shield: [Math.max(...stateAt(20).panes), Math.min(...stateAt(HOLD).panes), Math.max(...stateAt(LONG).panes)] };
+            attacked: [...new Set(times.map(attackAt))], empty: LINES.filter(([a, b]) => 3.4 >= a && 3.4 < b), shield: [Math.max(...stateAt(20).panes), Math.min(...stateAt(HOLD).panes), Math.max(...stateAt(LONG).panes)] };
         })()""")
         self.assertTrue(out["whole"] and out["calm"] and out["joined"] and out["sharp"] and out["back"])
-        self.assertEqual((out["leaps"], out["empty"]), ([], ""))
+        self.assertEqual((out["leaps"], out["empty"]), ([], []))
         self.assertTrue(all(out["cuts"]), "jedes Kapitel beginnt mit einer neuen Einstellung")
         self.assertEqual(out["attacked"], [0, 9, 10, 11, 12])
         self.assertEqual(out["shield"], [0, 1, 0])
         for (start, end, size), after in zip(out["lines"], [*out["lines"][1:], [81, 82, 0]]):
             self.assertLessEqual(end, after[0])
             self.assertLess(size / (end - start), 19.5, f"zu schnell weg: Text ab Sekunde {start}")
+
+    def test_the_arrival_runs_without_gaps(self):
+        """Das Wurmloch mit und ohne Originale: Kamera, Texte und Kapitel ohne Sprünge, und jedes Licht endet auf seiner Seite."""
+        folder = json.dumps(str(WEB / "sternenbasis"))
+        out = self.run_js("stationsbau.js", "unpackStation, stationShape", f"""await (async () => {{
+          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
+          const {{ loadArrival, exampleOf, shipAt, GATE, SIZE, DOCKED, HOLD, LONG }} = await import('./wurmloch.js');
+          const shape = stationShape(unpackStation(JSON.parse(readFileSync({folder} + '/station.json')), new Uint8Array(gunzipSync(readFileSync({folder} + '/station.bin.gz'))).buffer), () => () => 0.5);
+          const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), point = (kind, id, title, spot) => ({{ kind, id, title, ...spot, look: shape.look(spot.p, spot.n) }});
+          const pages = [7, 900, 2101, 3000].map((n) => point('page', 'wiki/' + n, 'Seite ' + n, shape.seat(n))), source = point('source', 'wiki/q', 'Rechnung', shape.source(3)), raw = point('raw', 'raw/a.pdf', '', shape.original('raw/a.pdf', 1));
+          const link = (a, b) => ({{ a, b, path: shape.route({{ a, b }}, a.p, b.p, () => 0.5) }}), inside = pages.slice(0, 3).map((page) => link(page, source));
+          const scenes = [null, {{ links: [...inside, link(raw, source)], inner: 3 }}, {{ links: [link(raw, pages[3])], inner: 0 }}, {{ links: [], inner: 0 }}];
+          const tenths = Array.from({{ length: LONG * 10 }}, (_, i) => i / 10), flat = (c) => [...c.eye, ...c.target, c.focus, c.blur, c.field, c.pages];
+          const stories = scenes.map((scene) => {{
+            const story = loadArrival(scene, shape), said = [];
+            for (const t of tenths) if (story.line(t) !== said.at(-1)?.[2]) said.push([t, t, story.line(t)]); else said.at(-1)[1] = t;
+            return {{ whole: tenths.every((t) => (story.set(t, 0), flat(story.camera(t)).every(Number.isFinite))), leaps: tenths.filter((t) => [t, t + 0.1].every((u) => far(story.camera(u).eye, story.camera(u + 0.1).eye) > 0.35)).length,
+              fast: said.filter(([a, b, text]) => text.length / (b - a + 0.1) >= 19.5), marks: story.marks(HOLD).map((id) => story.cards(id)[0].title), early: story.marks(DOCKED - 1).length, first: said.find(([, , text]) => text)[2] }};
+          }});
+          const way = tenths.filter((t) => shipAt(t)).map((t) => [t, [...shipAt(t)].slice(12, 15)]);
+          return {{ stories, example: exampleOf(scenes[1]).branches.every((b) => far(b.path[0], source.p) < 1e-6 && far(b.path.at(-1), b.b.p) < 1e-6), count: exampleOf(scenes[1]).branches.length,
+            ship: [far(way[0][1], GATE) < SIZE, far(way.at(-1)[1], GATE) < SIZE, way.every(([, p], i) => !i || far(p, way[i - 1][1]) < 0.12), Math.min(...way.map(([, p]) => Math.hypot(p[0], p[2]))) > 0.3] }};
+        }})()""")
+        for story in out["stories"]:
+            self.assertTrue(story["whole"])
+            self.assertEqual((story["leaps"], story["fast"], story["early"]), (0, [], 0))
+        self.assertEqual([sorted(story["marks"]) for story in out["stories"]], [[], ["Rechnung", "Seite 2101", "Seite 7", "Seite 900", "raw/a.pdf"], ["Seite 3000", "raw/a.pdf"], []])
+        self.assertIn("Platz für deine Originale", out["stories"][0]["first"])
+        self.assertTrue(out["example"])
+        self.assertEqual((out["count"], out["ship"]), (3, [True] * 4))
 
     def test_the_shield_follows_the_own_rules(self):
         """Fehlende Regeln sind Löcher, eigene kommen dazu, und die Texte versprechen nichts, was nicht dasteht."""

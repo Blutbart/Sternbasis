@@ -1,6 +1,8 @@
 // Das Würfelschiff und der Schild aus zwölf Feldern: Aufbau, Bewegung und Zeichnen. Den Ablauf des Ereignisses bestimmt angriff.js.
 // Das Schiff ist ein Raster aus 8 × 8 × 8 Feldern, unregelmäßig in Blöcke geteilt. Jeder Block trägt außen Kacheln aus
 // werkzeuge/sternenbasis/wuerfel.py und kann ausfahren und sich drehen. In den Fugen glüht das Innere.
+import { createEffects } from './effekte.js';
+import { boxOf, cross, dot, plus, unit, within } from './film.js';
 import { CUBE_SHADERS } from './wuerfelshader.js';
 
 export const SIDE = 8;
@@ -9,10 +11,6 @@ const MOST = 60;         // so viele Blöcke fasst das Programm der Grafikkarte
 const NEAR_SIZE = 60, FAR_SIZE = 5; // ab diesem Radius in Bildpunkten fein, darunter nur noch die Wand
 const WIDE = 768;
 
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const plus = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
-const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 const axis = (c, sign = 1) => [0, 1, 2].map((k) => (k === c ? sign : 0));
 const ease = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (t * 6 - 15) + 10); };
 
@@ -126,7 +124,7 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WIDE, rows, 0, gl.RGBA, gl.FLOAT, numbers);
   for (const kind of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, kind, gl.NEAREST);
 
-  const vao = gl.createVertexArray(), ball = gl.createVertexArray(), empty = gl.createVertexArray();
+  const vao = gl.createVertexArray(), effects = createEffects({ gl, program, buffer }, state);
   gl.bindVertexArray(vao);
   keep(buffer(gl.ARRAY_BUFFER, new Uint8Array(data, 0, head.points * 12)));
   for (const [at, size, type, offset] of [[0, 3, gl.SHORT, 0], [1, 2, gl.BYTE, 6], [2, 2, gl.UNSIGNED_BYTE, 8]]) {
@@ -141,20 +139,6 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
   gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(3);
   gl.vertexAttribDivisor(3, 1);
-
-  // Kugel für Schild und Glutkern
-  const ACROSS = 128, DOWN = 80, points = [], corners = [];
-  for (let j = 0; j <= DOWN; j++) for (let i = 0; i <= ACROSS; i++) {
-    const a = (i / ACROSS) * 2 * Math.PI, b = (j / DOWN) * Math.PI;
-    points.push(Math.sin(b) * Math.sin(a), Math.cos(b), Math.sin(b) * Math.cos(a));
-    if (i < ACROSS && j < DOWN) { const k = j * (ACROSS + 1) + i, l = k + ACROSS + 1; corners.push(k, l, k + 1, k + 1, l, l + 1); }
-  }
-  gl.bindVertexArray(ball);
-  keep(buffer(gl.ARRAY_BUFFER, new Float32Array(points)));
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  keep(buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(corners)));
-  gl.bindVertexArray(null);
 
   const shapes = [];
   tiles.forEach(({ shape }, i) => {
@@ -171,7 +155,7 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
     return programs[name].at;
   }
   /** Punkt des Schiffs (in Feldern) → Raum */
-  const world = (p) => { const m = state.matrix; return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]); };
+  const world = (p) => within(state.matrix, p);
   const spot = (tile, high = 0) => { const pose = poses[tile.block]; return world(plus(pose.p, turned(pose.q, plus(tile.p, tile.n, high)))); };
   const guns = tiles.filter((t) => t.shape === 'turbine' && !t.side); // aus den großen Turbinen kommen die Strahlen
 
@@ -223,11 +207,6 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
     gl.bindVertexArray(null);
   }
 
-  const sphere = () => {
-    gl.bindVertexArray(ball);
-    gl.drawElements(gl.TRIANGLES, corners.length, gl.UNSIGNED_SHORT, 0);
-    gl.bindVertexArray(null);
-  };
   const seen = () => state.show > 0.001;
   const inside = (eye) => Math.hypot(...eye) < state.radius;
 
@@ -249,14 +228,9 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
     },
     /** Halbmesser des Schilds */
     get halo() { return state.radius || 1; },
-    /** Raum → Würfel von -1 bis 1 um das Schiff und zurück: Damit findet jede Stelle ihren Ort im Bild davor (optik.js) */
+    /** Das Schiff bewegt sich: So findet jede Stelle ihren Ort im Bild davor */
     get body() {
-      if (!seen()) return null;
-      const m = state.matrix, wide = 4.3 * (1 + 0.6 * state.open), q = (m[0] ** 2 + m[1] ** 2 + m[2] ** 2) * wide, into = new Float32Array(16), out = new Float32Array(m);
-      for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) { into[k * 4 + i] = m[i * 4 + k] / q; out[i * 4 + k] = m[i * 4 + k] * wide; }
-      for (let i = 0; i < 3; i++) into[12 + i] = -[0, 1, 2].reduce((sum, k) => sum + into[k * 4 + i] * m[12 + k], 0);
-      into[15] = 1;
-      return { into, out };
+      return seen() ? boxOf(state.matrix, 4.3 * (1 + 0.6 * state.open)) : null;
     },
     /** Schattenkarte des Schiffs: Mitte und Reichweite im Raum */
     get frame() { return seen() ? { middle: world([0, 0, 0]), reach: state.size * (0.98 + 0.5 * state.open) } : null; },
@@ -283,7 +257,7 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
       gl.uniform3fv(at.uEye, v.eye);
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
-      sphere();
+      effects.sphere();
       gl.disable(gl.CULL_FACE);
     },
 
@@ -305,60 +279,19 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
         gl.enable(gl.CULL_FACE);
         gl.uniform3f(at.uLens, v.focus ?? 1, v.blur ?? 0, v.most ?? 0);
         gl.cullFace(front === inside(v.eye) ? gl.FRONT : gl.BACK);
-        sphere();
+        effects.sphere();
         gl.disable(gl.CULL_FACE);
       }
-      if (!front) return;
-      gl.bindVertexArray(empty);
-      const common = (at) => {
-        gl.uniformMatrix4fv(at.uView, false, v.view);
-        gl.uniform3fv(at.uEye, v.eye);
-        gl.uniform1f(at.uTime, state.time);
-        gl.uniform1f(at.uDay, day);
-        gl.uniform3f(at.uLens, v.focus, v.blur, v.most);
-        gl.uniform1f(at.uPixel, v.pixel);
-      };
-      if (state.beams.length) {
-        const at = use('beam');
-        common(at);
-        for (const beam of state.beams) {
-          gl.uniform3fv(at.uFrom, beam.from);
-          gl.uniform3fv(at.uTo, beam.to);
-          gl.uniform3f(at.uForce, beam.force, beam.head, beam.wide);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
-      }
-      if (state.sparks.length) {
-        const at = use('spark');
-        common(at);
-        for (const { p, n, age, force } of state.sparks) {
-          gl.uniform3fv(at.uAt, p);
-          gl.uniform3fv(at.uNormal, n);
-          gl.uniform2f(at.uAge, age, force);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 220);
-        }
-      }
-      if (state.flares.length) {
-        const at = use('flare');
-        common(at);
-        gl.uniform3fv(at.uRight, v.right);
-        gl.uniform3fv(at.uUp, v.up);
-        for (const { p, size, force, color, streak = 0, near = 0 } of state.flares) {
-          gl.uniform3fv(at.uAt, plus(p, unit(plus(v.eye, p, -1)), near));
-          gl.uniform3fv(at.uColor, color);
-          gl.uniform3f(at.uForce, size, force, streak);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
-      }
-      gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
+      if (front) effects.over(v, day);
     },
 
     /** Alles wieder freigeben */
     release() {
       for (const b of kept) gl.deleteBuffer(b);
-      for (const a of [vao, ball, empty]) gl.deleteVertexArray(a);
+      gl.deleteVertexArray(vao);
+      effects.release();
       for (const { p } of Object.values(programs)) gl.deleteProgram(p);
       gl.deleteTexture(table);
     },

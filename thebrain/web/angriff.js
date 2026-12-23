@@ -1,17 +1,12 @@
 // Das Ereignis „Das Würfelschiff“ erklärt die zwölf Regeln: Ablauf, Kamera, Texte. Gezeichnet wird in wuerfel.js,
 // abgespielt in ereignisse.js. Alles hängt nur von der Zeit ab: So lässt sich anhalten, springen und prüfen.
+import { cross, filmAt, lineAt, plus, smooth, times, unit } from './film.js';
 import { createCube, loadCube, paneAt, PANES } from './wuerfel.js';
 
 export const RADIUS = 1.72; // Schild
 const CUBE = 1.7;           // Kantenlänge des Schiffs, die Station misst quer 2,6
 const START = 24.6, STEP = 0.62, GROW = 1.5; // wann das erste Feld entsteht, wie schnell sie sich folgen und wie lange eines braucht
 const LEAVE = 73.6;
-
-const plus = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
-const times = (a, s) => a.map((v) => v * s);
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Achsen des Schauplatzes: zum Schiff, quer dazu, nach oben
 const TO = unit([-0.95, 0.24, 0.2]), ASIDE = unit(cross([0, 1, 0], TO)), UP = cross(TO, ASIDE);
@@ -108,32 +103,15 @@ export const SHOTS = [
 ];
 export const LONG = 81, HOLD = 68;
 
-/** Weiche Kurve durch Stützpunkte mit ungleichen Abständen. Sie schwingt nie über: Die Schärfe liefe sonst erst in die falsche Richtung. */
-function along(keys, t, pick) {
-  let i = 0;
-  while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
-  const a = keys[i], b = keys[i + 1], long = b[0] - a[0], u = Math.min(1, Math.max(0, (t - a[0]) / long)), slope = (k) => {
-    const rise = (j) => (keys[j] && keys[j + 1] ? (pick(keys[j + 1]) - pick(keys[j])) / (keys[j + 1][0] - keys[j][0]) : null), before = rise(k - 1), after = rise(k);
-    if (before === null || after === null) return before ?? after;
-    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
-  };
-  const u2 = u * u, u3 = u2 * u;
-  return pick(a) * (2 * u3 - 3 * u2 + 1) + slope(i) * long * (u3 - 2 * u2 + u) + pick(b) * (3 * u2 - 2 * u3) + slope(i + 1) * long * (u3 - u2);
-}
-
-/** Kamera zur Sekunde t. calm: „Bewegung reduzieren“, dann steht jede Einstellung still. room: so viel weiter weg muss sie auf schmalen Bildschirmen */
+/** Kamera zur Sekunde t, siehe film.js */
 export function cameraAt(t, calm = false, room = 1) {
-  const shot = SHOTS.findLast((s) => t >= s.keys[0][0]) ?? SHOTS[0], { keys } = shot, when = calm ? keys[0][0] + 0.8 * (keys.at(-1)[0] - keys[0][0]) : t;
-  const vector = (k) => [0, 1, 2].map((c) => along(keys, when, (key) => key[k][c])), number = (k) => along(keys, when, (key) => key[k]);
-  const { middle, axes } = shipAt(Math.max(t, 4.2)), base = shot.near ? middle : [0, 0, 0];
-  const place = (k) => { const v = vector(k); return shot.own ? axes.reduce((sum, a, i) => plus(sum, a, (v[i] * CUBE) / 2), middle) : plus(v, base); };
-  let shake = [0, 0, 0];
+  const { middle, axes } = shipAt(Math.max(t, 4.2)), shake = [0, 0, 0];
   if (!calm) for (const { from } of ATTACKS) {
     const age = t - from - HIT;
-    if (age > 0 && age < 2) shake = [71, 83, 67].map((f, i) => Math.sin(age * f + i) * 0.012 * Math.exp(-age * 3.2));
+    if (age > 0 && age < 2) [71, 83, 67].forEach((f, i) => { shake[i] = Math.sin(age * f + i) * 0.012 * Math.exp(-age * 3.2); });
   }
-  const target = place(2), back = shot.whole ? room : 1, way = plus(place(1), target, -1);
-  return { eye: plus(plus(target, way, back), shake, 0.5), target: plus(target, shake), focus: Math.max(0.05, number(3) + (back - 1) * Math.hypot(...way)), blur: Math.max(0, number(4)), field: number(5) };
+  const place = (shot, v) => (shot.own ? axes.reduce((sum, a, i) => plus(sum, a, (v[i] * CUBE) / 2), middle) : shot.near ? plus(v, middle) : v);
+  return filmAt(SHOTS, t, { calm, room, place, shake });
 }
 
 // --- Texte -----------------------------------------------------------------------------------------------------------------------
@@ -157,7 +135,6 @@ export const LINES = [ // von, bis, Text
   [70.3, 73.4, 'Er sieht es ein. Für heute.'],
   [75.6, 81, 'Der Schild geht schlafen, die Regeln bleiben. Lesen und ändern kannst du sie jederzeit.'],
 ];
-export const lineAt = (t, lines = LINES) => lines.find(([from, to]) => t >= from && t < to)?.[2] ?? '';
 
 const COUNT = ['Keines', 'Eines', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Elf', 'Zwölf'];
 const OWN = 11; // Bei diesem Angriff zeigt sich eine Regel, die es nur in diesem Brain gibt
@@ -207,7 +184,7 @@ export async function loadAttack(rules) {
   let cube = null, chosen = 0;
   return {
     long: LONG, hold: HOLD, chapters: CHAPTERS, light: Math.atan2(ASIDE[0], ASIDE[2]) + 0.35,
-    camera: cameraAt, line: (t) => lineAt(t, lines), attack: attackAt, cards: (rule, open) => (open ? cards[rule - 1] : [first(rule)]), spot: paneSpot, pick: ruleAt,
+    camera: cameraAt, line: (t) => lineAt(lines, t), attack: attackAt, cards: (rule, open) => (open ? cards[rule - 1] : [first(rule)]).map((card) => ({ ...card, kind: card.nr && `Regel ${card.nr}` })), spot: paneSpot, pick: ruleAt,
     make(tools) {
       cube = createCube(tools, files, stateAt(0, 0, holes));
       cube.lamp = () => cube.state.light;

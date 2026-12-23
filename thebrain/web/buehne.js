@@ -477,9 +477,10 @@ export async function createStage({ open, lost }) {
   function film(dt) {
     const tele = phone() ? 1.5 : 1, c = actor.step(dt, !moves(), clamp((1.45 * innerHeight) / innerWidth / tele, 1, 2.1)), d = c.eye.map((v, i) => v - c.target[i]), far = Math.hypot(...d), looks = c.zoom === 1 && !c.az && !c.el;
     const next = { az: nearest(Math.atan2(d[0], d[2]) + c.az, cam.az), el: clamp(Math.asin(d[1] / far) + c.el, -1.5, 1.5), dist: far * c.zoom, tx: c.target[0], ty: c.target[1], tz: c.target[2],
-      sx: 0, sy: 0.04, focus: looks ? c.focus : c.focus + far * (c.zoom - 1), blur: c.blur * (looks ? 1 : 0.6), field: Math.min(1.1, c.field * tele), glass: 0, sleep: 0, fold: 1, pages: 1, fade: shown ? 1 : 0 };
+      sx: 0, sy: 0.04, focus: looks ? c.focus : c.focus + far * (c.zoom - 1), blur: c.blur * (looks ? 1 : 0.6), field: Math.min(1.1, c.field * tele), glass: 0, sleep: 0, fold: 1, pages: c.pages ?? 1, fade: shown ? 1 : 0 };
     Object.assign(goal, next);
     Object.assign(cam, next);
+    space.nearest = clamp(0.12 * c.focus, 0.004, 0.05);
   }
 
   function draw(dt) {
@@ -561,6 +562,10 @@ export async function createStage({ open, lost }) {
     get lost() {
       return space.lost;
     },
+    /** Form der Station (stationsbau.js) */
+    get shape() {
+      return space.shape;
+    },
     setContent(next) {
       scene = next;
       if (!scene) return;
@@ -584,6 +589,7 @@ export async function createStage({ open, lost }) {
         arrival = space.warp = 0;
         space.mark(null);
       } else {
+        space.nearest = 0.05;
         Object.assign(goal, { blur: 0, field: space.field });
         look(kind, data);
       }

@@ -1,4 +1,4 @@
-"""Baut die Schiffe der Sternenbasis. Eigene Entwürfe, keine Vorlage aus Film oder Serie.
+"""Baut die Schiffe der Sternenbasis und das Lager in ihrem Frachtgitter. Eigene Entwürfe, keine Vorlage aus Film oder Serie.
 
     python schiffe.py ZIELORDNER      (braucht bpy, das ist Blender als Python-Paket)
 
@@ -573,8 +573,53 @@ def drone():
     skin.scatter(dict(gitter=5, luke=4, platte=4), (0.016, 0.022), (-0.7, 0.3), flat=0.75)
 
 
+def store():
+    """Lager im Frachtgitter unter dem Kern: fünf Decks um einen Mast, darauf Behälter mit der Tür nach außen. Mitte bei y = -0,785.
+    Je Deck zwölf Plätze, je Platz zwei Lagen (stationsbau.js legt die Originale auf die Türen)."""
+    tube((0, -28, 0), (0, 32, 0), 1.5, METAL, few(20, 8))
+    for y in (-26.5, 25.5):
+        tube((0, y, 0), (0, y + 1.2, 0), 2.6, DARK, few(24, 8))
+
+    def gate():  # Gang zum Tor, an dem der Frachter festmacht: durch den Ring des Gitters hinaus
+        tube((0, 0, 1.0), (0, 0, 38.4), 1.35, HULL, few(24, 8))
+        for z in np.linspace(5, 36.5, few(12, 3)):
+            hoop((0, 0, z), 1.42, 0.14, METAL, few(24, 8), few(6, 4))
+        rings([[(r * cos(a), r * sin(a), z) for a in np.linspace(0, 2 * pi, few(40, 12), endpoint=False)] for r, z in ((1.35, 37.2), (2.5, 38.0), (2.9, 38.6), (2.9, 39.8), (2.45, 40.2), (2.1, 40.2), (2.0, 39.4), (0.6, 39.3))],
+              lambda i, k: STRIPE if i == 2 else DARK if i > 4 else METAL, angle=30)
+        if bauteile.fine:
+            for i in range(8):
+                a = 2 * pi * i / 8 + pi / 8
+                modelle.ball((2.68 * cos(a), 2.68 * sin(a), 40.1), 0.16, WARM, 6)
+                tube((1.3 * cos(a), 1.3 * sin(a), 31), (2.6 * cos(a), 2.6 * sin(a), 38.3), 0.10, METAL, 5)
+    turned(gate, Matrix.Rotation(0.75 * pi, 4, "Y"))
+    for deck in range(5):
+        y = -22.0 + 9.4 * deck
+        for r in (8.4, 15.0, 22.4):
+            hoop((0, y, 0), r, 0.26, METAL, few(48, 16), few(6, 4), Matrix.Rotation(pi / 2, 4, "X"))
+        if bauteile.fine:
+            hoop((0, y + 1.5, 0), 22.9, 0.07, METAL, 60, 5, Matrix.Rotation(pi / 2, 4, "X"))
+        for i in range(12):
+            t = 2 * pi * i / 12 + pi / 12
+            tube((1.4 * sin(t), y, 1.4 * cos(t)), (22.6 * sin(t), y, 22.6 * cos(t)), 0.24, METAL, few(8, 4))
+            if bauteile.fine:
+                tube((22.9 * sin(t), y, 22.9 * cos(t)), (22.9 * sin(t), y + 1.5, 22.9 * cos(t)), 0.07, METAL, 5)
+                modelle.ball((22.9 * sin(t), y + 1.68, 22.9 * cos(t)), 0.20, BLINK if (i + deck) % 4 == 0 else WARM, 6)
+                tube((8.4 * sin(t), y, 8.4 * cos(t)), (1.4 * sin(t), y - 3.4, 1.4 * cos(t)), 0.13, METAL, 5)
+            if i % 3 == 0:  # Streben hinaus zum Gitter
+                reach = 27.5 + 1.2 * deck if deck < 3 else 30.5 - 1.6 * (deck - 3)
+                tube((22.6 * sin(t), y, 22.6 * cos(t)), (reach * sin(t), y, reach * cos(t)), 0.30, DARK, few(8, 4))
+        for i in range(12):
+            for level in range(2):
+                pick = (i * 7 + deck * 5 + level * 11 + i * deck) % 13
+                if pick in (3, 8):  # ein paar Plätze sind noch frei
+                    continue
+                kind = (PAINT, HULL, SECOND, HULL, PAINT, SECOND, HULL)[pick % 7]
+                turned(lambda k=kind, h=y + 2.3 + 4.05 * level: crate(0, h, 15.4, k), Matrix.Rotation(2 * pi * i / 12, 4, "Y"))
+
+
 SHIPS = {  # Bau, Maßstab der Zahlen (halbe Länge in m), Reichweite der Umgebungsschatten
     "fernschiff": (explorer, 62, 14), "frachter": (freighter, 48, 9), "faehre": (shuttle, 8, 2.4), "eilbote": (courier, 18, 4), "fachschiff": (workshop, 12.5, 3), "beiboot": (lifeboat, 6.5, 1.8), "drohne": (drone, 2.4, 0.7),
+    "lager": (store, 42, 9),
 }
 
 

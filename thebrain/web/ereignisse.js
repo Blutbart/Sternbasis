@@ -1,10 +1,12 @@
 // Ereignisse abspielen: Kapitel, Texte, Anhalten, Umsehen, Anklicken. Was geschieht, steht je Ereignis in einer eigenen Datei,
 // geladen wird sie erst beim Start.
 import { $, get, h, icon, notify, show } from './basis.js';
-import { app, go, inBrain, isBrain, isDevice } from './zustand.js';
+import { app, go, inBrain, isBrain, isDevice, pageHref } from './zustand.js';
 
 /** Alle Ereignisse. load liefert den Ablauf, next den Ort, an dem es danach weitergeht */
 export const EVENTS = [
+  { id: 'wurmloch', name: 'Das Wurmloch', about: 'Ein Frachter bringt etwas Neues. Du siehst, wo das Original bleibt und auf welche Seiten sein Wissen wandert.',
+    load: async () => (await import('./wurmloch.js')).loadArrival(app.scene, app.stage.shape), next: ['Etwas Neues hineingeben', '#/eingang'] },
   { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(await rulesOf()),
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
@@ -46,7 +48,7 @@ export async function playEvent(id, { alive = () => true } = {}) {
 }
 
 function createPlayer(event, story, stage) {
-  let t = 0, more = 0, paused = false, done = false, ended = false, open = 0, waited = false; // Sekunde, Zeit beim Umsehen, angeklickte Regel, Halt schon gewesen
+  let t = 0, more = 0, paused = false, done = false, ended = false, open = 0, waited = false; // Sekunde, Zeit beim Umsehen, angeklickte Sache, Halt schon gewesen
   let shift = { az: 0, el: 0, zoom: 1 }, rest = BACK; // eigener Blick und Sekunden seit der letzten Berührung
 
   // --- Bedienung ----------------------------------------------------------------------------------------------------------------
@@ -54,7 +56,8 @@ function createPlayer(event, story, stage) {
   const play = knob('pause', 'Anhalten', () => toggle()), on = h('button.knopf', { type: 'button', hidden: true, onclick: () => carryOn() }, 'Weiter');
   const dots = story.chapters.map((c) => h('button.kapitel', { type: 'button', 'aria-label': c.name, title: c.name, onclick: () => jump(c.at) }, h('span')));
   const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => jump(0) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zur Station'));
-  const box = h('section', { id: 'ereignis', 'aria-label': event.name }, tag, h('div.unten', text, last,
+  const marks = h('div.ringe');
+  const box = h('section', { id: 'ereignis', 'aria-label': event.name }, marks, tag, h('div.unten', text, last,
     h('div.steuer', play, h('div.kapitelreihe', { role: 'group', 'aria-label': 'Kapitel' }, dots), on, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));
   document.body.append(box);
   document.body.classList.add('ereignis');
@@ -88,9 +91,9 @@ function createPlayer(event, story, stage) {
     const now = story.chapters.findLastIndex((c) => t >= c.at - 0.01), late = t - story.chapters[now].at > 1.5;
     jump(story.chapters[Math.min(story.chapters.length - 1, Math.max(0, now + (way < 0 && late ? 0 : way)))].at);
   };
-  function pick(rule) {
-    open = rule;
-    story.choose(rule);
+  function pick(id) {
+    open = id;
+    story.choose(id);
     stage.wake();
   }
 
@@ -126,12 +129,27 @@ function createPlayer(event, story, stage) {
     if (!number) { tag.hidden = true; return; }
     if (tag.dataset.nr !== `${number}${open ? 'auf' : ''}`) {
       tag.dataset.nr = `${number}${open ? 'auf' : ''}`;
-      show(tag, story.cards(number, open).map((rule) => h('div', rule.nr ? h('span', `Regel ${rule.nr}`) : null, h('b', rule.title), open && rule.text ? h('p', rule.text) : null)));
+      show(tag, story.cards(number, open).map((card) => h('div', card.kind ? h('span', card.kind) : null, h('b', card.title), open && card.text ? h('p', card.text) : null, open && card.page ? h('a', { href: pageHref(card.page) }, 'Seite öffnen') : null)));
     }
     tag.hidden = false;
     const q = project(story.spot(number)), wide = tag.offsetWidth, high = tag.offsetHeight, x = q.w > 0 ? q.x * innerWidth : innerWidth / 2, y = q.w > 0 ? q.y * innerHeight : innerHeight * 0.3;
     const left = Math.max(16, Math.min(innerWidth - wide - 16, x + 46 + wide > innerWidth - 16 && x > innerWidth / 2 ? x - wide - 46 : x + 46)), top = Math.min(innerHeight - high - 220, Math.max(16, y - high - 26));
     tag.style.transform = `translate(${left.toFixed(1)}px, ${Math.max(16, top).toFixed(1)}px)`;
+  }
+
+  /** Kleine Ringe um alles, was sich anklicken lässt. Sie sind echte Knöpfe, also auch mit der Tastatur zu erreichen. */
+  function rings(project) {
+    const ids = story.marks?.(t) ?? [];
+    if (marks.dataset.ids !== ids.join()) {
+      marks.dataset.ids = ids.join();
+      show(marks, ids.map((id) => h('button.ring', { type: 'button', 'aria-label': story.cards(id)[0].title, onclick: () => { pick(id === open ? 0 : id); rest = 0; } })));
+    }
+    ids.forEach((id, i) => {
+      const { x, y, w } = project(story.spot(id)), node = marks.children[i];
+      node.hidden = w <= 0 || x < 0 || x > 1 || y < 0 || y > 1;
+      node.setAttribute('aria-pressed', String(id === open));
+      node.style.transform = `translate(${(x * innerWidth).toFixed(1)}px, ${(y * innerHeight).toFixed(1)}px)`;
+    });
   }
 
   const actor = {
@@ -158,13 +176,16 @@ function createPlayer(event, story, stage) {
       words();
       return { ...story.camera(t, calm, room), ...shift };
     },
-    drawn: (project) => label(project),
+    drawn(project) {
+      rings(project);
+      label(project);
+    },
     turn(az, el) { shift.az += az; shift.el += el; rest = 0; },
     zoom(by) { shift.zoom = Math.min(2.2, Math.max(0.35, shift.zoom * by)); rest = 0; },
     pick: (eye, way) => story.pick(eye, way, t),
     click(eye, way) {
-      const rule = story.pick(eye, way, t);
-      pick(rule === open ? 0 : rule);
+      const id = story.pick(eye, way, t);
+      pick(id === open ? 0 : id);
       rest = 0;
     },
     lost: () => go('#/'),

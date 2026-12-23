@@ -1,6 +1,8 @@
 // Der Bau der Raumstation: wo Seiten, Quellen, Kernseiten und Originale auf ihr sitzen und welchen Weg die Verbindungen
 // durch Ringe, Brücken und Kern nehmen. Welche Nummer eine Seite hat, bestimmt der Kern (layout.py). Das Modell erzeugt
 // werkzeuge/sternenbasis/station.py.
+import { DECKS } from './schiffe.js';
+
 const STORE = 65534; // Lager der Quellen unten im Kern. Darüber: ohne Bereich
 export const PAGES = 3368; // Plätze für Seiten, gerade Nummern auf der einen Hälfte, ungerade auf der anderen
 const DOCKING = 1.10, LIVING = 0.60; // Radien der beiden Ringe
@@ -9,6 +11,7 @@ const ARMS = [ // Mittellinie der Arme (Abstand, Höhe): gerade Nummern nach obe
   [[1.105, -0.02], [1.180, -0.14], [1.185, -0.29], [1.115, -0.44], [0.990, -0.56], [0.845, -0.640]],
 ];
 const CORE = [[0, 0.075, 0], [0.075, 0.015, 0.045], [-0.075, 0.015, 0.045], [0, -0.04, -0.085]];
+
 const SIXTH = Math.PI / 3, TURN = Math.PI * 2;
 
 const polar = (r, y, a) => [r * Math.sin(a), y, r * Math.cos(a)];
@@ -177,8 +180,10 @@ export function stationShape(model, random) {
     core: (i) => ({ p: CORE[i % 4], n: [0, 1, 0] }),
     look: viewOf,
     original(path, count) {
-      const R = random(path), t = R(), a = R() * TURN, r = 0.118 * Math.sqrt(R()) * (0.72 + 0.28 * Math.sin(t * Math.PI));
-      return { p: polar(r, -0.675 - t * 0.215, a), n: [0, -1, 0], size: count > 400 ? 0.0042 : 0.0055 };
+      // auf der Tür eines Behälters. Sind es mehr Dateien als Behälter, teilen sie sich eine Tür
+      const R = random(path), pick = (n) => Math.floor(R() * n), high = DECKS.high(pick(DECKS.count), pick(DECKS.levels)), a = (pick(DECKS.places) / DECKS.places) * TURN, M = 1 / 230;
+      const n = polar(1, 0, a), aside = (R() - 0.5) * 2.4 * M, up = (R() - 0.5) * 2.2 * M;
+      return { p: [n[0] * DECKS.door * M + n[2] * aside, DECKS.middle + high * M + up, n[2] * DECKS.door * M - n[0] * aside], n, size: count > 400 ? 0.0032 : 0.0042 };
     },
     /** Mitte eines Bereichs, je Hälfte eine */
     anchors(region, index) {

@@ -5,7 +5,7 @@
 import { FULL_VERTEX, HEAD } from './shader.js';
 
 export const SHADOW = { size: 4096, reach: 1.42, middle: [0, -0.04, 0] }; // Kantenlänge der Schattenkarte und wie viel sie abdeckt
-const NEAR = 0.05, FAR = 30; // wie in raum.js
+const FAR = 30; // wie in raum.js
 
 /** Schlagschatten: 1 = im Licht. Gemessen an acht Stellen, die in jedem Bild andere sind, damit der Rand weich ausläuft. */
 export const SHADE = `
@@ -25,7 +25,8 @@ float shadowed(vec3 p, vec3 n) {
 
 const EYE = `
 uniform vec2 uTan;                       // halber Öffnungswinkel quer und hoch
-float depthOf(float d) { return ${(2 * NEAR * FAR).toFixed(4)} / (${(FAR + NEAR).toFixed(2)} - (d * 2. - 1.) * ${(FAR - NEAR).toFixed(2)}); }`;
+uniform float uNear;
+float depthOf(float d) { return uNear * ${FAR}. / (${FAR}. - d * (${FAR}. - uNear)); }`;
 
 // Winkel und Fugen: Wie viel der näheren Umgebung ragt über die Stelle hinaus? Halbe Auflösung.
 const CORNER_FRAGMENT = `${HEAD}
@@ -370,7 +371,7 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
       const tan = [sight.tan * sight.aspect, sight.tan], most = Math.max(2, height / 44), open = blur * height;
       if (corner > 0) {
         gl.viewport(0, 0, Math.max(1, coarse[0] >> 1), Math.max(1, coarse[1] >> 1));
-        pass('corner', halves.corners.frame, { uDepth: from.depth }, { uTan: tan, uShift: sight.shift, uReach: 0.045, uTurn: turn });
+        pass('corner', halves.corners.frame, { uDepth: from.depth }, { uTan: tan, uShift: sight.shift, uNear: sight.nearest, uReach: 0.045, uTurn: turn });
         pass('smooth', halves.still.frame, { uImage: halves.corners.texture }, {});
       }
       // Springt die Kamera, passt die Vorgeschichte nicht mehr
@@ -378,7 +379,7 @@ export function createOptics({ gl, program, sampling }, { format, small }) {
       calm = before && before.view.every((v, i) => Math.abs(v - sight.steady[i]) < 1e-5) ? calm + 1 : 0; // steht die Kamera, zählt jedes Bild weniger, und es wird immer feiner
       fresh++;
       const [old, next] = pasts.planes, still = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], common = {
-        uTan: tan, uEye: sight.eye, uRight: sight.right, uUp: sight.up, uBack: sight.back, uShift: sight.steadyShift, uJitter: sight.jitter.map((v, i) => v / coarse[i]),
+        uTan: tan, uNear: sight.nearest, uEye: sight.eye, uRight: sight.right, uUp: sight.up, uBack: sight.back, uShift: sight.steadyShift, uJitter: sight.jitter.map((v, i) => v / coarse[i]),
         uFine: [pasts.wide / coarse[0], pasts.high / coarse[1]], uBefore: before?.view ?? sight.steady, uBody: body && before?.body ? body.into : still, uBodyBefore: before?.body ?? still,
         uFocus: focus, uBlur: open, uMost: most };
       gl.viewport(0, 0, pasts.wide, pasts.high);

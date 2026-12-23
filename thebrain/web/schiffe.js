@@ -20,6 +20,9 @@ export function berth(number, nose, high = 0) {
   return placed(plus(times(way, 1.232 + nose * METER), [0, high, 0]), times(way, -1));
 }
 
+/** Das Lager im Frachtgitter: Höhe der Mitte, darin je Deck und Lage die Mitte der Türen (in m) */
+export const DECKS = { middle: -0.785, count: 5, places: 12, levels: 2, door: 21.85, high: (deck, level) => -22 + 9.4 * deck + 2.3 + 4.05 * level };
+
 /** Runde um die Station. Zeit in Sekunden, start in Runden. */
 const round = ({ radius, high, tilt = 0, turn = 0, seconds, start }) => {
   const at = (t) => {
@@ -41,10 +44,12 @@ export const KIND = {
   fachschiff: { tiles: 0.085, room: [1.9, 2.4, 2.4], paint: SAND, second: BLUE, lit: 0.8 },
   beiboot: { tiles: 0.13, room: [1.6, 2.0, 2.0], paint: ORANGE, second: BLUE, lit: 1 },
   drohne: { tiles: 0.40, room: [1, 1, 1], paint: ORANGE, second: BLUE, lit: 1 },
+  lager: { tiles: 0.05, room: [1, 1, 1], paint: [0.21, 0.068, 0.034], second: [0.030, 0.105, 0.125], lit: 1 },
 };
 
-/** Was im Alltag um die Station fliegt. at: Lage zur Zeit t, drive: Schub der Triebwerke */
+/** Was im Alltag an und um die Station zu sehen ist. at: Lage zur Zeit t, drive: Schub der Triebwerke */
 export const FLEET = [
+  { model: 'lager', at: fixed(placed([0, DECKS.middle, 0], [0, 0, 1])), drive: 0 }, // kein Schiff, aber ebenso gebaut: die Behälter im Frachtgitter
   { model: 'fernschiff', at: round({ radius: 1.66, high: 0.66, tilt: 0.12, turn: 1.6, seconds: 300, start: 0.49 }), drive: 0.8 },
   { model: 'fernschiff', at: fixed(berth(4, 58)), drive: 0.06 },
   { model: 'frachter', at: fixed(berth(9, 45)), drive: 0.06 },
@@ -90,11 +95,12 @@ export function createShips({ gl, buffer }, { head, data }) {
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, m.start * 4);
       }
     },
-    draw(at, v, more = []) {
+    /** list: was gezeichnet wird, die Flotte oder die Schiffe eines Ereignisses */
+    draw(at, v, list) {
       gl.enable(gl.DEPTH_TEST);
       gl.bindVertexArray(shapes);
       gl.uniform1f(at.uTime, v.time);
-      [...FLEET, ...more].forEach((ship, i) => {
+      list.forEach((ship, i) => {
         const matrix = ship.at(v.time);
         if (!matrix) return;
         const m = shape(ship, matrix, v, 70), kind = KIND[ship.model], beat = (v.time * 0.8 + i * 0.37) % 1;

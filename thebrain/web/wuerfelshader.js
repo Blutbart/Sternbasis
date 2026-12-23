@@ -1,15 +1,8 @@
-// Programme für das Würfelschiff, seine Waffen und den Schild (GLSL). Licht und Schatten rechnen wie auf der Station.
+// Programme für das Würfelschiff und den Schild (GLSL). Licht und Schatten rechnen wie auf der Station.
+import { LENS, NOISE } from './effektshader.js';
 import { HEAD, OCT } from './shader.js';
 import { METAL } from './stationshader.js';
 
-const NOISE = `
-float hash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
-float noise(vec3 p) {
-  vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
-  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-float cloud(vec3 p) { return .5 * noise(p) + .27 * noise(p * 2.1 + 7.) + .15 * noise(p * 4.3 + 3.) + .08 * noise(p * 8.7); }`;
 
 // --- Schiff ----------------------------------------------------------------------------------------------------------------
 // Ort, Achsen und Maß jeder Kachel stehen in einer Textur, die Lage der Blöcke in uPlace (Ort, Drehung)
@@ -137,11 +130,6 @@ void main() {
   color = vec4(c * uHeat, 1.);
 }`;
 
-// Die Kamera sieht unscharf, was nicht in ihrer Schärfe liegt. Licht vor der Szene rechnet das selbst: Breite des Zerstreuungskreises im Raum
-const LENS = `
-uniform vec3 uLens;                      // Entfernung der Schärfe, Blende in Bildpunkten, größter Kreis
-uniform float uPixel;
-float spread(float z) { return min(uLens.y * abs(z - uLens.x) / z, uLens.z) * uPixel * z; }`;
 
 // --- Schild -----------------------------------------------------------------------------------------------------------------
 const SHIELD_VERTEX = `${HEAD}
@@ -214,96 +202,9 @@ void main() {
   color = vec4(light * 1.25, clamp(power * .45, 0., .8));
 }`;
 
-// --- Strahl, Funken, Lichtblitz ----------------------------------------------------------------------------------------------
-const BEAM_VERTEX = `${HEAD}
-uniform mat4 uView;
-uniform vec3 uEye, uFrom, uTo, uForce;   // uForce: Stärke, wie weit der Strahl schon ist, Breite
-out vec3 vAt;
-out float vWide;                         // so viel breiter macht ihn die Unschärfe
-${LENS}
-void main() {
-  float along = float(gl_VertexID >> 1) * uForce.y, side = float(gl_VertexID & 1) * 2. - 1.;
-  vec3 p = mix(uFrom, uTo, along), way = normalize(uTo - uFrom), aside = normalize(cross(way, uEye - p));
-  vWide = sqrt(1. + pow(spread(max(length(uEye - p), .05)) / uForce.z * .6, 2.));
-  vAt = vec3(side, along * length(uTo - uFrom), length(uTo - uFrom) * uForce.y);
-  gl_Position = uView * vec4(p + aside * side * uForce.z * 5. * vWide, 1.);
-}`;
-const BEAM_FRAGMENT = `${HEAD}
-in vec3 vAt;
-in float vWide;
-out vec4 color;
-uniform vec3 uForce;
-uniform float uTime, uDay;
-${NOISE}
-void main() {
-  float run = vAt.y * 6. - uTime * 22., wild = cloud(vec3(run, vAt.x * 1.5, uTime * 3.)) - .5, x = vAt.x * 5. + wild * .9 * smoothstep(0., .3, vAt.y) ;
-  float core = exp(-x * x * 5.), body = exp(-x * x * .9) * (.55 + .8 * cloud(vec3(run * .6, 3., 1.))), halo = exp(-abs(vAt.x) * 5.) * (1. - abs(vAt.x)) * .22;
-  float twist = exp(-pow(vAt.x * 5. - 1.3 * sin(vAt.y * 16. - uTime * 30.), 2.) * 9.) + exp(-pow(vAt.x * 5. + 1.3 * sin(vAt.y * 16. - uTime * 30. + .6), 2.) * 9.);
-  float head = 1. + 2.5 * exp(-(vAt.z - vAt.y) * 9.), end = smoothstep(0., .05, vAt.y);
-  vec3 c = vec3(1., .30, .05) * (body * 1.5 + halo + twist * .55) + vec3(1.4, 1.1, .75) * core * 2.;
-  float power = uForce.x * end * head / pow(vWide, .8);
-  power *= smoothstep(1., .82, abs(vAt.x));
-  color = vec4(c * power, clamp((core + body * .8 + twist * .3 + halo * uDay) * power, 0., 1.));
-}`;
-
-const SPARK_VERTEX = `${HEAD}
-uniform mat4 uView;
-uniform vec3 uEye, uAt, uNormal;
-uniform vec2 uAge;                       // Sekunden seit dem Einschlag, Stärke
-${LENS}
-out vec2 vAt;
-out vec3 vColor;
-float h(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
-void main() {
-  float id = float(gl_InstanceID), life = .5 + 1.9 * h(id * 1.3) * h(id * 1.3), t = uAge.x / life, side = float(gl_VertexID & 1) * 2. - 1., end = float(gl_VertexID >> 1);
-  if (t >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
-  float a = h(id) * 6.2832, up = .12 + .75 * h(id + 7.) * h(id + 3.), speed = .25 + 1.3 * h(id + 11.) * h(id + 13.);
-  vec3 x = normalize(cross(uNormal, vec3(.13, .9, .41))), y = cross(uNormal, x), way = normalize((x * cos(a) + y * sin(a)) * (1. - up * up) + uNormal * up);
-  float gone = speed * (1. - exp(-uAge.x * 2.2)) / 2.2, tail = speed * exp(-uAge.x * 2.2) * .055 + .004;
-  vec3 p = uAt + way * (gone - tail * end) , aside = normalize(cross(way, uEye - p));
-  vAt = vec2(side, end);
-  float heat = (1. - t) * (1. - t);
-  vColor = mix(vec3(1., .25, .04), mix(vec3(1.6, 1., .5), vec3(.6, 1., 1.6), step(.72, h(id + 5.))), heat) * heat * uAge.y * 2.2;
-  float thin = .0016 + .0022 * h(id + 2.), blur = spread(max(length(uEye - p), .05)); // unscharf wird aus dem Strich ein breiter, blasser Fleck
-  vColor *= thin * 2.2 / (thin * 2.2 + blur);
-  p += normalize(way) * (1. - 2. * end) * blur * 1.6;
-  gl_Position = uView * vec4(p + aside * side * (thin + blur), 1.);
-}`;
-const SPARK_FRAGMENT = `${HEAD}
-in vec2 vAt;
-in vec3 vColor;
-out vec4 color;
-void main() {
-  float a = exp(-vAt.x * vAt.x * 3.) * smoothstep(1., .6, abs(vAt.x)) * smoothstep(0., .22, vAt.y) * smoothstep(1., .3, vAt.y);
-  color = vec4(vColor * a, a * clamp(vColor.r, 0., 1.));
-}`;
-
-const FLARE_VERTEX = `${HEAD}
-uniform mat4 uView;
-uniform vec3 uAt, uRight, uUp, uForce;   // uForce: Größe, Stärke, Streifen quer durchs Bild
-out vec2 vAt;
-void main() {
-  vAt = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
-  gl_Position = uView * vec4(uAt + (uRight * vAt.x * (1. + 4. * uForce.z) + uUp * vAt.y) * uForce.x, 1.);
-}`;
-const FLARE_FRAGMENT = `${HEAD}
-in vec2 vAt;
-out vec4 color;
-uniform vec3 uColor, uForce;
-void main() {
-  vec2 p = vAt * vec2(1. + 4. * uForce.z, 1.);
-  float r = length(p), glow = (exp(-r * r * 60.) * 3. + exp(-r * 7.) * .55) * smoothstep(1., .6, r);
-  float line = uForce.z * exp(-abs(p.y) * 70.) * exp(-abs(p.x) * 1.1) * smoothstep(1., .5, abs(vAt.x));
-  vec3 c = (uColor * (glow + line * .9) + vec3(1.) * exp(-r * r * 160.) * 2.5) * uForce.y;
-  color = vec4(c, clamp((glow + line) * uForce.y * .7, 0., 1.));
-}`;
-
 export const CUBE_SHADERS = {
   cube: [CUBE_VERTEX, CUBE_FRAGMENT],
   castCube: [CAST_VERTEX, CAST_FRAGMENT],
   ember: [EMBER_VERTEX, EMBER_FRAGMENT],
   shield: [SHIELD_VERTEX, SHIELD_FRAGMENT],
-  beam: [BEAM_VERTEX, BEAM_FRAGMENT],
-  spark: [SPARK_VERTEX, SPARK_FRAGMENT],
-  flare: [FLARE_VERTEX, FLARE_FRAGMENT],
 };

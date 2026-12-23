@@ -2,7 +2,7 @@
 // steht in stationsbau.js, den Ablauf je Bild bestimmt raum.js.
 // Die Bilder und Modelle dazu erzeugen die Programme in werkzeuge/sternenbasis.
 import { createParts, hiddenBy, unpackParts } from './bauteile.js';
-import { createShips } from './schiffe.js';
+import { createShips, FLEET } from './schiffe.js';
 import { STATION_SHADERS } from './stationshader.js';
 
 const PATH = '/static/sternenbasis/';
@@ -302,12 +302,12 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       gl.depthMask(true);
     },
 
-    /** Schiffe, mit Tiefe. more: Schiffe, die nur in einem Ereignis fliegen (siehe schiffe.js) */
-    fleet(v, more) {
+    /** Schiffe, mit Tiefe. list: die Flotte (schiffe.js) oder was nur in einem Ereignis fliegt */
+    fleet(v, list = FLEET) {
       const at = use('craft');
       light(at, v);
       gl.uniform3fv(at.uCrown, look.craft);
-      ships.draw(at, v, more);
+      ships.draw(at, v, list);
     },
 
     /** Der Abgasstrahl der Triebwerke, nach dem Himmel */
