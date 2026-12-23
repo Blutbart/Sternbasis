@@ -6,8 +6,8 @@ import os
 import time
 from pathlib import Path
 
-from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, ort, pflege, runs, schluessel, settings,
-               skills, trash, update)
+from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, leitung, ort, pflege, runs, schluessel,
+               settings, skills, trash, update)
 from .api import NO_DRIVE, ApiError, Call, route, vault_info
 
 NO_LIMIT = (float("inf"), float("inf"))
@@ -150,6 +150,8 @@ def backup_restore(c: Call) -> dict:
 
 @route("POST", "/api/v/{vid}/backups/folder")
 def backup_folder(c: Call) -> dict:
+    if c.services.revealer is None:
+        raise ApiError(409, "Das geht nur am Mac.")
     d = backup.base_dir(c.home, c.vault().id)
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
@@ -185,6 +187,35 @@ def trash_undo(c: Call) -> dict:
     if res["restored"]:
         c.services.read_again(c.home, v.id)
     return res
+
+
+# --- NAS --------------------------------------------------------------------------------------------------------------------
+@route("GET", "/api/nas")
+def nas_view(c: Call) -> dict:
+    return leitung.state(c.home, c.services.nas)
+
+
+@route("POST", "/api/nas/pair")
+def nas_pair(c: Call) -> dict:
+    """Body: {"zeile"} aus dem Container. Gilt ab dem nächsten Start."""
+    return leitung.pair(c.home, c.text("zeile"), c.clock())
+
+
+@route("PUT", "/api/nas")
+def nas_switch(c: Call) -> dict:
+    """Body: {"an": bool}. Gilt ab dem nächsten Start."""
+    if not isinstance(c.body.get("an"), bool):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return leitung.switch(c.home, c.body["an"], c.clock())
+
+
+@route("PUT", "/api/care/rest")
+def care_rest(c: Call) -> dict:
+    """Body: {"ruht": bool}. Nur auf der NAS: Solange der Mac selbst arbeitet, startet hier nichts von allein."""
+    if not ort.on_nas() or not isinstance(c.body.get("ruht"), bool):
+        raise ApiError(400, "Ungültige Anfrage.")
+    pflege.rest(c.home, c.body["ruht"], c.clock())
+    return {"ok": True}
 
 
 # --- iPhone und iPad --------------------------------------------------------------------------------------------------------

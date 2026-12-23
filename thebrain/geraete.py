@@ -26,7 +26,7 @@ CODE_FOR = timedelta(minutes=10)
 TRIES = 5
 SEEN_EVERY = timedelta(minutes=10)
 DEVICES_MAX = 20
-_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"    # ohne I, L, O, 0 und 1
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"    # ohne I, L, O, 0 und 1
 _SHARED = ipaddress.ip_network("100.64.0.0/10")  # so vergibt z. B. Tailscale Adressen
 
 
@@ -162,7 +162,7 @@ class Devices:
         """Einmal-Code für ein Gerät, dazu der QR-Code. Er steht hinter dem #, so wird er beim Öffnen nicht mitgesendet."""
         if not self.close:
             raise ValueError("Bitte zuerst den Zugang für iPhone und iPad einschalten.")
-        text = "".join(secrets.choice(_ALPHABET) for _ in range(8))
+        text = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
         name, address = self.names()
         with self.lock:
             self.code = {"code": text, "bis": self.clock() + CODE_FOR, "versuche": 0}

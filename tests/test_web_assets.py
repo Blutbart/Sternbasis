@@ -156,7 +156,8 @@ class ModuleTests(unittest.TestCase):
             fits = [r for r in api.ROUTES if method in ("", r.method) and r.pattern.fullmatch(path)]
             self.assertTrue(fits, f"{name}: {method} {path}")
             met.update((r.method, r.path) for r in fits[:1])
-        self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met, set())
+        self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met,
+                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest")}, "die fragt nur die Mac-App selbst (vermittler.py, leitung.py)")
 
 
 class SafetyTests(unittest.TestCase):

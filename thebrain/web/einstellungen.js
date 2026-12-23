@@ -1,11 +1,11 @@
-// Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, Skills und MCP-Server, die App selbst.
+// Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, NAS, Skills und MCP-Server, die App selbst.
 import { api, ask, bytes, button, copy, dayOf, diffView, get, h, icon, listed, longDate, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
 import { app, inVault, look, vaultUrl, wording } from './zustand.js';
 
 const PARTS = {
   ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], claude: ['Claude Code', claude], sicherungen: ['Sicherungen', backups],
-  geraete: ['iPhone und iPad', devices], skills: ['Skills und MCP', skills], app: ['App', about],
+  geraete: ['iPhone und iPad', devices], nas: ['NAS', nas], skills: ['Skills und MCP', skills], app: ['App', about],
 };
 
 export async function openSettings(room, { rest, alive }) {
@@ -319,6 +319,54 @@ async function devices(box, { alive }) {
   return { leave: () => clearInterval(timer) };
 }
 
+// --- NAS -------------------------------------------------------------------------------------------------------------------------------
+async function nas(box, { alive }) {
+  const state = await get('/api/nas');
+  if (!alive()) return {};
+
+  /** Umgeschaltet wird beim nächsten Start des Kerns. */
+  function restart(text) {
+    show(box, h('p', text), shell ? h('p.leise.arbeitet', 'The Brain startet neu.') : h('p', 'Beende The Brain und öffne es wieder.'));
+    if (shell) setTimeout(() => tellShell('restart'), 1200);
+  }
+
+  async function turn(on) {
+    const done = await api('PUT', '/api/nas', { an: on });
+    if (!on && !done.nas_ruht) await ask('Halte den Container auf der NAS an', 'Die NAS war nicht zu erreichen. Läuft der Container später weiter, startet er den Wochenlauf ein zweites Mal.', 'Verstanden');
+    restart(on ? 'Ab jetzt arbeitet The Brain auf der NAS.' : 'Ab jetzt arbeitet The Brain wieder auf diesem Mac. Der Wochenlauf zählt ab heute neu.');
+  }
+
+  function pairing() {
+    const line = h('textarea.eingabe', { rows: '3', spellcheck: 'false', placeholder: 'brain-nas:…' });
+    const pair = async () => {
+      const done = await post('/api/nas/pair', { zeile: line.value });
+      if (done.an) return restart('Der Mac ist gekoppelt. Ab jetzt arbeitet The Brain auf der NAS.');
+      notify('Gekoppelt. Auf der NAS ist noch kein Ordner eingetragen, zieh zuerst die App-Daten um.');
+      return nas(box, { alive });
+    };
+    return h('div', h('label.feld', h('span', 'Zeile aus dem Container'), line, h('small', 'Die Zeile gibt dir auf der NAS der Befehl „koppeln“. Sie gilt einmal und zehn Minuten.')),
+    h('div.reihe', button('Koppeln', pair)));
+  }
+
+  const intro = h('p', 'The Brain kann dauerhaft auf deiner NAS laufen. Dann gehen iPhone, iPad und der Wochenlauf auch, wenn der Mac aus ist. Wie du die NAS einrichtest, steht in der ', h('a', { href: '#/hilfe/nas' }, 'Hilfe'), '.');
+  if (!state.gekoppelt) show(box, intro, h('h2', 'Diesen Mac koppeln'), pairing());
+  else if (!state.an) {
+    show(box, intro, h('p', `Dieser Mac ist mit der NAS unter ${state.host} gekoppelt, arbeitet aber selbst.`),
+      h('div.reihe', button('Auf die NAS umschalten', () => turn(true))), h('details', h('summary', 'Neu koppeln'), pairing()));
+  } else {
+    const same = state.version === state.nas_version;
+    show(box, h('ul.pruef',
+      h(state.erreichbar ? 'li' : 'li.offen', icon(state.erreichbar ? 'check' : 'open'), h('div', h('b', state.erreichbar ? 'The Brain läuft auf der NAS' : 'Die NAS ist nicht erreichbar'),
+        h('p.leise', state.erreichbar ? `Verschlüsselt verbunden mit ${state.host}.` : `Unter ${state.host} antwortet niemand. Läuft der Container, und bist du zu Hause oder im VPN? Bis dahin zeigt der Mac seinen letzten Stand.`))),
+      state.erreichbar && h(same ? 'li' : 'li.offen', icon(same ? 'check' : 'open'), h('div', h('b', same ? `Beide auf Version ${state.version}` : 'Zwei verschiedene Versionen'),
+        !same && h('p.leise', `Auf dem Mac ${state.version}, auf der NAS ${state.nas_version}. Bring beide auf denselben Stand.`)))),
+    h('div.reihe', button('Wieder auf diesem Mac arbeiten', async () => {
+      if (await ask('Zurück auf den Mac?', 'The Brain arbeitet dann wieder nur, wenn der Mac an ist. Deine Seiten bleiben, wie sie sind. Fragen, Einstellungen und Sicherungen von der NAS bleiben dort.', 'Umschalten')) await turn(false);
+    }, { kind: 'still' })), h('details', h('summary', 'Neu koppeln'), h('p', 'Nur nötig, wenn du die NAS neu eingerichtet hast.'), pairing()));
+  }
+  return {};
+}
+
 // --- Skills und MCP-Server -----------------------------------------------------------------------------------------------------------------------------
 async function skills(box, { alive }) {
   if (!app.vault) return show(box, h('p', 'Noch ist kein Ordner eingebunden.')) && {};
@@ -343,7 +391,7 @@ async function about(box, { alive }) {
 
   const toggle = h('div');
   show(box, h('h2', `The Brain ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('The Brain neu starten', async () => {
-      if (app.runs.length && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
+      if (app.runs.length && app.info.ort !== 'nas' && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
       tellShell('restart');
     }, { kind: 'still' })),
     h('p.leise.fuss', 'Freie Software unter der MIT-Lizenz.'));

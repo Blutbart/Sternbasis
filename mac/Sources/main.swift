@@ -292,7 +292,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // Arbeitet Claude noch, fragt die App vor dem Beenden nach. Der Kern bricht den Lauf dann geordnet ab.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if forceQuit { return .terminateNow }
-        guard let runs = ask("/api/pulse")?["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
+        // Läuft The Brain auf der NAS, arbeitet Claude dort weiter, auch wenn der Mac aus ist.
+        guard let pulse = ask("/api/pulse"), pulse["ort"] as? String != "nas",
+              let runs = pulse["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
         showWindow()
         let alert = NSAlert()
         alert.messageText = "Claude arbeitet noch. Trotzdem beenden?"

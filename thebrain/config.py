@@ -164,6 +164,14 @@ def add_vault(home: Path, path: Path, name: "str | None" = None, catalog: bool =
     return vault
 
 
+@_alone
+def adopt_vault(home: Path, vault_id: str, name: str, path: Path) -> None:
+    """Trägt einen Ordner mit der Kennung ein, die er auf der NAS hat."""
+    vaults = load_registry(home)
+    if not any(v.id == vault_id or v.path == str(path) for v in vaults):
+        _save_registry(home, [*vaults, VaultConfig(id=vault_id, name=name, path=str(path))])
+
+
 def _pick(vaults: list, vault_id: str) -> VaultConfig:
     for v in vaults:
         if v.id == vault_id:

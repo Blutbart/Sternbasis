@@ -91,11 +91,12 @@ class Services:
     """Was von außen kommt und in Tests ersetzt wird."""
 
     def __init__(self, clock=datetime.now, opener=None, revealer=None, trash=None, read_again=einlesen.later,
-                 update_fetch=None, popen=subprocess.Popen, devices=None):
+                 update_fetch=None, popen=subprocess.Popen, devices=None, nas=None):
         self.clock, self.opener, self.revealer = clock, opener, revealer
         self.trash = trash                # Papierkorb des Macs oder None
         self.read_again = read_again      # (App-Daten, Ordner) nach jedem Schreiben
         self.update_fetch, self.popen, self.devices = update_fetch, popen, devices
+        self.nas = nas                    # Leitung zur NAS, wenn dieser Kern nur vermittelt
 
 
 class Call:
@@ -205,6 +206,13 @@ def vault_info(c: Call, v: config.VaultConfig) -> dict:
     return out
 
 
+def _oldest_read(c: Call, vaults: list) -> str:
+    """Von wann ist das, was dieser Mac zeigt? Zählt der Ordner, der am längsten nicht eingelesen wurde."""
+    files = [db_of(c.home, v.id) for v in vaults]
+    times = [f.stat().st_mtime for f in files if f.is_file()]
+    return datetime.fromtimestamp(min(times)).isoformat(timespec="seconds") if times else ""
+
+
 @route("GET", "/api/app", device=True)
 def app_view(c: Call) -> dict:
     """Was die Oberfläche beim Start und nach einer Änderung braucht."""
@@ -214,6 +222,8 @@ def app_view(c: Call) -> dict:
         vaults, error = [], str(e)
     out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": state.load(c.home), "error": error,
            "vaults": [vault_info(c, v) for v in vaults]}
+    if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
+        out["notstand"] = _oldest_read(c, vaults)
     if not c.device:
         stored = settings.load(c.home)
         given = os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else ""
@@ -237,7 +247,7 @@ def pulse(c: Call) -> dict:
     """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut Claude gerade?"""
     return {"vaults": {v.id: {**einlesen.progress(c.home, v.id), "reachable": einlesen.reachable(v.path)}
                        for v in config.load_registry(c.home)},
-            "runs": [_running(r) for r in runs.active()],
+            "runs": [_running(r) for r in runs.active()], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
             "waiting": [{"vault": w["vault"], "brain": w["brain"], "count": len(w["dateien"]), "grund": w["grund"]}
                         for w in einarbeiten.waiting(c.home)]}
 
@@ -326,7 +336,9 @@ def _chosen(c: Call, v: config.VaultConfig) -> Path:
     return c.root(v) / ("" if brain == brains.FOLDER else brain)
 
 
-def _hand_over(fn, path: Path, message: str) -> None:
+def hand_over(fn, path: Path, message: str) -> None:
+    if fn is None:
+        raise ApiError(409, "Das geht nur am Mac.")
     try:
         fn(str(Path(path).absolute()))
     except (OSError, subprocess.SubprocessError):
@@ -338,13 +350,21 @@ def open_file(c: Call) -> dict:
     """Öffnet ein Dokument im Standardprogramm. Andere Dateien zeigt der Finder, damit ein Klick nichts startet."""
     p = _chosen(c, c.vault())
     document = p.suffix.lower() in DOCUMENTS
-    _hand_over(c.services.opener if document else c.services.revealer, p, "Die Datei ließ sich nicht öffnen.")
+    hand_over(c.services.opener if document else c.services.revealer, p, "Die Datei ließ sich nicht öffnen.")
     return {"opened": document}
+
+
+@route("POST", "/api/v/{vid}/where")
+def where(c: Call) -> dict:
+    """Wo liegt das im Ordner? So öffnet die Mac-App eine Datei, die der Kern auf der NAS kennt, über ihr eigenes Laufwerk."""
+    v = c.vault()
+    p = _chosen(c, v)
+    return {"rel": unicodedata.normalize("NFC", p.relative_to(v.path).as_posix()), "document": p.suffix.lower() in DOCUMENTS}
 
 
 @route("POST", "/api/v/{vid}/reveal")
 def reveal(c: Call) -> dict:
-    _hand_over(c.services.revealer, _chosen(c, c.vault()), "Der Finder konnte das nicht zeigen.")
+    hand_over(c.services.revealer, _chosen(c, c.vault()), "Der Finder konnte das nicht zeigen.")
     return {"ok": True}
 
 

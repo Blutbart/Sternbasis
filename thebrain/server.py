@@ -1,7 +1,8 @@
 """Webserver: liefert die Oberfläche und die Schnittstelle (api.py). Nur hier geht es um HTTP.
 
 Am Mac hört er allein auf 127.0.0.1 und nur auf den Schlüssel, den die App beim Start vergibt. Für iPhone und iPad gibt
-es einen zweiten im Heimnetz, ab Werk aus (geraete.py). Er kennt nur Wege, die lesen oder eine Frage stellen.
+es einen zweiten im Heimnetz, ab Werk aus (geraete.py). Er kennt nur Wege, die lesen oder eine Frage stellen. Auf der NAS
+tritt an die Stelle des ersten ein verschlüsselter Anschluss für die Mac-App (anschluss.py).
 """
 import hmac
 import json
@@ -9,6 +10,7 @@ import logging
 import os
 import secrets
 import signal
+import ssl
 import subprocess
 import threading
 import time
@@ -21,7 +23,7 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
 
 # api_app und api_arbeit melden ihre Adressen beim Laden an.
-from . import __version__, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, pflege, runs, trash, watch
+from . import __version__, anschluss, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, leitung, pflege, runs, trash, watch
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
@@ -34,6 +36,9 @@ JSON_MAX = 1024 * 1024
 SKIP_MAX = 400 * 1024 * 1024   # Ein zu großer Rumpf wird bis hierhin verworfen, damit die Meldung noch ankommt
 DEVICE_THREAD = "thebrain-geraete"
 DEVICE_CONNECTIONS = 60     # so viele Verbindungen dürfen iPhone und iPad zusammen offen halten
+
+HANDSHAKE = 10      # Sekunden, dann muss die Verschlüsselung stehen
+ALIVE = "/lebt"     # fragt der Container selbst, um zu sehen, ob der Kern antwortet
 
 log = logging.getLogger("thebrain")
 
@@ -76,6 +81,24 @@ class _DeviceServer(_Server):
             super().process_request_thread(request, client_address)
         finally:
             self.places.release()
+
+
+class _TlsServer(_DeviceServer):
+    """Auf der NAS, für die Mac-App."""
+
+    def __init__(self, address, handler, home, services: api.Services):
+        self.tls = anschluss.context(home)
+        super().__init__(address, handler, home, services)
+
+    def finish_request(self, request, client_address):
+        """Läuft im Faden dieser Verbindung. Wer nur dasteht und schweigt, hält also niemanden auf."""
+        request.settimeout(HANDSHAKE)
+        try:
+            safe = self.tls.wrap_socket(request, server_side=True)
+        except (OSError, ValueError) as e:
+            return log.info("Verbindung ohne passende Verschlüsselung: %s", e)
+        with safe:      # sonst bliebe die Leitung offen, wenn eine Datei mittendrin abbricht, und der Mac wartet ewig
+            super().finish_request(safe, client_address)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -178,6 +201,17 @@ class _Handler(BaseHTTPRequestHandler):
             self.unread -= len(chunk)
 
     # --- Zugang
+    def _pair(self, pair) -> None:
+        """Tauscht einen Einmal-Code gegen einen Schlüssel: pair(Code, Name)."""
+        try:
+            given = json.loads(self._read(JSON_MAX) or b"{}")
+            token = pair(given.get("code"), given.get("name"))
+        except geraete.PairingError as e:
+            raise api.ApiError(403, str(e)) from None
+        except (ValueError, AttributeError):
+            raise api.ApiError(400, "Ungültige Anfrage.") from None
+        self._json(200, {"token": token})
+
     def cookie_name(self) -> str:
         # Mit dem Anschluss im Namen überschreiben sich zwei laufende Kerne nicht gegenseitig.
         return f"tb_{self.server.server_address[1]}"
@@ -272,22 +306,31 @@ class DeviceHandler(_Handler):
             return True   # Die Oberfläche selbst ist nicht geheim, erst die Schnittstelle liefert Inhalte.
         self.check_header()
         if (self.command, path) == ("POST", "/koppeln"):
-            self._pair(devices)
+            self._pair(devices.pair)
             return False
         self.device = devices.check(self.cookie())
         if not self.device:
             raise api.ApiError(401, "Dieses Gerät ist nicht gekoppelt.")
         return True
 
-    def _pair(self, devices) -> None:
-        try:
-            given = json.loads(self._read(JSON_MAX) or b"{}")
-            token = devices.pair(given.get("code"), given.get("name"))
-        except geraete.PairingError as e:
-            raise api.ApiError(403, str(e)) from None
-        except (ValueError, AttributeError):
-            raise api.ApiError(400, "Ungültige Anfrage.") from None
-        self._json(200, {"token": token})
+
+class NasHandler(_Handler):
+    """Alle Wege wie am Mac selbst. Statt eines Cookies weist sich der Mac mit seinem Schlüssel im Kopf aus. So kann keine
+    Webseite, die in irgendeinem Browser offen ist, diesen Anschluss benutzen."""
+
+    def admit(self, path: str, query: dict) -> bool:
+        home = self.server.home
+        if self.command == "GET" and path == ALIVE:
+            self._send(200, b"ja", "text/plain; charset=utf-8")
+            return False
+        self.check_header()
+        if (self.command, path) == ("POST", "/koppeln"):
+            self._pair(lambda code, name: anschluss.pair(home, code, name, self.server.services.clock()))
+            return False
+        kind, _, token = self.headers.get("Authorization", "").partition(" ")
+        if kind != "Bearer" or not anschluss.known(home, token):
+            raise api.ApiError(401, "Dieser Mac ist nicht (mehr) mit der NAS gekoppelt.")
+        return True
 
 
 def make_server(home, token: str, port: int = 0, services=None) -> _Server:
@@ -296,6 +339,10 @@ def make_server(home, token: str, port: int = 0, services=None) -> _Server:
 
 def make_device_server(home, services: api.Services, port: int, address: str = "0.0.0.0") -> _DeviceServer:
     return _DeviceServer((address, port), DeviceHandler, home, services)
+
+
+def make_nas_server(home, services: api.Services, port: int = anschluss.PORT, address: str = "0.0.0.0") -> _TlsServer:
+    return _TlsServer((address, port), NasHandler, home, services)
 
 
 def device_opener(home, services: api.Services):
@@ -340,8 +387,9 @@ class Background:
             arbeit.catch_up(self.home, self.clock, lambda i: einlesen.reindex(self.home, i))
 
     def tick(self) -> None:
-        for job in (runs.tick, self._catch_up, lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
-                    lambda: pflege.tick(self.home, self.clock, self._care, self.opened)):
+        alone = (lambda: einarbeiten.tick(self.home, self.clock, self._inbox),
+                 lambda: pflege.tick(self.home, self.clock, self._care, self.opened))
+        for job in (runs.tick, self._catch_up, *(() if pflege.resting(self.home) else alone)):
             try:
                 job()
             except Exception:  # noqa: BLE001 – der Faden läuft weiter
@@ -406,21 +454,9 @@ def _setup_log(home: Path) -> None:
     log.propagate = False
 
 
-def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:
-    home = Path(home)
-    home.mkdir(parents=True, exist_ok=True)
-    _setup_log(home)
-    given = token or os.environ.get("THEBRAIN_TOKEN") or ""
-    token = given or secrets.token_urlsafe(32)
-    services = api.Services(opener=open_with_default_app, revealer=reveal_in_finder, trash=trash.helper_runner())
-    services.devices = geraete.Devices(home, services.clock, device_opener(home, services))
-    server = make_server(home, token, port, services)
-    real_port, done = server.server_address[1], threading.Event()
-    print(f"THEBRAIN_READY port={real_port}", flush=True)
-    url = f"http://127.0.0.1:{real_port}/?t={token}"
-    if not given:
-        print(f"Im Browser öffnen: {url}", flush=True)
-    log.info("Version %s, Server auf Anschluss %s", __version__, real_port)
+def run(home, server: _Server, services: api.Services, jobs: tuple) -> int:
+    """Läuft, bis das Programm beendet wird. jobs: was nebenher geschieht, jeweils mit einem Ereignis fürs Ende."""
+    done = threading.Event()
 
     def stop(*_):
         threading.Thread(target=server.shutdown, daemon=True).start()
@@ -430,18 +466,50 @@ def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = 
     parent = parent_pid(os.environ)
     if parent:
         threading.Thread(target=watch_parent, args=(parent, stop), daemon=True).start()
-    services.devices.start()
-    threading.Thread(target=_follow_files, args=(home, done), daemon=True).start()
-    threading.Thread(target=Background(home, services).run, args=(done,), daemon=True).start()
-    if open_browser:
-        import webbrowser
-        webbrowser.open(url)
+    if services.devices:
+        services.devices.start()
+    for job in jobs:
+        threading.Thread(target=job, args=(done,), daemon=True).start()
     try:
         server.serve_forever()
     finally:
         done.set()
-        services.devices.stop()
+        if services.devices:
+            services.devices.stop()
         runs.stop_all()
         server.server_close()
         log.info("Server beendet")
     return 0
+
+
+def own_jobs(home, services: api.Services) -> tuple:
+    """Was ein Kern nebenher tut, der selbst arbeitet: Dateien beobachten, Läufe starten."""
+    return lambda done: _follow_files(home, done), lambda done: Background(home, services).run(done)
+
+
+def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:
+    """Der Kern am Mac. Läuft The Brain auf der NAS, vermittelt er nur."""
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    _setup_log(home)
+    given = token or os.environ.get("THEBRAIN_TOKEN") or ""
+    token = given or secrets.token_urlsafe(32)
+    services = api.Services(opener=open_with_default_app, revealer=reveal_in_finder, trash=trash.helper_runner())
+    link = leitung.load(home)
+    if link and link["an"]:
+        from . import vermittler
+        nas = leitung.Nas(link)
+        server, jobs = vermittler.make_server(home, token, nas, port, services), (lambda done: vermittler.follow(home, nas, done),)
+    else:
+        services.devices = geraete.Devices(home, services.clock, device_opener(home, services))
+        server, jobs = make_server(home, token, port, services), own_jobs(home, services)
+    real_port = server.server_address[1]
+    print(f"THEBRAIN_READY port={real_port}", flush=True)
+    url = f"http://127.0.0.1:{real_port}/?t={token}"
+    if not given:
+        print(f"Im Browser öffnen: {url}", flush=True)
+    log.info("Version %s, Server auf Anschluss %s%s", __version__, real_port, ", vermittelt zur NAS" if services.nas else "")
+    if open_browser:
+        import webbrowser
+        webbrowser.open(url)
+    return run(home, server, services, jobs)
