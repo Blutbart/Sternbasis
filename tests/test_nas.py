@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.test_ort import on_nas
-from thebrain import __main__, anschluss, claude_code, claude_laden, nas, ort
+from thebrain import __main__, __version__, anschluss, claude_code, claude_laden, nas, ort
 
 NAS = Path(__file__).resolve().parent.parent / "nas"
 NOW = datetime(2030, 1, 6, 9, 0, 0)
@@ -191,6 +191,15 @@ class FileTests(unittest.TestCase):
         self.assertEqual(used - given, {"ABBILD"}, "nur zum Ausprobieren")
         self.assertEqual(given - used, set())
         self.assertRegex((NAS / "env.beispiel").read_text(encoding="utf-8"), r"(?m)^CLAUDE_CODE_OAUTH_TOKEN=$")
+
+    def test_guide_and_template_name_this_version(self):
+        self.assertIn(f"\nVERSION={__version__}\n", (NAS / "env.beispiel").read_text(encoding="utf-8"))
+        guide = (NAS / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"The-Brain-2\.0/v([\d.]+)/", guide)), {__version__})
+        self.assertIn(f"The Brain {__version__} läuft", guide)
+        for name in re.findall(r"^\| (`[^|]+`) \|", guide, re.M):
+            for key in re.findall(r"`(\w+)`", name):
+                self.assertIn(f"\n{key}=", (NAS / "env.beispiel").read_text(encoding="utf-8"), key)
 
     def test_checksums_are_complete(self):
         self.assertEqual(set(claude_laden.PACKAGES), {"x86_64", "aarch64"})

@@ -21,7 +21,8 @@ Dein Wissen als Gehirn. The Brain ist eine App für den Mac, die einen Ordner mi
 - **Regeln:** Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet. Die App prüft, ob Claude sie findet und ob sie sich widersprechen.
 - **Wochenlauf:** Claude prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo es nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
 - **Zeitreise:** Das Gehirn wächst von der ersten Seite bis heute.
-- **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort.
+- **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort. Du wählst, welche Brains ein Gerät sieht.
+- **Auf der NAS:** Auf Wunsch läuft der Kern in Docker auf deiner NAS. Dann gehen iPhone, iPad und Wochenlauf ohne laufenden Mac. So geht es: [nas/README.md](nas/README.md).
 
 ## Was du brauchst
 
@@ -64,7 +65,7 @@ Das folgt der Idee [„LLM Wiki“](https://gist.github.com/karpathy/442a6bf5559
 - Deine Seiten liegen nur in deinem Ordner. Ohne die App kannst du sie mit jedem Schreibprogramm weiter nutzen.
 - Suche, Sicherungen und Einstellungen liegen auf deinem Mac unter `~/Library/Application Support/The Brain 2.0`.
 - Stellst du eine Frage oder startest einen Lauf, schickt Claude Code die nötigen Seiten über dein Claude-Konto an Anthropic. Sonst fragt die App nur einmal am Tag bei GitHub nach einer neuen Version, und das lässt sich abschalten.
-- Die App speichert keine Schlüssel und keine Passwörter.
+- Die App speichert keine Passwörter und keine Schlüssel für Claude. Auf der NAS steht der Schlüssel für Claude nur in deiner `.env`.
 - Claude führt in den Läufen der App keine Befehle aus und geht nicht ins Internet. Originale und Regeln sind dabei gesperrt.
 
 ## Umstieg von 0.10
@@ -94,6 +95,7 @@ python3 -m thebrain vault remove <Kennung>                # austragen, der Ordne
 python3 -m thebrain index <Kennung>                       # einlesen
 python3 -m thebrain search <Kennung> <Suchtext>           # suchen
 python3 -m thebrain serve --open                          # Oberfläche im Browser
+python3 -m thebrain umzug <Ziel>                          # Kopie der App-Daten für die NAS
 python3 -m thebrain hilfe <Ziel>                          # die Hilfe als einzelne HTML-Seite
 ```
 
@@ -107,6 +109,7 @@ Zum Ausprobieren legt `python3 werkzeuge/beispiel.py <Ziel>` ein erfundenes Brai
 | Oberfläche (`thebrain/web/`) | JavaScript und WebGL 2 ohne fremde Bibliotheken, ohne Build-Schritt |
 | Gehirn (`thebrain/web/modell/`) | selbst erzeugtes 3D-Modell, der Erzeuger liegt in `werkzeuge/` |
 | Hülle (`mac/Sources/main.swift`) | eine Swift-Datei |
+| NAS (`nas/`) | ein Dockerfile und eine Compose-Datei, derselbe Kern |
 
 Tests: `python3 -m unittest discover -s tests -v`
 
@@ -116,7 +119,7 @@ Fehler und Wünsche bitte über die Vorlagen unter **Issues** melden, Fragen und
 
 ## Lizenz
 
-The Brain 2.0 ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
+The Brain 2.0 ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit, das Abbild für die NAS außerdem Programme aus Debian, alle mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
 
 ## Unterstützen
 

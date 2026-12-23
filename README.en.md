@@ -23,7 +23,8 @@ Your knowledge as a brain. The Brain is a Mac app that shows a folder of notes a
 - **Rules:** twelve sentences that guide Claude in every session. The app checks that Claude finds them and that they do not contradict each other.
 - **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
 - **Time travel:** the brain grows from its first page to today.
-- **iPhone and iPad:** read and ask from there as well, on your home network.
+- **iPhone and iPad:** read and ask from there as well, on your home network. You choose which brains a device can see.
+- **On your NAS:** optionally the core runs in Docker on your NAS, so iPhone, iPad and the weekly run work without a running Mac. The guide is in German: [nas/README.md](nas/README.md).
 
 ## Requirements
 

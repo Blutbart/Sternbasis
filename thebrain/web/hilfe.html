@@ -31,6 +31,7 @@
     <li><a href="#m-regeln">Regeln</a> <span>Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet.</span></li>
     <li><a href="#m-pflege">Wochenlauf und Pflege</a> <span>Einmal pro Woche räumt Claude gründlich auf.</span></li>
     <li><a href="#m-geraete">iPhone und iPad</a> <span>Dein Brain im Heimnetz lesen und befragen.</span></li>
+    <li><a href="#m-nas">The Brain auf der NAS</a> <span>iPhone, iPad und Wochenlauf ohne laufenden Mac.</span></li>
     <li><a href="#m-sicherungen">Sicherungen</a> <span>Jeden Schritt zurücknehmen, auch später noch.</span></li>
     <li><a href="#m-daten">Deine Daten</a> <span>Was wo liegt und was Claude zu sehen bekommt.</span></li>
     <li><a href="#m-grenzen">Was The Brain nicht tut</a> <span>Grenzen, auf die du dich verlassen kannst.</span></li>
@@ -232,9 +233,36 @@
     <li>Tippe auf den Link, gib dem Gerät einen Namen und tippe auf „Koppeln“.</li>
     <li>Tippe in Safari auf „Teilen“, dann auf „Zum Home-Bildschirm“. Von dort öffnet sich The Brain wie eine App.</li>
   </ol>
-  <p>Der Mac muss an sein und The Brain laufen. Bis zu 20 Geräte kannst du koppeln und jedes einzeln wieder sperren. Ab Werk ist der Zugang aus.</p>
+  <p>Der Mac muss an sein und The Brain laufen, es sei denn, The Brain läuft auf <a href="#m-nas">deiner NAS</a>. Bis zu 20 Geräte kannst du koppeln und jedes einzeln wieder sperren. Ab Werk ist der Zugang aus.</p>
   <h3>Im Heimnetz und unterwegs</h3>
   <p>Zu Hause geht die Verbindung ohne Verschlüsselung (http), Safari weist vielleicht darauf hin. Unterwegs nimm ein VPN in dein Heimnetz, dann ist auch der Weg dazwischen geschützt. Gib den Anschluss 27246 nicht im Router frei.</p>
+</section>
+
+<section class="m-sec" id="m-nas">
+  <h2>The Brain auf der NAS</h2>
+  <p>Hast du eine NAS mit Docker, kann The Brain dort dauerhaft laufen. iPhone, iPad und der Wochenlauf brauchen dann keinen eingeschalteten Mac mehr. Fenster und Bedienung am Mac bleiben gleich: Die App reicht alles verschlüsselt an die NAS weiter.</p>
+  <h3>Einrichten</h3>
+  <p>Die Anleitung mit allen Befehlen liegt im Quellcode unter <code>nas/README.md</code>. Der Weg in Kürze:</p>
+  <ol>
+    <li>Am Mac legt ein Befehl eine Kopie deiner App-Daten für die NAS an. Das Original bleibt, wie es ist.</li>
+    <li>Auf der NAS trägst du in eine Datei ein, wo deine Ordner liegen, und startest den Container.</li>
+    <li>Er gibt dir auf Wunsch eine Zeile zum Koppeln. Die fügst du unter <span data-ort="#/einstellungen/nas">Einstellungen, NAS</span> ein. Ab dann arbeitet The Brain dort.</li>
+    <li>iPhone und iPad koppelst du neu, denn ihre Adresse ändert sich.</li>
+  </ol>
+  <p>Die Mac-App nimmt nur genau diese NAS an, zu erkennen am Fingerabdruck ihres Zertifikats. Ohne Kopplung zeigt die NAS niemandem etwas.</p>
+  <h3>Was anders ist</h3>
+  <ul>
+    <li><strong>Claude</strong> läuft auf der NAS mit einem eigenen Schlüssel aus deinem Abo. Er gilt ein Jahr und steht nur in einer Datei auf der NAS. The Brain erinnert dich rechtzeitig. „Verbindung prüfen“ stellt eine echte kurze Frage.</li>
+    <li><strong>Gelöschtes</strong> liegt in einem eigenen Papierkorb auf der NAS. Geleert wird er nie von selbst.</li>
+    <li><strong>Texterkennung</strong> macht dort ein anderes Programm. Bei schlechten Scans liest es ungenauer als der Mac. Was der Mac schon erkannt hat, bleibt.</li>
+    <li><strong>Änderungen an Dateien</strong> bemerkt die NAS nach etwa einer Minute.</li>
+    <li><strong>Beenden</strong> darfst du die Mac-App jederzeit. Ein Lauf geht auf der NAS weiter.</li>
+  </ul>
+  <h3>Wenn die NAS nicht da ist</h3>
+  <p>Dann zeigt der Mac seinen eigenen letzten Stand: lesen und suchen geht, ändern nicht. Dafür liest er einmal am Tag mit, wenn er deine Ordner erreicht.</p>
+  <h3>Aktualisieren und zurück</h3>
+  <p>Halte Mac-App und NAS auf derselben Version. Gibt es eine neue, zeigt <span data-ort="#/einstellungen/app">Einstellungen, App</span> die Befehle für die NAS. Vorher sichert sie ihre App-Daten.</p>
+  <p>„Wieder auf diesem Mac arbeiten“ holt alles zurück auf den Mac. Deine Seiten bleiben, wie sie sind. Fragen, Läufe und Einstellungen aus der Zeit auf der NAS bleiben dort. Halte danach den Container an.</p>
 </section>
 
 <section class="m-sec" id="m-sicherungen">
@@ -254,7 +282,7 @@
     <tbody>
       <tr><td>Seiten, Originale, Regeln</td><td>In deinem Ordner, als gewöhnliche Dateien. Jedes Programm kann sie lesen, auch ohne The Brain.</td></tr>
       <tr><td>Korrekturen</td><td>In deinem Ordner unter <code>Kommentare</code></td></tr>
-      <tr><td>Suche, Anordnung, Sicherungen, Fragen, Läufe, Einstellungen</td><td>Auf diesem Mac unter <code>~/Library/Application Support/The Brain 2.0</code></td></tr>
+      <tr><td>Suche, Anordnung, Sicherungen, Fragen, Läufe, Einstellungen</td><td>Auf diesem Mac unter <code>~/Library/Application Support/The Brain 2.0</code>, mit NAS dort in dem Ordner, den du beim Einrichten gewählt hast</td></tr>
     </tbody>
   </table>
   <h3>Was Claude zu sehen bekommt</h3>
@@ -264,7 +292,7 @@
   <h3>Was die App selbst ins Netz schickt</h3>
   <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus. Sonst nichts: kein Konto, keine Zählung, keine Werbung.</p>
   <h3>Schlüssel und Passwörter</h3>
-  <p>The Brain speichert keine. Die Anmeldung bei Claude erledigt Claude Code. Beim Einlesen von Skills und MCP-Servern liest die App nur Namen und Beschreibungen, nie Befehle oder Zugangsdaten.</p>
+  <p>The Brain speichert keine Passwörter. Die Anmeldung bei Claude erledigt Claude Code. Auf der NAS steht der Schlüssel für Claude in deiner eigenen Datei, The Brain merkt sich davon nur eine Prüfsumme. Den Zugang zur NAS bewahrt der Mac in einer Datei auf, die nur du lesen kannst. Beim Einlesen von Skills und MCP-Servern liest die App nur Namen und Beschreibungen, nie Befehle oder Zugangsdaten.</p>
 </section>
 
 <section class="m-sec" id="m-grenzen">
@@ -364,6 +392,8 @@
     <p>Die App verringert die Auflösung von selbst, wenn es stockt. Ist die Grafikkarte gerade anders beschäftigt, wähl oben rechts im Menü „Liste“. Kommt sie gar nicht mehr nach oder fällt sie aus, erscheint die Liste von allein. Mit „Gehirn“ im selben Menü holst du das Bild zurück. Unter <span data-ort="#/einstellungen/aussehen">Einstellungen, Aussehen</span> schaltest du die Bewegung ab.</p></details>
   <details><summary>Das iPhone findet die Seite nicht</summary>
     <p>Beide Geräte müssen im selben WLAN sein, auch kein Gastnetz. Klick beim Code auf „Seite wird nicht gefunden?“, dann steht darin die Adresse des Macs statt seines Namens. Prüf in den Systemeinstellungen unter „Netzwerk“, „Firewall“, ob „python3.13“ eingehende Verbindungen annehmen darf.</p></details>
+  <details><summary>„Die NAS ist gerade nicht erreichbar“</summary>
+    <p>Bist du zu Hause oder im VPN, sieh auf der NAS nach, ob der Container läuft. Bis dahin liest du den letzten Stand dieses Macs. Mehr steht unter <span data-ort="#/einstellungen/nas">Einstellungen, NAS</span>.</p></details>
   <details><summary>Ein Lauf hat etwas falsch gemacht</summary>
     <p>Öffne unter <span data-ort="#/pflege">Pflege</span> das Ergebnis und klick auf „Alles rückgängig“. Schreib danach die passende Regel dazu oder melde eine Korrektur, damit es beim nächsten Mal stimmt.</p></details>
 </section>
@@ -388,7 +418,7 @@
 </section>
 
 <footer class="m-fuss">
-  <p>Stand: Version 1.0. Freie Software unter der MIT-Lizenz. Fremde Bausteine nennt die Datei DRITTANBIETER.md.</p>
+  <p>Stand: Version 1.1. Freie Software unter der MIT-Lizenz. Fremde Bausteine nennt die Datei DRITTANBIETER.md.</p>
 </footer>
 
 </article>
