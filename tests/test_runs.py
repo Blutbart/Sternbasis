@@ -367,6 +367,19 @@ class HistoryTests(RunBase):
         self.assertEqual(listed[0]["id"][:15], f"{NOW + timedelta(minutes=34):%Y%m%d-%H%M%S}")
         self.assertEqual(len(list((self.home / "laeufe").glob("*.jsonl"))), len(listed))
 
+    def test_runs_of_older_versions_stay_out(self):
+        """0.10.1 legte seine Läufe in denselben Ordner, ohne Art und ohne Brain. Sie bleiben liegen, gehören aber nicht dazu."""
+        old = "20291231-080000-abcdef"
+        rec = {"id": old, "status": "done", "vault": "v1", "title": "Brain pflegen", "level": "bearbeiten", "folder_rel": "Haus",
+               "started": "2029-12-31T08:00:00", "changed": ["wiki/a.md"], "meta": {}}
+        (self.home / "laeufe").mkdir(parents=True)
+        (self.home / "laeufe" / f"{old}.json").write_text(json.dumps(rec), encoding="utf-8")
+        run = self.finished()
+        self.assertEqual([r["id"] for r in runs.list_runs(self.home)], [run["id"]])
+        with self.assertRaises(LookupError):
+            runs.get(self.home, old)
+        self.assertTrue((self.home / "laeufe" / f"{old}.json").is_file())
+
     def test_meta_can_change_later(self):
         st = self.finished(meta={"a": 1})
         runs.set_meta(self.home, st["id"], rückgängig=True)

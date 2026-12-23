@@ -53,8 +53,29 @@ process.stdout.write(JSON.stringify(answer ?? null), () => process.exit(0));
         return json.loads(done.stdout)
 
 
+# Was 0.10.1 im gemeinsamen Datenordner hinterlässt, so wie jene Version es schreibt
+OLD_ID = "20291231-080000-abcdef"
+OLD_RUN = {"id": OLD_ID, "vault": "ablage", "folder": "/x/Ablage", "folder_rel": "", "title": "Brain pflegen", "level": "bearbeiten",
+           "level_label": "Notizen bearbeiten", "started": "2029-12-31T08:00:00", "ended": "2029-12-31T08:04:00", "duration_s": 240,
+           "status": "done", "session": "s1", "backup": "", "changed": ["Haus/wiki/dach.md"], "denials": [{"tool": "Bash", "target": "ls"}],
+           "result": "Fertig.", "cost": 0.01, "error": "", "resume_of": "", "meta": {"kind": "care"}}
+OLD_DATA = {
+    f"laeufe/{OLD_ID}.json": OLD_RUN,
+    f"laeufe/{OLD_ID}.jsonl": {"kind": "tool", "name": "Read", "target": "Haus/wiki/dach.md", "n": 0},
+    "laeufe/20291230-080000-abcdef.json": {**OLD_RUN, "id": "20291230-080000-abcdef", "status": "running", "ended": ""},
+    "ui-state.json": {
+        "active_vault": "ablage", "overview_mode": "layers", "profile": {"avatar": True, "name": "Muster"}, "open_folders": {"ablage": ["Haus"]},
+        "appearance": {"theme": "dark", "figure": "ship", "glow": "blue", "style": "nebula", "shape": "ring", "stars": "normal", "reading": "large",
+                       "motion": True, "counts": True, "random": False, "satellites": True, "shooting": True, "today": True, "hidden": ["daily"]},
+        "recent": {"ablage": ["Haus/wiki/dach", "gibt/es/nicht"]}, "favorites": {"ablage": ["Haus/wiki/dach"]},
+        "trash_marks": {"ablage": ["Haus/wiki/dach.md"]}, "care_hidden": {"ablage": ["broken|Haus/wiki/dach→X", "orphans|Haus/wiki/dach"]}},
+    "settings.json": {"calendar_ids": [], "calendar_on": False, "claude_found": "", "claude_path": "", "entry_engine": "claude_code", "entry_time": None,
+                      "handoff_level": "bearbeiten", "handoff_mode": "background", "notify": False, "run_minutes": 45},
+}
+
+
 class StartTests(WindowBase):
-    def test_the_app_starts_and_every_place_opens(self):
+    def every_place(self):
         out = self.window("""const seen = {};
           for (const place of ['alle', 'quellen', 'originale', 'archiv', 'seite/Haus/wiki/dach', 'suche', 'fragen', 'regeln', 'pflege', 'eingang', 'neu',
             'einstellungen', 'hilfe']) {
@@ -66,6 +87,17 @@ class StartTests(WindowBase):
         self.assertEqual([place for place, title in out.items() if not title], ["suche"], "nur die Suche hat keine Überschrift")
         self.assertEqual(out["seite/Haus/wiki/dach"], "Das Dach")
         self.assertEqual((out["pflege"], out["eingang"]), ("Pflege", "Neues hineingeben"))
+
+    def test_the_app_starts_and_every_place_opens(self):
+        self.every_place()
+
+    def test_every_place_opens_with_the_data_of_the_older_version(self):
+        for name, data in OLD_DATA.items():
+            file = self.home / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_text(json.dumps(data), encoding="utf-8")
+        self.every_place()
+        self.assertEqual(json.loads((self.home / f"laeufe/{OLD_ID}.json").read_text(encoding="utf-8")), OLD_RUN)
 
 
 class SmallWindowTests(WindowBase):

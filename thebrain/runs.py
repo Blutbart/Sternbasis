@@ -176,12 +176,14 @@ def _remove(home, run_id: str) -> None:
 
 
 def _load(p: Path):
-    """Zusammenfassung aus dem Protokoll. Steht dort „running“, hat ihn das Ende der App abgeschnitten."""
+    """Zusammenfassung aus dem Protokoll. Steht dort „running“, hat ihn das Ende der App abgeschnitten.
+
+    Läufe von 0.10.1 und älter liegen im selben Ordner, nennen aber weder Art noch Brain. Sie zählen hier nicht mit."""
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or "kind" not in data:
         return None
     if data.get("status") == "running":
         data.update(status="cut", error=CUT, **_from_events(p.with_suffix(".jsonl"), data.get("started", "")))

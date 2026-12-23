@@ -173,6 +173,14 @@ class CareTests(WorkApi):
         self.assertIn("sources", care["findings"])
         self.assertEqual(care["corrections"], 0)
 
+    def test_after_an_update_from_an_older_version(self):
+        """Ein gemerkter Lauf von 0.10.1 darf die Seite „Pflege“ nicht lahmlegen."""
+        d = self.home / "laeufe"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "20291231-080000-abcdef.json").write_text(json.dumps({
+            "id": "20291231-080000-abcdef", "status": "done", "vault": "ablage", "folder_rel": "Haus", "title": "Brain pflegen"}), encoding="utf-8")
+        self.assertIsNone(self.get(V + "/care?b=Haus")["run"])
+
     def test_without_the_drive(self):
         self.unplug()
         care = self.get(V + "/care?b=Haus")
