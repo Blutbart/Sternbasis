@@ -1,4 +1,4 @@
-// Suche: Treffer als Liste, im Gehirn leuchten die Seiten auf. Darunter lässt sich dieselbe Eingabe als Frage stellen.
+// Suche: Treffer als Liste, auf der Station leuchten die Seiten auf. Darunter lässt sich dieselbe Eingabe als Frage stellen.
 import { $$, ago, get, h, notify, plural, show } from './basis.js';
 import { dot, pageRow } from './bereich.js';
 import { randomPage } from './app.js';
@@ -18,7 +18,7 @@ export async function openSearch(room, { query, alive }) {
   function empty() {
     const named = (list) => remembered(list).map(known).filter(Boolean).slice(0, 8);
     const fresh = [...pages()].sort((a, b) => b.updated - a.updated).slice(0, 6);
-    count.textContent = 'Passende Seiten leuchten im Gehirn auf.';
+    count.textContent = 'Passende Seiten leuchten auf der Station auf.';
     show(list, section('Gemerkt', named('favorites').map((p) => pageRow(p))), section('Zuletzt gelesen', named('recent').map((p) => pageRow(p))),
       section('Zuletzt gepflegt', fresh.map((p) => pageRow(p, ago(p.updated)))),
       fresh.length > 0 && h('ul.liste.befehle', h('li', h('button', { type: 'button', onclick: randomPage }, 'Zufällige Seite öffnen'))));

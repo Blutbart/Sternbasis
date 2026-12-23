@@ -24,11 +24,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = "#/seite/Zuhause/wiki/haus-technik/waermepumpe"
 PLACES = {
-    "gehirn": "#/", "bereich": "#/bereich/garten", "seite": PAGE, "suche": "#/suche?q=strom", "fragen": "#/fragen",
+    "station": "#/", "bereich": "#/bereich/garten", "seite": PAGE, "suche": "#/suche?q=strom", "fragen": "#/fragen",
     "regeln": "#/regeln", "pflege": "#/pflege", "eingang": "#/eingang", "neu": "#/neu", "ordner": "#/einstellungen",
     "aussehen": "#/einstellungen/aussehen", "geraete": "#/einstellungen/geraete", "hilfe": "#/hilfe",
 }
-DARK = ("gehirn", "seite", "regeln")
+DARK = ("station", "seite", "regeln")
 PLAIN = """document.body.innerHTML = `<h1>Vergleich</h1><p>Text auf der Seite</p><button>Knopf</button>
   <p style="position:fixed;top:40px;right:40px;padding:20px;background:#fc3">Fest</p>`"""
 WATCH = """window.fehler = [];

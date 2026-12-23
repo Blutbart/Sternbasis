@@ -979,7 +979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         ]))
 
         main.addItem(submenu("Darstellung", [
-            item("Als Gehirn", #selector(showBrain), "1", [.command, .option]),
+            item("Als Station", #selector(showStation), "1", [.command, .option]),
             item("Als Liste", #selector(showList), "2", [.command, .option]),
             item("Namen ein- oder ausblenden", #selector(toggleNames)),
             .separator(),
@@ -993,7 +993,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         main.addItem(submenu("Gehe zu", [
             place("Suchen", "#/suche", "k"),
             .separator(),
-            place("Gehirn", "#/", "1"),
+            place("Station", "#/", "1"),
             place("Fragen", "#/fragen", "2"),
             place("Regeln", "#/regeln", "3"),
             place("Pflege", "#/pflege", "4"),
@@ -1043,7 +1043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func reindex() { tell("reindex") }
     @objc private func findInPage() { showWindow(); tell("findInPage") }
     @objc private func randomPage() { showWindow(); tell("randomPage") }
-    @objc private func showBrain() { showWindow(); tell("setView", "gehirn") }
+    @objc private func showStation() { showWindow(); tell("setView", "station") }
     @objc private func showList() { showWindow(); tell("setView", "liste") }
     @objc private func toggleNames() { showWindow(); tell("toggleNames") }
     @objc private func goBack() { if webView.canGoBack { webView.goBack() } }

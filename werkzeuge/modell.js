@@ -1,13 +1,13 @@
-// Erzeugt das Gehirn-Modell der App: node werkzeuge/modell.js [zellgröße]
+// Erzeugt die Plätze der Seiten: node werkzeuge/modell.js [zellgröße]
 //
-// Ergebnis: thebrain/web/modell/gehirn.bin.gz (gepacktes Netz) und gehirn.json (Kopfdaten) für die Oberfläche,
-// thebrain/plaetze.json (Plätze der Seiten und ihre Nachbarn) für die Verteilung im Kern.
+// Ergebnis: thebrain/plaetze.json, 3368 Plätze und ihre Nachbarn. Danach verteilt der Kern die Seiten (layout.py), und
+// werkzeuge/sternenbasis/station.py legt jeden Platz auf die Raumstation. Gerechnet wird auf einer Gehirnform: Bis Version
+// 1.0 war sie das Bild der App. Ihre Plätze bleiben, damit jede Seite auch nach dem Wechsel dieselben Nachbarn hat.
 // Alles ist gerechnet, es steckt kein fremdes Modell darin. Kein Zufall: derselbe Aufruf ergibt dieselbe Datei.
 // Gebaut wird die rechte Hälfte (x ≥ 0), die App spiegelt sie. Achsen: x rechts, y oben, z vorn.
 'use strict';
 const fs = require('fs'),
-  path = require('path'),
-  zlib = require('zlib');
+  path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
 const { sqrt, abs, min, max, floor, ceil, round, sin, cos, atan2, pow, PI, imul } = Math;
@@ -859,8 +859,6 @@ function zustaendig(g, P, hoehe, sitze) {
 
 const WURZEL = path.join(__dirname, '..', 'thebrain');
 async function bauen(ZELLE) {
-  const ziel = path.join(WURZEL, 'web', 'modell');
-  fs.mkdirSync(ziel, { recursive: true });
   const t0 = Date.now(),
     log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(5) + ' s ', ...a);
   const WELLE = 0.112; // Abstand der Windungen
@@ -1082,44 +1080,6 @@ async function bauen(ZELLE) {
     }
     return A;
   };
-  const p14 = (v) => round(clamp(v / S, -1, 1) * 8191),
-    okN = [],
-    okD = [];
-  for (let i = 0; i < nV; i++) {
-    const q = i * 6;
-    okN.push(okta(nor[q], nor[q + 1], nor[q + 2]));
-    okD.push(okta(nor[q + 3], nor[q + 4], nor[q + 5]));
-  }
-  const byte = (f) => {
-    const A = Buffer.alloc(nV);
-    let l = 0;
-    for (let i = 0; i < nV; i++) {
-      const v = f(i);
-      A[i] = (v - l) & 255;
-      l = v;
-    }
-    return A;
-  };
-  const orte = [...sitzC.map((i) => [hirn.P, N0, i]), ...sitzB.map((i) => [klein.P, Nk, i])],
-    sp = new Int16Array(orte.length * 6);
-  orte.forEach(([p, N, i], k) => {
-    for (let c = 0; c < 3; c++) {
-      sp[k * 6 + c] = round(clamp(p[i * 3 + c] / S, -1, 1) * 32767);
-      sp[k * 6 + 3 + c] = round(clamp(N[i * 3 + c], -1, 1) * 32767);
-    }
-  });
-  const kopf = { v: 2, nV, nI: idx.length, scale: S, ranges, slotsC: sitzC.length, slotsB: sitzB.length };
-  if (![...pos, ...nor, ...att].every(Number.isFinite)) throw new Error('Das Netz enthält ungültige Zahlen.');
-  const roh = Buffer.concat(
-    [0, 1, 2]
-      .map((c) => ebenen(folge(Uint16Array, nV, (i) => p14(pos[i * 3 + c]))))
-      .concat(
-        [0, 1].map((c) => ebenen(folge(Uint16Array, nV, (i) => round(okN[i][c] * 2047)))),
-        [0, 1].map((c) => byte((i) => round(okD[i][c] * 127))),
-        [0, 1].map((c) => byte((i) => round(clamp(att[i * 2 + c], 0, 1) * 255))),
-        [ebenen(Uint16Array.from(sitz)), ebenen(folge(Uint32Array, idx.length, (i) => idx[i])), ebenen(sp)],
-      ),
-  );
   const nah = sitzC.map(() => new Set());
   for (let q = 0; q < hirn.Q.length; q += 4)
     for (let e = 0; e < 4; e++) {
@@ -1141,20 +1101,7 @@ async function bauen(ZELLE) {
       ]),
     };
   fs.writeFileSync(path.join(WURZEL, 'plaetze.json'), JSON.stringify(platz).replace(/\]\],/g, ']],\n') + '\n');
-  const gz = zlib.gzipSync(roh, { level: 9 });
-  fs.writeFileSync(path.join(ziel, 'gehirn.bin.gz'), gz);
-  fs.writeFileSync(path.join(ziel, 'gehirn.json'), JSON.stringify(kopf));
-  log(
-    'Fertig:',
-    nV,
-    'Punkte,',
-    idx.length / 3,
-    'Dreiecke, roh',
-    (roh.length / 1e6).toFixed(2),
-    'MB, gepackt',
-    (gz.length / 1e6).toFixed(2),
-    'MB',
-  );
+  log('Fertig:', sitzC.length, 'Plätze je Hälfte,', sitzB.length, 'für Quellen');
 }
 
 if (isMainThread)

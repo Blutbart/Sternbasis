@@ -1,9 +1,10 @@
-// Das 3D-Gehirn: Modell laden, Seiten und Verbindungen darauf verteilen, zeichnen. WebGL2 ohne Fremdbibliothek.
-// Wo eine Seite sitzt und welcher Bereich wie viel Rinde bekommt, legt der Kern fest (layout.py).
+// Die Raumstation: Seiten und Verbindungen auf ihr verteilen und zeichnen. WebGL2 ohne Fremdbibliothek.
+// Welchen Platz eine Seite hat und welcher Abschnitt zu welchem Bereich gehört, legt der Kern fest (layout.py). Wo dieser
+// Platz auf der Station liegt, steht in stationsbau.js. Himmel, Außenhaut und Schiffe zeichnet station.js.
 import { PALETTES } from './farben.js';
 import { SHADERS } from './shader.js';
-import { createStation, loadStation } from './station.js';
-import { stationRegions, stationShape, unpackStation } from './stationsbau.js';
+import { createStation, loadBuilding, loadStation } from './station.js';
+import { PAGES, stationRegions, stationShape, unpackStation } from './stationsbau.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -18,10 +19,9 @@ export const unit = (a) => {
 export const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-const REGIONS = 20, BACK = 18, NEUTRAL = 19; // Bereiche in der Rinde, Kleinhirn, ohne Bereich
+const REGIONS = 20, STORE = 18, NEUTRAL = 19; // Bereiche, Lager der Quellen, ohne Bereich
 const COLORS = 24, CORE = 20, SOURCE = 21, RAW = 22; // Farben der Punkte: Bereiche, dann die drei anderen Arten
 const TEXTURE_WIDTH = 64;
-const CORE_PLACES = [[0, -0.03, 0.02], [0.075, -0.075, -0.05], [-0.075, -0.075, -0.05], [0, -0.13, -0.02]];
 
 /** „#d9973f“ → lineares Licht */
 function linear(hex) {
@@ -53,133 +53,14 @@ function hash(text) {
 let modelPromise = null;
 
 export function loadModel() {
-  modelPromise ??= Promise.all([
-    fetch('/static/modell/gehirn.json').then((r) => r.json()),
-    fetch('/static/modell/gehirn.bin.gz').then((r) => r.arrayBuffer()),
-  ]).then(([head, data]) => unpack(head, new Uint8Array(data)));
+  modelPromise ??= loadBuilding().then(({ head, data }) => unpackStation(head, data)).catch((error) => {
+    modelPromise = null;
+    throw error;
+  });
   return modelPromise;
 }
 
-/** Gepacktes Modell (Unterschiede zum Vorgänger, Bytes nach Stellenwert sortiert) → Zahlenfelder. */
-function unpack(head, raw) {
-  const { nV, nI, slotsC, slotsB, scale } = head;
-  let at = 0;
-  const signed = (v) => (v >>> 1) ^ -(v & 1);
-  const words = (count, bytes) => {
-    const out = bytes === 2 ? new Uint16Array(count) : new Uint32Array(count);
-    for (let k = 0; k < bytes; k++) for (let i = 0; i < count; i++) out[i] |= raw[at + k * count + i] << (8 * k);
-    at += count * bytes;
-    return out;
-  };
-  const position = new Int16Array(nV * 4), normal = new Int16Array(nV * 2), surface = new Uint8Array(nV * 4);
-  const running = (target, width, offset, factor) => {
-    const steps = words(nV, 2);
-    for (let i = 0, last = 0; i < nV; i++) {
-      last += signed(steps[i]);
-      target[i * width + offset] = last * factor;
-    }
-  };
-  for (let c = 0; c < 3; c++) running(position, 4, c, 4);
-  for (let c = 0; c < 2; c++) running(normal, 2, c, 16);
-  for (const [offset, shift] of [[2, 128], [3, 128], [0, 0], [1, 0]]) {
-    for (let i = 0, last = 0; i < nV; i++) {
-      last = (last + raw[at + i]) & 255;
-      surface[i * 4 + offset] = (last + shift) & 255;
-    }
-    at += nV;
-  }
-  const slot = words(nV, 2), steps = words(nI, 4), index = new Uint32Array(nI);
-  for (let i = 0, last = 0; i < nI; i++) {
-    last += signed(steps[i]);
-    index[i] = last;
-  }
-  const count = slotsC + slotsB, places = Int16Array.from(words(count * 6, 2)), slots = [];
-  for (let i = 0; i < count; i++) {
-    const v = (k) => places[i * 6 + k] / 32767;
-    slots.push({ p: [v(0) * scale, v(1) * scale, v(2) * scale], n: [v(3), v(4), v(5)] });
-  }
-  return { head, position, normal, surface, slot, index, slots, near: null };
-}
-
-/** Nachbarn jedes Punkts der Rinde: near.list von near.start[i] bis near.start[i + 1]. */
-function neighbours(model) {
-  if (model.near) return model.near;
-  const { index } = model, n = model.head.nV, end = model.head.ranges[0][1];
-  const start = new Uint32Array(n + 1);
-  for (let i = 0; i < end; i++) start[index[i] + 1] += 2;
-  for (let i = 0; i < n; i++) start[i + 1] += start[i];
-  const list = new Uint32Array(start[n]), fill = start.slice();
-  for (let i = 0; i < end; i += 3) {
-    const a = index[i], b = index[i + 1], c = index[i + 2];
-    list[fill[a]++] = b;
-    list[fill[a]++] = c;
-    list[fill[b]++] = a;
-    list[fill[b]++] = c;
-    list[fill[c]++] = a;
-    list[fill[c]++] = b;
-  }
-  model.near = { start, list };
-  return model.near;
-}
-
-/** Je Punkt der Rinde: eigener Bereich, nächster fremder Bereich, dessen Anteil. So laufen die Grenzen weich aus. */
-function softRegions(model, region, half) {
-  const RINGS = 5, n = model.head.nV, { slot } = model, { start, list } = neighbours(model);
-  const out = new Uint8Array(n * 4), ring = new Uint8Array(n).fill(255);
-  for (let i = 0; i < n; i++) {
-    const s = slot[i];
-    let r = s === 65534 ? BACK : NEUTRAL;
-    if (s < 60000) {
-      const letter = region.charCodeAt(2 * s + half) - 65;
-      r = letter >= 0 && letter < BACK ? letter : NEUTRAL;
-    }
-    out[i * 4] = r;
-    out[i * 4 + 1] = r;
-  }
-  let front = [];
-  for (let i = 0; i < n; i++) {
-    for (let e = start[i]; e < start[i + 1]; e++) {
-      if (out[list[e] * 4] !== out[i * 4]) {
-        out[i * 4 + 1] = out[list[e] * 4];
-        ring[i] = 0;
-        front.push(i);
-        break;
-      }
-    }
-  }
-  const touched = [...front];
-  for (let r = 1; r < RINGS; r++) {
-    const next = [];
-    for (const i of front) {
-      for (let e = start[i]; e < start[i + 1]; e++) {
-        const j = list[e];
-        if (ring[j] === 255 && out[j * 4] === out[i * 4]) {
-          ring[j] = r;
-          out[j * 4 + 1] = out[i * 4 + 1];
-          next.push(j);
-        }
-      }
-    }
-    for (const i of next) touched.push(i);
-    front = next;
-  }
-  let share = new Float32Array(n);
-  for (const i of touched) share[i] = 0.46 * (1 - ring[i] / RINGS) ** 1.3;
-  for (let pass = 0; pass < 2; pass++) {
-    const smooth = share.slice();
-    for (const i of touched) {
-      let sum = share[i] * 2, count = 2;
-      for (let e = start[i]; e < start[i + 1]; e++, count++) {
-        const j = list[e];
-        sum += out[j * 4] === out[i * 4] ? share[j] : 1 - share[j];
-      }
-      smooth[i] = Math.min(0.5, sum / count);
-    }
-    share = smooth;
-  }
-  for (const i of touched) out[i * 4 + 2] = share[i] * 255;
-  return out;
-}
+const shapeOf = (model) => (model.shape ??= stationShape(model, (text) => sequence(hash(text))));
 
 // --- Seiten auf ihre Plätze legen --------------------------------------------------------------------------------------
 /** Ansicht aus dem Kern → alles mit Ort. Punkte tragen gid (Nummer), kind (page, core, source, raw), p und n. */
@@ -218,13 +99,13 @@ export function arrange(model, view) {
   for (const link of links) {
     link.share = link.pale || link.b.kind === 'source' ? 0.3 : Math.min(1, CROWD / Math.max(ends.get(link.a), ends.get(link.b)));
   }
-  return settleOn(brainShape(model), { region: view.region.padEnd(2 * model.head.slotsC, '-'), areas, points, core, sources, originals, links, inner, written });
+  return settle(shapeOf(model), { region: view.region.padEnd(PAGES, '-'), areas, points, core, sources, originals, links, inner, written });
 }
 
-/** Legt den Inhalt auf eine Form (Gehirn oder Station): jeder Punkt bekommt Ort und Richtung, jeder Bereich seine Mitte. */
-function settleOn(shape, scene) {
+/** Verteilt den Inhalt: jeder Punkt bekommt Ort und Richtung, jeder Bereich seine Mitte. */
+function settle(shape, scene) {
   for (const area of scene.areas) area.anchors = shape.anchors(scene.region, area.index);
-  const shared = new Map(), at = (point, p, n) => Object.assign(point, { p, n, look: shape.look?.(p, n) ?? n });
+  const shared = new Map(), at = (point, p, n) => Object.assign(point, { p, n, look: shape.look(p, n) });
   for (const point of scene.points) {
     if (point.kind !== 'page') continue;
     const s = shape.seat(point.seat), k = shared.get(point.seat) ?? 0;
@@ -245,55 +126,6 @@ function settleOn(shape, scene) {
   return scene;
 }
 
-/** Die Gehirnform: wo was sitzt, wie die Fasern laufen und wie die Kamera steht. Gegenstück: stationShape in stationsbau.js */
-function brainShape(model) {
-  const { slotsC } = model.head;
-  const seat = (number, base = 0) => {
-    const s = model.slots[base + (number >> 1)], side = number % 2 ? -1 : 1;
-    return { side, p: [s.p[0] * side, s.p[1], s.p[2]], n: [s.n[0] * side, s.n[1], s.n[2]] };
-  };
-  return {
-    name: 'gehirn', seat, route, steps: 30, bare: -0.95,
-    source: (number) => seat(number, slotsC),
-    core: (i) => ({ p: CORE_PLACES[i % 4], n: [0, 1, 0] }),
-    original: rootPlace,
-    anchors: (region, index) => anchorsOf(region, index, seat, slotsC),
-    sources: [1, -1].map((side) => ({ p: [side * 0.4, -0.47, -0.6], n: [side * 0.6, -0.1, -0.8] })),
-    originals: [{ p: [0, -1.05, -0.33], n: null }],
-    views: { home: { az: 1.12, el: 0.2, at: [0, -0.1, -0.02], zoom: 1 }, rules: { az: 0.62, el: 0.16, at: [0, -0.08, 0], zoom: 1 },
-      care: { az: 1.9, el: 0.24, at: [0, -0.1, 0], zoom: 1 }, new: { az: 0.95, el: 0.3, at: [0, -0.06, 0], zoom: 1 } },
-    wide: 2.28, tall: 1, // Platz, den die Form braucht: Breite, dazu die Höhe im Vergleich zum Gehirn
-  };
-}
-
-/** Mitte eines Bereichs, je Gehirnhälfte eine: dort sitzt der Name, dorthin fährt die Kamera, dort bündeln sich die Fasern. */
-function anchorsOf(region, index, seat, slotsC) {
-  const letter = String.fromCharCode(65 + index), out = [];
-  for (const half of [0, 1]) {
-    const own = [];
-    for (let s = half; s < 2 * slotsC; s += 2) if (region[s] === letter) own.push(seat(s));
-    if (!own.length) continue;
-    const center = own.reduce((t, s) => add(t, s.p), [0, 0, 0]).map((v) => v / own.length);
-    const n = unit(own.reduce((t, s) => add(t, s.n), [0, 0, 0])), outside = add(center, n, 0.12);
-    const best = own.reduce((a, b) => (length(sub(b.p, outside)) < length(sub(a.p, outside)) ? b : a));
-    const white = mix(center, [best.side * 0.27, 0.1, center[2] * 0.72], 0.62);
-    out.push({ p: best.p, n, white, side: best.side, seats: own.length });
-  }
-  return out.sort((a, b) => b.seats - a.seats);
-}
-
-/** Originale sitzen unten, wo der Hirnstamm in seine Fasern ausläuft. Der Ort folgt aus dem Dateinamen. */
-function rootPlace(path, count) {
-  const R = sequence(hash(path)), t = R(), angle = R() * Math.PI * 2, r = (0.012 + 0.05 * Math.sqrt(R())) * (1 + t * 1.3);
-  const p = [Math.cos(angle) * r, -0.94 - t * 0.27, -0.295 - t * 0.09 + Math.sin(angle) * r];
-  return { p, n: [0, -1, 0], size: count > 400 ? 0.0042 : 0.0055 };
-}
-
-const whiteOf = (areas, point) => {
-  const list = point.kind === 'page' ? areas[point.area].anchors : [];
-  return (list.find((a) => a.side > 0 === point.p[0] > 0) ?? list[0])?.white ?? [Math.sign(point.p[0]) * 0.2, 0.05, -0.05];
-};
-
 // --- Fasern ------------------------------------------------------------------------------------------------------------
 const CROWD = 14;  // so viele Fasern an einer Seite behalten ihre volle Kraft
 
@@ -309,11 +141,10 @@ function curve(points, t) {
   return out;
 }
 
-/** Wege wie im echten Gehirn: kurze Bögen im Bereich, Bündel zwischen Bereichen, der Balken zwischen den Hälften, ein
- *  Strahlenkranz zum Kern, Bahnen aus dem Stamm. Fasern der Originale stehen am Ende (ab rootsFrom). */
-function buildFibres({ links, areas, inner }, { route: way, steps }) {
+/** Leitungen auf ihren Wegen durch die Station (shape.route), jede aus mehreren Fäden. Die zu den Originalen stehen am Ende (ab rootsFrom). */
+function buildFibres({ links, inner }, { route, steps }) {
   const R = sequence(11), spread = () => (R() + R() + R() - 1.5) * 0.82;
-  const near = (p, s) => [p[0] + spread() * s, p[1] + spread() * s, p[2] + spread() * s];
+  const near = (p, s) => p.map((v) => v + spread() * s);
   const strands = clamp(Math.round(3400 / Math.max(links.length, 1)), 1, 6), values = [];
   let rootsFrom = -1;
   links.forEach((link, number) => {
@@ -321,7 +152,7 @@ function buildFibres({ links, areas, inner }, { route: way, steps }) {
     if (number === inner) rootsFrom = values.length / 8;
     for (let s = 0; s < (link.pale ? 2 : strands); s++) {
       const loose = s ? 0.006 : 0, from = near(a.p, loose), to = near(b.p, loose);
-      const path = [from, from, ...way(link, areas, from, to, near, R), to, to];
+      const path = [from, from, ...route(link, from, to, R), to, to];
       const seed = R() + Math.round(-4 * Math.log2(link.share)), points = []; // vor dem Komma, wie zart die Faser ist
       for (let k = 0; k <= steps; k++) {
         const p = curve(path, k / steps);
@@ -333,43 +164,6 @@ function buildFibres({ links, areas, inner }, { route: way, steps }) {
   });
   const count = values.length / 8;
   return { data: new Float32Array(values), count, rootsFrom: rootsFrom < 0 ? count : rootsFrom };
-}
-
-function route({ a, b }, areas, from, to, near, R) {
-  const side = Math.sign(a.p[0]) || 1, wa = whiteOf(areas, a), wb = whiteOf(areas, b);
-  const down = add(from, a.n, -0.1 - 0.03 * R()), up = add(to, b.n, -0.1 - 0.03 * R());
-  if (a.kind === 'raw') {
-    const stem = [from, near([a.p[0] * 0.72, a.p[1] * 0.45 - 0.5, -0.275], 0.006), near([a.p[0] * 0.35, -0.8, -0.24], 0.006), near([a.p[0] * 0.3, -0.66, -0.21], 0.008)];
-    if (b.kind === 'source') {
-      return [...stem, near([a.p[0] * 0.8 + b.p[0] * 0.12, -0.52, -0.22], 0.012), near([b.p[0] * 0.5, -0.47, -0.36], 0.012),
-        near(mix(b.p, [b.p[0] * 0.6, -0.47, -0.42], 0.4), 0.012), add(to, b.n, -0.02)];
-    }
-    const right = Math.sign(b.p[0]) || 1;
-    if (b.kind === 'core') return [...stem, near([0, -0.4, -0.12], 0.012), to];
-    return [...stem, near([right * 0.05, -0.4, -0.13], 0.012), near([right * 0.17, -0.08, b.p[2] * 0.2 - 0.04], 0.016), near(wb, 0.03), up];
-  }
-  if (b.kind === 'core') {
-    if (a.kind === 'core') return [near(mix(from, to, 0.35), 0.01), near(mix(from, to, 0.65), 0.01)];
-    return [down, near(mix(down, wa, 0.5), 0.02), near([side * 0.2 + a.p[0] * 0.18, 0.05 + a.p[1] * 0.25, a.p[2] * 0.34], 0.012),
-      near([side * 0.11, -0.03, a.p[2] * 0.1], 0.01), b.p];
-  }
-  if (b.kind === 'source') {
-    if (a.kind === 'source') return [down, near(mix(down, up, 0.5), 0.012), up];
-    return [down, near(mix(down, wa, 0.6), 0.02), near([side * 0.17, 0, a.p[2] * 0.25 - 0.05], 0.014), near([side * 0.09, -0.24, -0.14], 0.012),
-      near([b.p[0] * 0.45, -0.42, -0.27], 0.012), near(mix(b.p, [b.p[0] * 0.5, -0.47, -0.45], 0.5), 0.014), add(to, b.n, -0.02)];
-  }
-  if (a.area === b.area && a.p[0] > 0 === b.p[0] > 0) {
-    const depth = 0.07 + 0.3 * length(sub(a.p, b.p)), middle = add(mix(from, to, 0.5), unit(add(a.n, b.n)), -depth * 1.5);
-    return [add(from, a.n, -depth * 0.7), add(from, a.n, -depth * 1.25), near(middle, 0.016), add(to, b.n, -depth * 1.25), add(to, b.n, -depth * 0.7)];
-  }
-  if (a.p[0] > 0 === b.p[0] > 0) {
-    const middle = mix(wa, wb, 0.5);
-    middle[0] *= 0.85;
-    return [down, near(mix(down, wa, 0.62), 0.022), near(wa, 0.03), near(middle, 0.028), near(wb, 0.03), near(mix(up, wb, 0.62), 0.022), up];
-  }
-  const z = clamp((wa[2] + wb[2]) * 0.42, -0.34, 0.34), arch = 0.17 - 0.35 * z * z;
-  return [down, near(mix(down, wa, 0.6), 0.022), near(wa, 0.028), near([side * 0.15, arch + 0.02, z], 0.018), near([0, arch, z], 0.012),
-    near([-side * 0.15, arch + 0.02, z], 0.018), near(wb, 0.028), near(mix(up, wb, 0.6), 0.022), up];
 }
 
 // --- Rechnen mit Matrizen ------------------------------------------------------------------------------------------------
@@ -396,8 +190,8 @@ function lookAt(eye, target) {
 }
 
 // --- Bühne -----------------------------------------------------------------------------------------------------------------
-/** Zeichnet ein Gehirn auf eine Leinwand. null, wenn der Rechner kein WebGL2 kann. */
-export function createBrain(canvas, model, { still = false } = {}) {
+/** Zeichnet die Station auf eine Leinwand. null, wenn der Rechner kein WebGL2 kann. */
+export function createSpace(canvas, model, { still = false } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: still });
   if (!gl || gl.isContextLost()) return null;
 
@@ -411,9 +205,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
   const regionState = new Float32Array(REGIONS).fill(1), regionFill = new Float32Array(REGIONS).fill(1), fillGoal = new Float32Array(REGIONS).fill(1);
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
   let linkState = null, pointState = null;
-  const onBrain = brainShape(model);
-  let shape = onBrain; // worauf der Inhalt gerade liegt
-  let skin = 'gehirn', station = null, sight = null, warp = 0; // Ansicht, ihre Teile, der Blick in Zahlen
+  const shape = shapeOf(model);
+  let station = null, dressed = null, sight = null, warp = 0; // die Station auf der Grafikkarte, geladen für hell oder dunkel, der Blick in Zahlen
 
   // --- Grafikkarte vorbereiten
   function program([vertex, fragment]) {
@@ -444,19 +237,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   function prepare() {
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
-    gpu = { format: float ? gl.RGBA16F : gl.RGBA8, empty: gl.createVertexArray(), cortex: gl.createVertexArray(), regions: [null, null] };
+    gpu = { format: float ? gl.RGBA16F : gl.RGBA8, empty: gl.createVertexArray(), regions: null };
     for (const [name, source] of Object.entries(SHADERS)) gpu[name + 'Program'] = program(source);
-    gl.bindVertexArray(gpu.cortex);
-    const field = (at, data, size, type, stride) => {
-      buffer(gl.ARRAY_BUFFER, data);
-      gl.enableVertexAttribArray(at);
-      gl.vertexAttribPointer(at, size, type, true, stride, 0);
-    };
-    field(0, model.position, 3, gl.SHORT, 8);
-    field(1, model.normal, 2, gl.SHORT, 4);
-    field(2, model.surface, 4, gl.UNSIGNED_BYTE, 4);
-    buffer(gl.ELEMENT_ARRAY_BUFFER, model.index);
-    gl.bindVertexArray(null);
     target = null;
     width = height = 0;
   }
@@ -502,10 +284,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
     for (const key of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE);
   }
 
-  /** Bereich je Punkt des Netzes, beim Gehirn für jede Hälfte */
-  const regionBuffers = (region) => (station
-    ? [buffer(gl.ARRAY_BUFFER, stationRegions(gpu.stationModel.slot, region, { store: BACK, neutral: NEUTRAL }))]
-    : [0, 1].map((half) => buffer(gl.ARRAY_BUFFER, softRegions(model, region, half))));
+  /** Bereich je Punkt des Netzes */
+  const regionBuffer = (region) => buffer(gl.ARRAY_BUFFER, stationRegions(model.slot, region, { store: STORE, neutral: NEUTRAL }));
 
   /** Punkte und Fasern als wiederholte Vierecke. offset: ab dem wievielten Eintrag. */
   function instances(vao, data, fields) {
@@ -538,13 +318,12 @@ export function createBrain(canvas, model, { still = false } = {}) {
     palette(theme);
   }
 
-  /** Den Inhalt auf die gewählte Form legen und an die Grafikkarte geben. Was gerade hervorgehoben ist, bleibt es. */
+  /** Den Inhalt an die Grafikkarte geben */
   function lay() {
-    settleOn(shape, scene);
-    if (gpu.regionsOf !== shape.name + scene.region) {
-      gpu.regions.forEach((b) => gl.deleteBuffer(b));
-      gpu.regions = regionBuffers(scene.region);
-      gpu.regionsOf = shape.name + scene.region;
+    if (gpu.regionsOf !== scene.region) {
+      gl.deleteBuffer(gpu.regions);
+      gpu.regions = regionBuffer(scene.region);
+      gpu.regionsOf = scene.region;
     }
     for (const vao of [gpu.fibreArray, gpu.pointArray]) if (vao) gl.deleteVertexArray(vao);
     for (const b of gpu.rows ?? []) gl.deleteBuffer(b);
@@ -567,8 +346,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   /** Vorschau für ein neues Brain: nur die Bereiche, noch ohne Seiten. null beendet sie. */
   function showPreview(view) {
-    preview?.buffers.forEach((b) => gl.deleteBuffer(b));
-    preview = view && { areas: view.areas, region: view.region, buffers: regionBuffers(view.region) };
+    if (preview) gl.deleteBuffer(preview.buffer);
+    preview = view && { areas: view.areas, region: view.region, buffer: regionBuffer(view.region) };
     palette(theme);
   }
 
@@ -581,7 +360,6 @@ export function createBrain(canvas, model, { still = false } = {}) {
       colors.set([...linear(color), 1], i * 4);
     }
     gpu.light = Object.fromEntries(['core', 'source', 'raw', 'neutral'].map((k) => [k, linear(c[k])]));
-    gpu.background = c.background.map(linear);
   }
 
   // --- Größe der Leinwand in Bildpunkten
@@ -644,7 +422,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     if (pointState?.step(dt)) moving = true;
     const rate = 1 - Math.exp(-dt * 6);
     for (let i = 0; i < REGIONS; i++) {
-      const rest = focus >= 0 ? 0.35 : 1, wanted = i >= BACK ? rest : focus >= 0 ? (i === focus ? 1.85 : 0.15) : i === hover ? 1.6 : 1;
+      const rest = focus >= 0 ? 0.35 : 1, wanted = i >= STORE ? rest : focus >= 0 ? (i === focus ? 1.85 : 0.15) : i === hover ? 1.6 : 1;
       for (const [list, value] of [[regionState, wanted], [regionFill, fillGoal[i]]]) {
         const d = value - list[i];
         if (!d) continue;
@@ -656,7 +434,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
   }
 
   /** Sofort am Ziel, ohne Bewegung. */
-  function settle() {
+  function arrive() {
     for (const k in cam) {
       cam[k] = goal[k];
       speed[k] = 0;
@@ -685,61 +463,28 @@ export function createBrain(canvas, model, { still = false } = {}) {
     eye = eyeOf(cam);
     const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(FIELD / 2);
     view = multiply(perspective(FIELD, width / height, 0.05, 30, cam.sx, cam.sy), turned);
-    // Das Hauptlicht kommt immer von links oben, egal wohin man das Gehirn dreht
+    // Das Hauptlicht kommt immer von links oben, egal wohin man die Station dreht
     const s = Math.sin(cam.az), k = Math.cos(cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
     sight = { eye, view, width, height, time, tan, aspect: width / height, shift: [cam.sx, cam.sy], pixel: (2 * tan) / height,
       right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
 
-  function setCortex() {
-    const c = PALETTES[theme], at = station ? station.hull(sight, windowsLit()) : use('cortex');
+  function setHull() {
+    const at = station.hull(sight, windowsLit());
     for (let i = 0; i < REGIONS; i++) {
-      const color = i === BACK ? gpu.light.source : i === NEUTRAL ? gpu.light.neutral : colors.subarray(i * 4, i * 4 + 3);
+      const color = i === STORE ? gpu.light.source : i === NEUTRAL ? gpu.light.neutral : colors.subarray(i * 4, i * 4 + 3);
       regions.set([...mix(gpu.light.neutral, color, regionFill[i]), 1 + (regionState[i] - 1) * regionFill[i]], i * 4);
     }
     gl.uniform4fv(at.uRegions, regions);
-    for (const [name, value] of [['uScale', model.head.scale], ['uFold', cam.fold], ['uGlass', cam.glass], ['uSleep', cam.sleep], ['uTime', time]]) {
-      gl.uniform1f(at[name], value);
-    }
-    if (station) {
-      gl.uniform1f(at.uScale, gpu.stationModel.scale);
-      gl.uniform1f(at.uFold, lerp(1, cam.fold, 1 - cam.pages)); // nur ohne Seiten, die Punkte fahren nicht mit
-      return at;
-    }
-    gl.uniform3fv(at.uKey, sight.key);
-    gl.uniformMatrix4fv(at.uView, false, view);
-    gl.uniform3fv(at.uEye, eye);
-    for (const [name, value] of [['uKeyColor', c.key], ['uSky', c.sky], ['uGround', c.ground], ['uRim', c.rim], ['uCrown', c.crown], ['uDeep', c.deep]]) {
-      gl.uniform3fv(at[name], value);
-    }
-    gl.uniform4fv(at.uMaterial, c.material);
-    gl.uniform1f(at.uLight, theme === 'light' ? 1 : 0);
-    gl.uniform1f(at.uTint, c.tint);
+    const fold = lerp(1, cam.fold, 1 - cam.pages); // die Ringe fahren nur ohne Seiten heran, die Punkte kämen nicht mit
+    for (const [name, value] of [['uScale', model.scale], ['uFold', fold], ['uGlass', cam.glass], ['uSleep', cam.sleep], ['uTime', time]]) gl.uniform1f(at[name], value);
     return at;
   }
 
-  /** Sternenbasis: Anteil heller Fenster je Bereich. In der Zeitreise gehen sie mit dem Wissen an. */
+  /** Anteil heller Fenster je Bereich. In der Zeitreise gehen sie mit dem Wissen an. */
   const windowsLit = () => regionFill.map((fill, i) => (0.10 + 0.62 * fill) * Math.min(1.25, 0.45 + 0.55 * regionState[i]));
 
-  /** Beide Hälften. from/to: Teile des Modells (0 = Rinde, 1 = Kleinhirn, 2 = Stamm). */
-  function drawCortex(at, from, to, back = false) {
-    const buffers = preview?.buffers ?? gpu.regions, { ranges } = model.head;
-    if (station) return station.draw(at, buffers[0], back);
-    gl.uniform1i(at.uBack, back ? 1 : 0);
-    gl.uniform1i(at.uStem, from === 2 ? 1 : 0);
-    gl.bindVertexArray(gpu.cortex);
-    gl.enable(gl.CULL_FACE);
-    for (const half of [0, 1]) {
-      gl.uniform1f(at.uSide, half ? -1 : 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[half]);
-      gl.enableVertexAttribArray(3);
-      gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 4, 0);
-      gl.cullFace((half === 0) !== back ? gl.BACK : gl.FRONT);
-      const first = ranges[from][0], count = ranges[to][0] + ranges[to][1] - first;
-      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
-    }
-    gl.disable(gl.CULL_FACE);
-  }
+  const drawHull = (at, back = false) => station.draw(at, preview?.buffer ?? gpu.regions, back);
 
   function setFibres() {
     const at = use('fibre');
@@ -768,8 +513,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.uniform2f(at.uPixels, width / 2, height / 2);
     gl.uniform3fv(at.uEye, eye);
     gl.uniform4fv(at.uColors, colors);
-    for (const [name, value] of [['uZoom', height / 2 / Math.tan(FIELD / 2)], ['uGlass', cam.glass], ['uTime', time], ['uAlpha', alpha],
-      ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0], ['uLamp', station ? 1 : 0]]) gl.uniform1f(at[name], value);
+    for (const [name, value] of [['uZoom', height / 2 / Math.tan(FIELD / 2)], ['uTime', time], ['uAlpha', alpha],
+      ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, pointState.texture);
     gl.uniform1i(at.uState, 0);
@@ -779,6 +524,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
   function render() {
     if (!scene || !target || gl.isContextLost()) return;
     look();
+    if (!station) return; // die Bilder sind noch unterwegs
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.draw);
     gl.viewport(0, 0, width, height);
     gl.depthMask(true);
@@ -787,8 +533,7 @@ export function createBrain(canvas, model, { still = false } = {}) {
     for (const off of [gl.CULL_FACE, gl.DEPTH_TEST, gl.BLEND]) gl.disable(off);
     gl.depthFunc(gl.LEQUAL);
     const glass = cam.glass > 0.004;
-    if (!station) backdrop();
-    else if (glass) surroundings();
+    if (glass) surroundings();
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (glass) drawGlass();
     else drawSolid();
@@ -803,53 +548,34 @@ export function createBrain(canvas, model, { still = false } = {}) {
     station.sky(sight, warp, cam.glass);
   }
 
-  function backdrop() {
-    const at = use('background');
-    gl.uniform3fv(at.uInner, gpu.background[0]);
-    gl.uniform3fv(at.uMiddle, gpu.background[1]);
-    gl.uniform3fv(at.uOuter, gpu.background[2]);
-    gl.uniform2f(at.uCenter, 0.5 + cam.sx / 2, 0.52 + cam.sy / 2);
-    gl.uniform1f(at.uAspect, width / height);
-    full();
-  }
-
-  /** Undurchsichtig: Rinde und Kleinhirn in einem Durchgang, dann Wurzeln, Stamm und Punkte. */
+  /** Undurchsichtig: die Außenhaut, dann der Himmel nur dort, wo noch nichts steht, zuletzt die Punkte. */
   function drawSolid() {
     gl.enable(gl.DEPTH_TEST);
-    drawCortex(setCortex(), 0, 1);
-    if (station) {
-      surroundings(); // zuletzt, dann wird nur gerechnet, was man sieht
-      gl.enable(gl.DEPTH_TEST);
-    }
+    drawHull(setHull());
+    surroundings();
+    gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     fibres(setFibres(), true, 1.6 * cam.pages);
-    if (!station) drawCortex(setCortex(), 2, 2);
     if (cam.pages > 0.01) points(cam.pages);
   }
 
-  /** Gläsern: Rückseite, alle Fasern, dann die Vorderseite nur einmal je Bildpunkt (erst Tiefe, dann Farbe). */
+  /** Durchsichtig: Rückseite, alle Fasern, dann die Vorderseite nur einmal je Bildpunkt (erst Tiefe, dann Farbe). */
   function drawGlass() {
     gl.enable(gl.BLEND);
-    if (station) { // Schiffe bleiben fest und verdecken, was dahinter liegt
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthMask(false);
-    }
-    let at = setCortex();
-    drawCortex(at, 0, 1, true);
-    if (!station) drawCortex(at, 2, 2, true);
+    gl.enable(gl.DEPTH_TEST); // Schiffe bleiben fest und verdecken, was dahinter liegt
+    gl.depthMask(false);
+    drawHull(setHull(), true);
     const lines = setFibres();
     fibres(lines, false, cam.glass * cam.pages);
     fibres(lines, true, 1.6 * cam.pages);
-    gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.colorMask(false, false, false, false);
-    at = setCortex();
-    drawCortex(at, 0, 1);
+    const at = setHull();
+    drawHull(at);
     gl.colorMask(true, true, true, true);
     gl.depthMask(false);
-    drawCortex(at, 0, 1);
-    if (!station) drawCortex(at, 2, 2);
+    drawHull(at);
     if (cam.pages > 0.01) {
       points(cam.pages);
       gl.depthFunc(gl.GREATER);
@@ -867,29 +593,19 @@ export function createBrain(canvas, model, { still = false } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, target.image);
     gl.uniform1i(at.uImage, 0);
     gl.uniform1f(at.uFade, cam.fade);
-    gl.uniform3fv(at.uFadeColor, station ? station.background : gpu.background[2]);
+    gl.uniform3fv(at.uFadeColor, station.background);
     full();
   }
 
-  // --- Ansicht wechseln
-  /** 'gehirn' oder 'station'. Was die Station braucht, wird beim ersten Mal geladen. true, wenn sie jetzt zu sehen ist. */
-  async function setSkin(name) {
-    skin = name;
-    if (name === 'station') {
-      const now = theme, files = await loadStation(now);
-      if (skin !== name || theme !== now || gl.isContextLost()) return false;
-      gpu.stationModel ??= unpackStation(files.building.head, files.building.data);
-      gpu.station ??= createStation({ gl, program, buffer, random: sequence }, files, gpu.stationModel);
-      gpu.station.add(files);
-      gpu.station.setTheme(theme);
-    }
-    station = name === 'station' ? gpu.station : null;
-    const next = station ? gpu.stationShape ??= stationShape(gpu.stationModel, (text) => sequence(hash(text))) : onBrain;
-    if (next !== shape) {
-      shape = next;
-      if (scene) lay();
-      if (preview) showPreview(preview);
-    }
+  // --- Bilder laden
+  /** Holt, was die Station in hell oder dunkel braucht. false: Inzwischen gilt die andere Fassung. */
+  async function dress(name) {
+    const files = await loadStation(name);
+    if (theme !== name || gl.isContextLost()) return false;
+    station ??= createStation({ gl, program, buffer, random: sequence }, files, model);
+    station.add(files);
+    station.setTheme(name);
+    dressed = name;
     return true;
   }
 
@@ -902,17 +618,16 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   /** Wie weit eine Stelle der Oberfläche zum Betrachter zeigt (1 = genau, unter 0 = abgewandt). */
   const facing = (p, n) => dot(unit(sub(eye, p)), n);
-  /** Dasselbe, aber unter 0, wenn auf der Station ein Ring oder der Kern davor steht */
+  /** Dasselbe, aber unter 0, wenn ein Ring oder der Kern davor steht */
   const seen = (p, n) => {
     const f = facing(p, n);
-    return f > 0 && shape.covered?.(p, n, eye) ? -0.2 : f;
+    return f > 0 && shape.covered(p, n, eye) ? -0.2 : f;
   };
 
   function visible(point) {
     if (pointState.shownGoal[point.gid] < 0.5 || pointState.markGoal[point.gid] < 0.2) return false;
     if (cam.glass > 0.5) return seen(point.p, point.n) > 0.05 || pointState.markGoal[point.gid] > 0.7 || point.kind !== 'page';
-    if (point.kind === 'raw') return point.p[1] < shape.bare;
-    return point.kind !== 'core' && seen(point.p, point.n) > 0.05;
+    return point.kind === 'raw' || point.kind !== 'core' && seen(point.p, point.n) > 0.05;
   }
 
   /** Punkt oder Bereich unter dem Zeiger. x, y: Anteile der Leinwand, w, h: ihre Größe in CSS-Pixeln. */
@@ -929,9 +644,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
   }
 
   function pickArea(x, y, w, h) {
-    const { slotsC } = model.head;
     let best = -1, distance = 26;
-    for (let s = 0; s < 2 * slotsC; s++) {
+    for (let s = 0; s < PAGES; s++) {
       const { p, n } = shape.seat(s), q = project(p), d = Math.hypot((q.x - x) * w, (q.y - y) * h);
       if (d < distance && seen(p, n) >= 0.12) {
         distance = d;
@@ -976,9 +690,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
 
   prepare();
   return {
-    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle, render, look, project, facing: seen, visible, pick, pickArea, mark, rings, setDay, setSkin,
-    get skin() { return skin; },
-    get shape() { return shape; },
+    gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape,
+    get dressed() { return dressed; },
     set warp(value) { warp = value; },
     get scene() { return scene; },
     get lost() { return gl.isContextLost(); },
@@ -997,11 +710,10 @@ export function createBrain(canvas, model, { still = false } = {}) {
     restore() {
       const old = scene;
       scene = null;
-      preview = station = null;
-      shape = onBrain;
+      preview = station = dressed = null;
       prepare();
       if (old) show(old);
-      if (skin !== 'gehirn') setSkin(skin).catch(() => {});
+      return dress(theme);
     },
   };
 }

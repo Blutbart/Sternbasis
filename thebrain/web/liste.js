@@ -1,4 +1,4 @@
-// Die Liste statt des Gehirns: ein Register wie im Buch. Sie versteht dieselben Aufrufe wie die Bühne (buehne.js).
+// Die Liste statt des Stations: ein Register wie im Buch. Sie versteht dieselben Aufrufe wie die Bühne (buehne.js).
 import { $, h, plural, show } from './basis.js';
 import { dot } from './bereich.js';
 import { areaColor } from './farben.js';
@@ -49,6 +49,6 @@ export function createList() {
     },
     pointTo: (point) => mark('gezeigt', point ? [point] : []),
     setWork: (on, points = []) => mark('neu', points),
-    preview: nothing, setGlass: nothing, setNames: nothing, setMotion: nothing, setTheme: nothing, setSkin: nothing, panelMoved: nothing,
+    preview: nothing, setGlass: nothing, setNames: nothing, setMotion: nothing, setTheme: nothing, panelMoved: nothing,
   };
 }

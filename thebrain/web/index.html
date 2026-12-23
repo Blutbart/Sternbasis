@@ -13,7 +13,7 @@
 <script type="module" src="/static/app.js"></script>
 </head>
 <body class="laedt">
-<canvas id="buehne" tabindex="0" role="img" aria-label="Dein Brain als dreidimensionales Gehirn. Drehen mit den Pfeiltasten, näher und weiter mit Plus und Minus. Alle Bereiche und Seiten erreichst du auch über die Namen, die Suche und die Liste."></canvas>
+<canvas id="buehne" tabindex="0" role="img" aria-label="Dein Brain als dreidimensionale Raumstation. Drehen mit den Pfeiltasten, näher und weiter mit Plus und Minus. Alle Bereiche und Seiten erreichst du auch über die Namen, die Suche und die Liste."></canvas>
 <svg id="linien" aria-hidden="true"></svg>
 <nav id="namen" aria-label="Bereiche"></nav>
 <div id="schilder" aria-hidden="true"></div>
@@ -21,7 +21,7 @@
 <header>
   <div class="marke"><b>The Brain</b><button id="wahl" class="wahl" type="button" aria-haspopup="menu"></button></div>
   <nav id="orte" aria-label="Orte">
-    <a href="#/" data-ort="gehirn">Gehirn</a>
+    <a href="#/" data-ort="station">Station</a>
     <a href="#/fragen" data-ort="fragen">Fragen</a>
     <a href="#/regeln" data-ort="regeln" class="nurmac">Regeln</a>
     <a href="#/pflege" data-ort="pflege" class="nurmac">Pflege</a>
@@ -30,7 +30,6 @@
     <a id="suchen" class="suchknopf" href="#/suche" aria-label="Suchen"><span>Suchen</span><kbd>⌘K</kbd></a>
     <a id="neues" class="rund nurmac" href="#/eingang" aria-label="Neues hineingeben" title="Neues hineingeben"></a>
     <button id="namenknopf" class="rund breit" type="button" aria-label="Namen anzeigen" title="Namen ein- oder ausblenden"></button>
-    <button id="skin" class="rund breit" type="button" aria-label="Als Sternenbasis zeigen" title="Gehirn oder Sternenbasis"></button>
     <button id="licht" class="rund breit" type="button" aria-label="Hell oder dunkel" title="Hell oder dunkel"></button>
     <button id="mehr" class="rund" type="button" aria-label="Mehr" title="Mehr" aria-haspopup="menu"></button>
   </div>
@@ -40,7 +39,7 @@
   <div id="lage" role="status"></div>
   <div id="leisten"></div>
   <div class="regler">
-    <label for="glas">Rinde</label><input id="glas" type="range" min="0" max="100" value="0" aria-label="Von der Rinde zu den Fasern überblenden"><label for="glas">Fasern</label>
+    <label for="glas">Hülle</label><input id="glas" type="range" min="0" max="100" value="0" aria-label="Von der Hülle zu den Leitungen überblenden"><label for="glas">Leitungen</label>
     <button id="zeitknopf" class="rund" type="button" aria-label="Zeitreise" title="Zeitreise"></button>
   </div>
   <div id="zeit" hidden></div>

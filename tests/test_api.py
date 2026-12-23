@@ -105,7 +105,7 @@ class AppTests(ApiBase):
     def test_everything_the_start_needs(self):
         app = self.get("/api/app")
         self.assertEqual(app["device"], "")
-        self.assertEqual(app["state"]["view"], "gehirn")
+        self.assertEqual(app["state"]["view"], "station")
         self.assertEqual(app["settings"]["model_ask"], "sonnet")
         self.assertEqual(app["error"], "")
         v = app["vaults"][0]

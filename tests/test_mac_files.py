@@ -94,12 +94,12 @@ class MacFilesTests(unittest.TestCase):
     # --- Fenster und Menüs ---------------------------------------------------------------------------------------
     def test_menu_leads_to_every_place(self):
         code = swift()
-        for title, place in (("Suchen", "#/suche"), ("Gehirn", "#/"), ("Fragen", "#/fragen"), ("Regeln", "#/regeln"), ("Pflege", "#/pflege"),
+        for title, place in (("Suchen", "#/suche"), ("Station", "#/"), ("Fragen", "#/fragen"), ("Regeln", "#/regeln"), ("Pflege", "#/pflege"),
                              ("Alle Seiten", "#/alle"), ("Einstellungen …", "#/einstellungen"), ("Neues Brain …", "#/neu"),
                              ("Ordner einbinden …", "#/neu/ordner")):
             self.assertIn(f'place("{title}", "{place}"', code)
         for title in ("In der Seite suchen", "Zufällige Seite", "Neues hineingeben …", "Neu einlesen",
-                      "Als Gehirn", "Als Liste", "Namen ein- oder ausblenden"):
+                      "Als Station", "Als Liste", "Namen ein- oder ausblenden"):
             self.assertIn(f'item("{title}"', code)
 
     def test_menu_shortcuts_are_unique(self):

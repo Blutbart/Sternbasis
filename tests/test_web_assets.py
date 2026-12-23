@@ -279,7 +279,7 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
             self.node("--check", self.web / name)
 
     def test_every_page_has_its_own_place_on_the_station(self):
-        """Dieselbe Nummer wie auf dem Gehirn, ein anderer Ort. Nachbarn bleiben beieinander, Wege nutzen die Brücken."""
+        """Oberfläche und Kern rechnen mit denselben Plätzen. Nachbarn bleiben beieinander, Wege nutzen die Brücken."""
         from thebrain import layout
         near = layout.seats().near
         folder = json.dumps(str(WEB / "sternenbasis"))
@@ -297,7 +297,7 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
           for (let i = 0; i < 3368; i += 7) {{
             const a = page(i);
             for (const b of [page((i * 31 + 5) % 3368), ...ends]) {{
-              const path = shape.route({{ a, b }}, [], a.p, b.p, null, () => 0.5);
+              const path = shape.route({{ a, b }}, a.p, b.p, () => 0.5);
               if (far(path[0], a.p) > 1e-6 || far(path.at(-1), b.p) > 1e-6 || !path.flat().every(Number.isFinite)) wrong++;
               path.forEach((p, k) => {{
                 if (k) longest = Math.max(longest, far(p, path[k - 1]));
@@ -367,10 +367,10 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual(out[3], [["pflege", ["Stell ", "Tag und", " Uhrzeit ein."]]])
         self.assertEqual(out[4], [])
 
-    def test_a_page_with_many_links_does_not_outshine_the_brain(self):
+    def test_a_page_with_many_links_does_not_outshine_the_others(self):
         """Hundert Fasern liegen am Anfang übereinander. Zusammen dürfen sie nur so kräftig sein wie ein gutes Dutzend."""
-        out = self.run_js("gehirn.js", "arrange", """(() => {
-          const place = { p: [1, 0, 0], n: [1, 0, 0] }, model = { head: { slotsC: 100 }, slots: Array(100).fill(place) };
+        out = self.run_js("raum.js", "arrange", """(() => {
+          const place = { p: [1, 0, 0], n: [1, 0, 0] }, model = { seats: Array(3700).fill(place) };
           const row = (name, i) => [name, name, 0, i, 1, 1, 1], pages = Array.from({ length: 103 }, (_, i) => row(`s${i}`, i));
           const links = [101, 102, 103, 1]; // zwei gewöhnliche, eine davon zum Kern
           for (let i = 1; i <= 100; i++) links.push(0, i);
@@ -381,11 +381,6 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertLess(out[1], 1, "zum Kern blasser")
         self.assertEqual(len(set(out[2:])), 1)
         self.assertTrue(8 < sum(out[2:]) < 20, sum(out[2:]))
-
-    def test_pages_get_a_place_on_the_model(self):
-        """Der Kern verteilt die Seiten, die Oberfläche setzt sie auf das 3D-Modell. Beide rechnen mit denselben Plätzen."""
-        head = json.loads((WEB / "modell" / "gehirn.json").read_text(encoding="utf-8"))
-        self.assertEqual((head["slotsC"], head["slotsB"]), (len(layout.seats().pos), layout.seats().back))
 
 
 if __name__ == "__main__":

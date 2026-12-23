@@ -417,6 +417,7 @@ export async function start({ port, cookie, hash = '', shell = null, before = ()
   document.body = $('body');
   document.activeElement = document.body;
   if (stage) $('#buehne').card = countingCard();
+  window.createImageBitmap = async () => ({}); // die Bilder der Station, ohne sie zu entpacken
   if (shell) window.webkit = { messageHandlers: { thebrain: { postMessage: (message) => shell.push(message) } } };
   entries[0].hash = hash;
   connect(port, cookie, device);

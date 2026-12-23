@@ -1,6 +1,6 @@
-// Die Bühne: Kamera, Namen am Rand, Schilder an den Punkten, Maus, Finger und Tasten. Gezeichnet wird in gehirn.js.
+// Die Bühne: Kamera, Namen am Rand, Schilder an den Punkten, Maus, Finger und Tasten. Gezeichnet wird in raum.js.
 import { $, clamp, h, plural, show, svgNode, today } from './basis.js';
-import { createBrain, lerp, loadModel, mix } from './gehirn.js';
+import { createSpace, lerp, loadModel, mix } from './raum.js';
 
 const PHONE = 820; // bis zu dieser Breite liegt die Tafel unten
 const REST = 25; // Sekunden nach der letzten Bewegung wird nicht mehr gezeichnet, das schont den Akku
@@ -19,20 +19,20 @@ const scaled = (p, s) => p.map((v) => v * s);
 /** open bekommt, was angeklickt wurde: { point } oder { area } oder null (daneben). lost: Die Grafikkarte ist weg oder (true) viel zu langsam. */
 export async function createStage({ open, lost }) {
   const canvas = $('#buehne'), panel = $('#tafel'), names = $('#namen'), lines = $('#linien'), tagBox = $('#schilder');
-  const brain = createBrain(canvas, await loadModel());
-  if (!brain) return null;
-  const { cam, goal } = brain;
+  const space = createSpace(canvas, await loadModel());
+  if (!space) return null;
+  const { cam, goal } = space;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const tags = Array.from({ length: TAGS }, () => h('div.seitenname', { hidden: true }));
   show(tagBox, tags);
 
   let scene = null, kind = 'home', data = null; // was gerade gezeigt wird
-  const stand = (name) => brain.shape.views[name]; // Blick auf das Gehirn oder die Station: home, rules, care, new
+  const stand = (name) => space.shape.views[name]; // Blick auf die Station: home, rules, care, new
   let view = stand('home'), zoom = 1, base = 4, middle = view.az, idle = 0; // Kamera: Ziel, eigener Zoom, Ruhezeit
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
-  let dress = 'gehirn', arrival = 0, fresh = true, hold = false; // welche Ansicht gewünscht ist, Rest des Anflugs beim Wechsel zur Station (1 bis 0), noch nichts gezeigt, Bild zurückhalten
+  let wanted = '', arrival = 0, shown = false; // hell oder dunkel, wie zuletzt gewünscht; Rest des Anflugs beim Start (1 bis 0); schon zu sehen
   let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
@@ -41,19 +41,19 @@ export async function createStage({ open, lost }) {
   const panelOpen = () => document.body.classList.contains('offen');
 
   // --- Kamera -----------------------------------------------------------------------------------------------------------
-  /** Platz, der dem Gehirn neben Tafel und Namen bleibt. */
+  /** Platz, der der Station neben Tafel und Namen bleibt. */
   function room() {
     const w = innerWidth, high = innerHeight, wide = panelOpen();
     if (phone()) return wide ? { x0: 14, x1: w - 14, y0: 84, y1: high * 0.4 - 6, tall: 1.95 } : { x0: 14, x1: w - 14, y0: 100, y1: high - 168, tall: 2.5 };
     if (wide) return { x0: 36, x1: w - panel.offsetWidth - 36, y0: 70, y1: high - 34, tall: 1.95 };
     const edge = withNames ? 236 : 72;
-    return { x0: edge, x1: w - edge, y0: 70, y1: high - 34 - (day === null ? 0 : brain.shape.foot ?? 0), tall: 2.12 };
+    return { x0: edge, x1: w - edge, y0: 70, y1: high - 34 - (day === null ? 0 : space.shape.foot), tall: 2.12 };
   }
 
   function aim(next = view, now = false) {
     view = { ...stand('home'), ...next };
-    const r = room(), pixels = Math.max(40, Math.min((r.x1 - r.x0) / brain.shape.wide, (r.y1 - r.y0) / (r.tall * brain.shape.tall)));
-    base = innerHeight / (2 * Math.tan(brain.field / 2) * pixels);
+    const r = room(), pixels = Math.max(40, Math.min((r.x1 - r.x0) / space.shape.wide, (r.y1 - r.y0) / (r.tall * space.shape.tall)));
+    base = innerHeight / (2 * Math.tan(space.field / 2) * pixels);
     middle = nearest(view.az, cam.az);
     Object.assign(goal, {
       az: middle, el: view.el, tx: view.at[0], ty: view.at[1], tz: view.at[2], dist: distance(),
@@ -116,7 +116,7 @@ export async function createStage({ open, lost }) {
         tags: [point, ...byDegree(others, TAGS - 1)] };
     },
     /** Eine Auswahl von Seiten: Treffer der Suche, gelesene oder gepflegte Seiten. also: dürfen schwächer mitleuchten,
-     *  front: dieser Seite wendet sich das Gehirn zu */
+     *  front: dieser Seite wendet sich das Bild zu */
     points({ points, also = [], front = null, glass = 0.55, rest = 0.06 }) {
       const way = front?.kind === 'page' ? { ...towards(front.look), at: scaled(front.p, 0.18) } : { ...stand('home'), el: 0.24 };
       if (!points) return { view: way, glass };
@@ -137,15 +137,15 @@ export async function createStage({ open, lost }) {
     flight = pointer = null;
     zoom = 1;
     if (!scene) return;
-    brain.stiffness = 3.4;
-    if (brain.preview && kind !== 'new') {
-      brain.showPreview(null);
+    space.stiffness = 3.4;
+    if (space.preview && kind !== 'new') {
+      space.showPreview(null);
       cam.fold = Math.min(cam.fold, 0.5);
     }
     const plan = PLANS[kind](what);
-    brain.focus = plan.focus ?? -1;
-    brain.hover = -1;
-    brain.mark(plan.marks ?? null, plan.rest, plan.links ?? null);
+    space.focus = plan.focus ?? -1;
+    space.hover = -1;
+    space.mark(plan.marks ?? null, plan.rest, plan.links ?? null);
     shownTags = plan.tags ?? [];
     goal.pages = kind === 'new' ? 0 : 1;
     goal.sleep = working && kind === 'care' ? 1 : 0;
@@ -170,8 +170,8 @@ export async function createStage({ open, lost }) {
     if (!path || !moves()) return;
     const forward = scene.links[near.number].a === from;
     flight = { path: forward ? path : [...path].reverse(), time: 0, long: 1.5, az: cam.az, el: cam.el, to: { ...stand('home'), ...target }, dist: goal.dist };
-    brain.travel(near.number, forward, flight.long);
-    brain.stiffness = 7.5;
+    space.travel(near.number, forward, flight.long);
+    space.stiffness = 7.5;
   }
 
   function flyOn(dt) {
@@ -184,11 +184,11 @@ export async function createStage({ open, lost }) {
     const spot = mix(scaled(p, 0.34 + 0.5 * high), f.to.at, e * e);
     [goal.tx, goal.ty, goal.tz] = spot;
     goal.dist = f.dist * (1 - 0.5 * high);
-    brain.warp = high;
+    space.warp = high;
     if (t < 1) return;
     flight = null;
-    brain.warp = 0;
-    brain.stiffness = 3.4;
+    space.warp = 0;
+    space.stiffness = 3.4;
     aim();
   }
 
@@ -211,9 +211,9 @@ export async function createStage({ open, lost }) {
       .map((area) => entry(area.name, areaText(area), `#/bereich/${encodeURIComponent(area.key)}`, area.anchors, area.index));
     if (scene.sources.length) {
       labels.push(entry('Quellen', plural(scene.sources.length, 'Auszug', 'Auszüge'), '#/quellen',
-        brain.shape.sources));
+        space.shape.sources));
     }
-    if (scene.originals.length) labels.push(entry('Originale', plural(scene.originalCount, 'Datei', 'Dateien'), '#/originale', brain.shape.originals));
+    if (scene.originals.length) labels.push(entry('Originale', plural(scene.originalCount, 'Datei', 'Dateien'), '#/originale', space.shape.originals));
   }
 
   function areaText(area) {
@@ -231,7 +231,7 @@ export async function createStage({ open, lost }) {
   }
 
   function hover(area) {
-    brain.hover = area;
+    space.hover = area;
     wake();
   }
 
@@ -239,9 +239,9 @@ export async function createStage({ open, lost }) {
     if (!named() || !labels.length) return;
     const w = innerWidth, high = innerHeight;
     const spots = labels.map((label) => {
-      const seen = (place) => (place.n ? brain.facing(place.p, place.n) : 1);
+      const seen = (place) => (place.n ? space.facing(place.p, place.n) : 1);
       for (const place of label.places) if (seen(place) > seen(label.place) + 0.15) label.place = place;
-      const q = brain.project(label.place.p);
+      const q = space.project(label.place.p);
       return { x: q.x * w, y: q.y * high, front: seen(label.place) };
     });
     if (!sides || Math.abs(sides.az - cam.az) > 0.42 || sides.w !== w) spreadLabels(spots, w);
@@ -298,9 +298,9 @@ export async function createStage({ open, lost }) {
     for (const point of list) {
       if (used >= TAGS) break;
       if (day !== null && point.born > day) continue;
-      const front = point.kind === 'core' || !point.n ? 1 : brain.facing(point.p, point.n), through = cam.glass > 0.5 && kind !== 'area';
+      const front = point.kind === 'core' || !point.n ? 1 : space.facing(point.p, point.n), through = cam.glass > 0.5 && kind !== 'area';
       if (front < 0.08 && !through && point !== pointer) continue;
-      const q = brain.project(point.p), x = q.x * w, y = q.y * high, tag = tags[used];
+      const q = space.project(point.p), x = q.x * w, y = q.y * high, tag = tags[used];
       if (tag.textContent !== point.title) {
         tag.textContent = point.title;
         tag.hidden = false;
@@ -328,7 +328,7 @@ export async function createStage({ open, lost }) {
   let drag = null;
   const place = (e) => [e.clientX / innerWidth, e.clientY / innerHeight, innerWidth, innerHeight];
   const pickable = () => scene && !flight && kind !== 'new';
-  const pointAt = (e) => brain.pick(...place(e), phone() || e.pointerType === 'touch' ? 24 : 15);
+  const pointAt = (e) => space.pick(...place(e), phone() || e.pointerType === 'touch' ? 24 : 15);
   const spread = () => {
     const [a, b] = [...fingers.values()];
     return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
@@ -362,7 +362,7 @@ export async function createStage({ open, lost }) {
     drag.y = e.clientY;
     if (drag.far < 5) return;
     canvas.classList.add('zieht');
-    brain.stiffness = 13;
+    space.stiffness = 13;
     pointer = null;
     drag.speed = lerp(drag.speed, -dx * k, 0.4);
     turnBy(-dx * k, dy * k * 0.8);
@@ -372,9 +372,9 @@ export async function createStage({ open, lost }) {
     canvas.classList.remove('zieht');
     if (drag && drag.far >= 5) {
       if (moves()) turnBy(drag.speed * 9, 0);
-      if (!flight) brain.stiffness = 3.4;
+      if (!flight) space.stiffness = 3.4;
     } else if (drag && e.type === 'pointerup' && pickable()) {
-      const point = pointAt(e), area = point ? -1 : brain.pickArea(...place(e));
+      const point = pointAt(e), area = point ? -1 : space.pickArea(...place(e));
       open(point ? { point } : area >= 0 ? { area } : null);
     }
     drag = null;
@@ -389,7 +389,7 @@ export async function createStage({ open, lost }) {
 
   function hoverAt(e) {
     const point = pointAt(e), through = cam.glass > 0.6 && kind !== 'home';
-    const area = point ? (point.kind === 'page' ? point.area : -1) : through ? -1 : brain.pickArea(...place(e));
+    const area = point ? (point.kind === 'page' ? point.area : -1) : through ? -1 : space.pickArea(...place(e));
     if (point !== pointer || kind === 'home') {
       pointer = point;
       hover(kind === 'home' ? area : -1);
@@ -422,7 +422,7 @@ export async function createStage({ open, lost }) {
   // --- Bildfolge --------------------------------------------------------------------------------------------------------------------------
   function size(share) {
     const scale = Math.min(devicePixelRatio || 1, 2) * share;
-    brain.resize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)));
+    space.resize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)));
   }
 
   function wake() {
@@ -442,18 +442,18 @@ export async function createStage({ open, lost }) {
     if (flight) flyOn(dt);
     else if (arrival > 0) {
       arrival = Math.max(0, arrival - dt / 1.4);
-      brain.warp = arrival ** 2;
+      space.warp = arrival ** 2;
     }
     sway(dt);
-    const moving = brain.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
+    const moving = space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
     size(moving ? quality : 1); // im Stillstand ein letztes Bild in voller Schärfe
     draw(dt);
     if (moving) frame = requestAnimationFrame(tick);
   }
 
   function draw(dt) {
-    if (hold) cam.fade = 0;
-    brain.render();
+    if (!shown) cam.fade = 0; // erst zeigen, wenn alle Bilder da sind
+    space.render();
     drawLabels(dt);
     drawTags();
   }
@@ -495,48 +495,53 @@ export async function createStage({ open, lost }) {
   });
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(lostTimer);
-    brain.restore();
+    space.restore().then(wake, () => lost());
     setDay(day);
     look(kind, data);
   });
 
   // --- Zeitreise -------------------------------------------------------------------------------------------------------------------------------
-  /** Zeigt den Stand dieses Tages. Mit dem Wissen wachsen auch die Windungen. null = heute.
+  /** Zeigt den Stand dieses Tages. Mit dem Wissen gehen die Fenster an. null = heute.
    *  fresh: Seiten, die gerade dazugekommen sind, sie bekommen ein Schild. */
   function setDay(next, fresh = []) {
     const bar = (day === null) !== (next === null); // die Zeitleiste kommt oder geht
     day = next;
     if (!scene) return;
-    if (bar && brain.shape.foot) aim();
+    if (bar) aim();
     if (kind === 'home') shownTags = fresh;
-    const counts = brain.setDay(day), all = scene.areas.reduce((n, area) => n + area.pages.length, 0);
-    goal.fold = day === null || !all ? 1 : 0.2 + 0.8 * Math.sqrt(counts.reduce((a, b) => a + b, 0) / all);
+    space.setDay(day);
     for (const label of labels) if (label.area >= 0) label.node.lastChild.textContent = areaText(scene.areas[label.area]);
     wake();
   }
 
-  let first = true;
+  /** Der erste Blick auf die Station: ein kurzer Anflug, sobald Inhalt und Bilder da sind */
+  function begin() {
+    if (shown || !scene || !space.dressed) return;
+    shown = true;
+    aim(view, true);
+    if (!moves()) return;
+    Object.assign(cam, { fold: 0, fade: 0, dist: goal.dist * 1.22, az: goal.az - 0.75, el: 0.42 });
+    arrival = 1;
+  }
+
   return {
     get lost() {
-      return brain.lost;
+      return space.lost;
     },
     setContent(next) {
       scene = next;
       if (!scene) return;
-      brain.show(scene);
+      space.show(scene);
       makeLabels();
       if (day !== null) setDay(day);
-      if (!first) return;
-      first = false;
-      aim(stand('home'), true);
-      if (moves()) Object.assign(cam, { fold: 0, fade: 0, dist: goal.dist * 1.22, az: goal.az - 0.75, el: 0.42 });
+      begin();
       wake();
     },
     look,
     setDay,
     /** Neues Brain: Aufteilung der Bereiche zeigen, noch ohne Seiten */
     preview(areas, region) {
-      brain.showPreview({ areas, region });
+      space.showPreview({ areas, region });
       shownTags = [];
       if (moves()) cam.fold = Math.min(cam.fold, 0.35);
       wake();
@@ -550,7 +555,7 @@ export async function createStage({ open, lost }) {
     /** Claude arbeitet: Das Bild bleibt in Bewegung, geänderte Seiten bekommen einen Ring. */
     setWork(on, points = []) {
       if (!scene) return;
-      brain.rings(points.map((p) => p.gid));
+      space.rings(points.map((p) => p.gid));
       if (on === working) return; // der Takt fragt alle paar Sekunden: Davon darf das Bild nicht wieder anlaufen
       working = on;
       goal.sleep = working && kind === 'care' ? 1 : 0;
@@ -572,34 +577,21 @@ export async function createStage({ open, lost }) {
       motion = on;
       wake();
     },
-    setTheme(theme) {
-      brain.palette(theme);
-      wake();
+    get ready() {
+      return Boolean(space.dressed);
     },
-    /** 'gehirn' oder 'station': nur ein anderes Bild, alles andere bleibt. Misslingt das Laden, bleibt das Gehirn stehen. */
-    async setSkin(name) {
-      const wanted = name === 'station' ? `station ${brain.theme}` : 'gehirn'; // hell und dunkel haben eigene Bilder
-      if (wanted === dress) return;
-      const other = name !== brain.skin;
-      dress = wanted;
-      hold = fresh && name === 'station'; // beim Start soll nicht erst kurz das Gehirn aufblitzen
-      fresh = false;
+    /** Hell und dunkel haben eigene Bilder. Bis sie da sind, bleibt die Station, wie sie war. */
+    async setTheme(theme) {
+      if (theme === wanted) return;
+      wanted = theme;
+      space.palette(theme);
       try {
-        if (!await brain.setSkin(name)) return;
-        if (other && scene && moves()) {
-          cam.fade = 0;
-          arrival = name === 'station' ? 1 : 0;
-        }
-        if (other && scene) { // auf der neuen Form sitzt alles woanders
-          makeLabels();
-          look(kind, data);
-        }
+        await space.dress(theme);
+        begin();
       } catch (error) {
-        await brain.setSkin('gehirn');
+        if (wanted === theme) wanted = '';
         throw error;
       } finally {
-        if (hold) cam.fade = moves() ? 0 : 1;
-        hold = false;
         wake();
       }
     },

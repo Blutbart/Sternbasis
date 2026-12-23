@@ -1,5 +1,5 @@
-// Die Ansicht „Sternenbasis“: Das Gehirn wird eine Ringstation im Orbit. Hier stehen Himmel, Schiffe und die Werte für
-// die Außenhaut. Wo Seiten und Verbindungen auf der Station liegen, steht in stationsbau.js, gezeichnet wird in gehirn.js.
+// Die Raumstation im Orbit: Himmel, Schiffe und die Werte für die Außenhaut. Wo Seiten und Verbindungen auf ihr liegen,
+// steht in stationsbau.js, den Ablauf je Bild bestimmt raum.js.
 // Die Bilder und Modelle dazu erzeugen die Programme in werkzeuge/sternenbasis.
 import { STATION_SHADERS } from './stationshader.js';
 
@@ -96,7 +96,7 @@ const models = () => once('modelle', async () => {
   const [head, data] = await Promise.all([fetched('modelle.json').then((r) => r.json()), fetched('modelle.bin.gz').then((r) => r.arrayBuffer())]);
   return { head, data };
 });
-const building = () => once('station', async () => {
+export const loadBuilding = () => once('station', async () => {
   const [head, data] = await Promise.all([fetched('station.json').then((r) => r.json()), fetched('station.bin.gz').then((r) => r.arrayBuffer())]);
   return { head, data };
 });
@@ -104,12 +104,12 @@ const building = () => once('station', async () => {
 /** Alles, was eine Fassung (hell oder dunkel) braucht, aus dem Netz holen. */
 export async function loadStation(theme) {
   const { scene } = LOOKS[theme], names = ['huelle-form', 'huelle-stoff', 'huelle-licht', 'nebel', 'mond', 'ringplanet', `planet-${scene}`, `rand-${scene}`];
-  const [station, geometry, ...images] = await Promise.all([building(), models(), ...names.map(image)]);
-  return { building: station, geometry, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
+  const [geometry, ...images] = await Promise.all([models(), ...names.map(image)]);
+  return { geometry, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
 }
 
 // --- Zeichnen ------------------------------------------------------------------------------------------------------------
-/** tools: Helfer aus gehirn.js (gl, program, buffer, random). files: Ergebnis von loadStation. model: die Station (stationsbau.js) */
+/** tools: Helfer aus raum.js (gl, program, buffer, random). files: Ergebnis von loadStation. model: die Station (stationsbau.js) */
 export function createStation({ gl, program, buffer, random }, files, model) {
   const programs = {}, textures = {}, empty = gl.createVertexArray();
   for (const [name, source] of Object.entries(STATION_SHADERS)) programs[name] = program(source);

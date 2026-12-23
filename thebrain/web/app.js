@@ -21,7 +21,7 @@ import { app, areaHref, choose, go, inBrain, isBrain, isDevice, loadInfo, loadSc
 
 /** Alle Orte. width: Breite der Tafel, nav: Eintrag oben, mac: nur am Mac, brain: nur in einem Brain. */
 const PLACES = {
-  gehirn: { nav: 'gehirn' },
+  station: { nav: 'station' },
   alle: { open: openArea, width: 440 },
   bereich: { open: openArea, width: 440 },
   quellen: { open: openShelf, width: 440 },
@@ -50,7 +50,7 @@ const scrolled = new Map(); // wie weit eine Liste gelesen war, wenn man zu ihr 
 const darkness = matchMedia('(prefers-color-scheme: dark)');
 
 function applyLook() {
-  const { theme: wanted, reading, names, motion, glass, skin } = look();
+  const { theme: wanted, reading, names, motion, glass } = look();
   const theme = wanted === 'system' ? (darkness.matches ? 'dark' : 'light') : wanted;
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.reading = reading;
@@ -58,17 +58,15 @@ function applyLook() {
   body.classList.toggle('ruhig', !motion);
   if (!small) tellShell('setAppearance', { theme: wanted }); // die Titelleiste passt sich an
   $('#namenknopf').setAttribute('aria-pressed', String(names));
-  body.classList.toggle('station', skin === 'station');
-  $('#skin').setAttribute('aria-pressed', String(skin === 'station'));
-  $('label[for=glas]').textContent = skin === 'station' ? 'Hülle' : 'Rinde';
-  $('#glas').setAttribute('aria-label', `Von der ${skin === 'station' ? 'Hülle' : 'Rinde'} zu den Fasern überblenden`);
   const { stage } = app;
   if (!stage) return;
-  stage.setTheme(theme);
-  stage.setSkin(skin)?.catch(() => notify('Die Sternenbasis ließ sich nicht laden. Du siehst weiter das Gehirn.'));
+  stage.setTheme(theme)?.catch(() => {
+    notify(`Die Bilder der Station ließen sich nicht laden.${stage.ready ? '' : ' Dein Brain steht jetzt als Liste da.'}`);
+    if (!stage.ready && app.stage === stage) setView('liste', false);
+  });
   stage.setMotion(motion);
   stage.setNames(names);
-  if (route().name === 'gehirn') stage.setGlass(glass / 100);
+  if (route().name === 'station') stage.setGlass(glass / 100);
 }
 
 export async function changeLook(changes) {
@@ -77,7 +75,6 @@ export async function changeLook(changes) {
 }
 
 const turnLight = () => changeLook({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
-const turnSkin = () => changeLook({ skin: look().skin === 'station' ? 'gehirn' : 'station' });
 const turnNames = () => changeLook({ names: !look().names });
 
 // --- Orte -----------------------------------------------------------------------------------------------------------------------
@@ -88,7 +85,7 @@ async function enter() {
   closeMenu();
   timeTravel.end();
   for (const a of $$('#orte a')) {
-    if (a.dataset.ort === (place.nav ?? 'gehirn')) a.setAttribute('aria-current', 'page');
+    if (a.dataset.ort === (place.nav ?? 'station')) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   body.classList.toggle('offen', Boolean(place.open));
@@ -118,8 +115,8 @@ async function enter() {
 }
 
 function placeOf(name) {
-  const place = PLACES[name] ?? PLACES.gehirn;
-  if (place.mac && isDevice()) return PLACES.gehirn;
+  const place = PLACES[name] ?? PLACES.station;
+  if (place.mac && isDevice()) return PLACES.station;
   if (place.brain && !isBrain()) return { ...place, open: chooseBrain };
   return place;
 }
@@ -173,14 +170,14 @@ function showContent() {
   loadNews();
 }
 
-// --- Klick auf das Gehirn -----------------------------------------------------------------------------------------------------------
+// --- Klick auf die Station -----------------------------------------------------------------------------------------------------------
 function openFromStage(hit) {
   if (hit?.point) go(hit.point.kind === 'raw' ? originalHref(hit.point.id) : pageHref(hit.point.id));
   else if (hit) go(areaHref(app.scene.areas[hit.area].key));
   else if (body.classList.contains('offen') && innerWidth > 820) go('#/');
 }
 
-/** In der Tafel über einem Verweis: Das Gehirn zeigt, wo die Seite sitzt, und im Text erscheint ein Vorblick. */
+/** In der Tafel über einem Verweis: Die Station zeigt, wo die Seite sitzt, und im Text erscheint ein Vorblick. */
 panel.addEventListener('pointerover', (e) => {
   const link = e.target.closest('[data-note]'), id = link?.dataset.note;
   app.stage?.pointTo(id ? app.scene.byId.get(id) ?? null : null);
@@ -358,9 +355,8 @@ function moreItems() {
   return [
     ...(gone('#wahl') ? [...brainItems(), null] : []),
     ...(gone('#licht') ? [['Namen anzeigen', turnNames, { on: look().names }],
-      [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight],
-      !list && ['Als Sternenbasis', turnSkin, { on: look().skin === 'station' }], null] : []),
-    ['Gehirn', () => setView('gehirn'), { on: !list }],
+      [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight], null] : []),
+    ['Station', () => setView('station'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
     ['Alle Seiten', '#/alle'],
@@ -385,12 +381,12 @@ async function readAgain() {
   pulse();
 }
 
-// --- Gehirn oder Liste -------------------------------------------------------------------------------------------------------------------------------
-let brainStage = null, listStage = null;
+// --- Station oder Liste -------------------------------------------------------------------------------------------------------------------------------
+let spaceStage = null, listStage = null;
 
 export async function setView(view, save = true) {
-  if (view === 'gehirn') brainStage ??= await createStage({ open: openFromStage, lost: (slow) => {
-    if (app.stage !== brainStage) return;
+  if (view === 'station') spaceStage ??= await createStage({ open: openFromStage, lost: (slow) => {
+    if (app.stage !== spaceStage) return;
     notify(slow ? 'Die Grafikkarte kommt nicht nach. Dein Brain steht jetzt als Liste da. Zurück geht es oben rechts im Menü.'
       : 'Die Grafikkarte antwortet nicht. Dein Brain steht jetzt als Liste da.');
     setView('liste', false);
@@ -398,11 +394,11 @@ export async function setView(view, save = true) {
     tellShell('jsError', { message: `3D: ${error.message}` });
     return null;
   });
-  if (view === 'gehirn' && !brainStage && save) notify('Dieses Gerät kann das 3D-Bild nicht zeigen. Du siehst dein Brain als Liste.');
-  if (view === 'gehirn' && brainStage?.lost && save) notify('Die Grafikkarte antwortet noch nicht. Dein Brain bleibt solange eine Liste.');
-  const flat = view === 'liste' || !brainStage || brainStage.lost;
+  if (view === 'station' && !spaceStage && save) notify('Dieses Gerät kann das 3D-Bild nicht zeigen. Du siehst dein Brain als Liste.');
+  if (view === 'station' && spaceStage?.lost && save) notify('Die Grafikkarte antwortet noch nicht. Dein Brain bleibt solange eine Liste.');
+  const flat = view === 'liste' || !spaceStage || spaceStage.lost;
   if (flat) listStage ??= createList();
-  app.stage = flat ? listStage : brainStage;
+  app.stage = flat ? listStage : spaceStage;
   body.classList.toggle('alsliste', flat);
   if (save) remember({ view }).catch((error) => notify(error.message));
   if (!app.scene) return;
@@ -434,12 +430,11 @@ function oneUp() {
 }
 
 function wireHeader() {
-  for (const [id, name] of [['#suchen', 'search'], ['#neues', 'plus'], ['#namenknopf', 'eye'], ['#skin', 'station'], ['#licht', 'light'], ['#mehr', 'menu'], ['#zeitknopf', 'clock']]) $(id).prepend(icon(name));
+  for (const [id, name] of [['#suchen', 'search'], ['#neues', 'plus'], ['#namenknopf', 'eye'], ['#licht', 'light'], ['#mehr', 'menu'], ['#zeitknopf', 'clock']]) $(id).prepend(icon(name));
   $('#wahl').addEventListener('click', (e) => openMenu(e.currentTarget, brainItems()));
   $('#mehr').addEventListener('click', (e) => openMenu(e.currentTarget, moreItems()));
   $('#namenknopf').addEventListener('click', turnNames);
   $('#licht').addEventListener('click', turnLight);
-  $('#skin').addEventListener('click', turnSkin);
   $('#zeitknopf').addEventListener('click', timeTravel.start); // nur ohne offene Tafel zu sehen
   $('#glas').addEventListener('input', (e) => app.stage.setGlass(e.target.value / 100));
   $('#glas').addEventListener('change', (e) => remember({ appearance: { glass: Number(e.target.value) } }).catch((error) => notify(error.message)));
@@ -498,7 +493,7 @@ async function start() {
     applyLook();
   }
   addEventListener('hashchange', enter);
-  if (!app.info.vaults.length && !isDevice() && route().name === 'gehirn') history.replaceState(null, '', '#/neu');
+  if (!app.info.vaults.length && !isDevice() && route().name === 'station') history.replaceState(null, '', '#/neu');
   await enter();
   body.classList.remove('laedt');
   if (app.info.error) notify(app.info.error);

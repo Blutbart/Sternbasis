@@ -64,7 +64,7 @@ function openBrainForm(room, { alive }) {
   let sketch = { areas: [], region: '' }, plan = null, turn = 0;
   const chips = h('div.faden'), below = h('div');
 
-  // --- Bereiche: Das Gehirn teilt sich beim Tippen auf ----------------------------------------------------------------------
+  // --- Bereiche: Die Station teilt sich beim Tippen auf ----------------------------------------------------------------------
   async function split(fresh = []) {
     const now = ++turn;
     try {

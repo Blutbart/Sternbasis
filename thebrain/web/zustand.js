@@ -1,13 +1,13 @@
 // Gemeinsamer Zustand der Oberfläche: welches Brain offen ist, was darin steht und was sich die App merkt.
 import { api, get } from './basis.js';
-import { arrange, loadModel } from './gehirn.js';
+import { arrange, loadModel } from './raum.js';
 
 export const app = {
   info: null, // Antwort von /api/app
   vault: null, // offener Ordner (aus info.vaults)
   brain: null, // offenes Brain (aus vault.brains)
   scene: null, // sein Inhalt mit Orten (siehe arrange)
-  stage: null, // Gehirn oder Liste
+  stage: null, // Station oder Liste
   runs: [], // Läufe, die gerade arbeiten
   waiting: [], // Neues, das noch auf das Einarbeiten wartet
 };
@@ -44,7 +44,7 @@ export function route() {
       return part;
     }
   });
-  return { name: name || 'gehirn', rest: rest.join('/'), query: new URLSearchParams(query) };
+  return { name: name || 'station', rest: rest.join('/'), query: new URLSearchParams(query) };
 }
 
 export function go(href) {
@@ -100,7 +100,7 @@ const EMPTY = { gen: '', region: '', areas: [], pages: [], core: [], sources: []
 
 let loads = 0;
 
-/** Lädt den Inhalt des offenen Brains. Ohne Ordner oder vor dem ersten Einlesen bleibt das Gehirn leer.
+/** Lädt den Inhalt des offenen Brains. Ohne Ordner oder vor dem ersten Einlesen bleibt die Station leer.
  *  false: Inzwischen wurde ein anderes Brain gewählt, dann zählt dessen Antwort. */
 export async function loadScene() {
   const turn = ++loads, ready = app.vault?.indexed && app.brain;

@@ -36,7 +36,7 @@ export function rich(text) {
   });
 }
 
-/** Eine Zeile, die zu einer Seite führt. Zeigt die Maus darauf, zeigt das Gehirn ihren Platz. */
+/** Eine Zeile, die zu einer Seite führt. Zeigt die Maus darauf, zeigt die Station ihren Platz. */
 export const pageRow = (page, right) => h('li', h('a.zeile', { href: pageHref(page.id), 'data-note': page.id }, h('b', page.title), right && h('span', right)));
 
 /** #/bereich/<Schlüssel> und #/alle */
@@ -99,7 +99,7 @@ export function openShelf(room, { name }) {
         shown += 500;
         draw();
       }, { kind: 'still' }),
-      name === 'originale' && scene.originalCount > scene.originals.length && h('p.leise', `Im Gehirn siehst du die ersten ${scene.originals.length} von ${plural(scene.originalCount, 'Datei', 'Dateien')}.`));
+      name === 'originale' && scene.originalCount > scene.originals.length && h('p.leise', `Auf der Station siehst du die ersten ${scene.originals.length} von ${plural(scene.originalCount, 'Datei', 'Dateien')}.`));
   }
 
   draw();

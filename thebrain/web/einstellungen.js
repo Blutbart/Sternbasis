@@ -89,7 +89,7 @@ function folders(box) {
       h('details', { open: opened.has(vault.id), ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](vault.id) }, h('summary', 'Einstellungen zu diesem Ordner'),
         field('Name in der App', vault.name, (name) => change({ name }), { maxlength: '80' }),
         h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: saving(settings.exclude.join('\n'), (text) => change({ exclude: lines(text) })) }),
-          h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann im Gehirn, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
+          h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
         tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), 'Das macht dein Mac selbst, nichts wird verschickt.'),
@@ -116,10 +116,9 @@ function appearance(box) {
   const now = look();
   show(box, choice('Farben', 'farben', [['system', 'Wie der Mac'], ['light', 'Hell'], ['dark', 'Dunkel']], now.theme, (theme) => changeLook({ theme })),
     choice('Schrift beim Lesen', 'schrift', [['small', 'Klein'], ['medium', 'Mittel'], ['large', 'Groß']], now.reading, (reading) => changeLook({ reading })),
-    choice('Bild deines Brains', 'bild', [['gehirn', 'Gehirn'], ['station', 'Sternenbasis']], now.skin, (skin) => changeLook({ skin })),
-    choice('Startansicht', 'ansicht', [['gehirn', 'Gehirn'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
-    tick('Namen am Gehirn zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur das Gehirn, praktisch, wenn jemand mitschaut.'),
-    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Das Gehirn steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'));
+    choice('Startansicht', 'ansicht', [['station', 'Station'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
+    tick('Namen an der Station zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur die Station, praktisch, wenn jemand mitschaut.'),
+    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Die Station steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'));
   return {};
 }
 

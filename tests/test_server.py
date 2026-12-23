@@ -123,21 +123,21 @@ class AnswerTests(ServerBase):
         self.assertEqual((r.getheader("Content-Length"), nothing), (str(len(data)), b""))
 
     def test_unchanged_files_are_not_sent_again(self):
-        r, data = self.c.ask("GET", "/static/modell/gehirn.json")
+        r, data = self.c.ask("GET", "/static/sternenbasis/station.json")
         self.assertEqual((r.getheader("Content-Type"), r.getheader("Cache-Control")), ("application/json; charset=utf-8", "no-cache"))
-        again, nothing = self.c.ask("GET", "/static/modell/gehirn.json", If_None_Match=r.getheader("ETag"))
+        again, nothing = self.c.ask("GET", "/static/sternenbasis/station.json", If_None_Match=r.getheader("ETag"))
         self.assertEqual((again.status, nothing), (304, b""))
-        self.assertEqual(self.c.status("GET", "/static/modell/gehirn.json", If_None_Match='"alt"'), 200)
+        self.assertEqual(self.c.status("GET", "/static/sternenbasis/station.json", If_None_Match='"alt"'), 200)
 
     def test_model_comes_packed(self):
         r, data = self.c.ask("GET", "/static/sternenbasis/mond.webp")
         self.assertEqual((r.status, r.getheader("Content-Type"), data[8:12]), (200, "image/webp", b"WEBP"))
-        r, data = self.c.ask("GET", "/static/modell/gehirn.bin.gz")
+        r, data = self.c.ask("GET", "/static/sternenbasis/station.bin.gz")
         self.assertEqual((r.getheader("Content-Encoding"), r.getheader("Content-Type")), ("gzip", "application/octet-stream"))
         self.assertGreater(len(gzip.decompress(data)), len(data))
 
     def test_nothing_outside_the_web_folder(self):
-        for path in ("/static/../server.py", "/static/%2e%2e%2fserver.py", "/static/", "/static/modell", "/static/modell/../../api.py"):
+        for path in ("/static/../server.py", "/static/%2e%2e%2fserver.py", "/static/", "/static/sternenbasis", "/static/sternenbasis/../../api.py"):
             self.assertEqual(self.c.status("GET", path), 404, path)
 
     def test_files_of_the_folder(self):
@@ -232,7 +232,7 @@ class DeviceServerTests(ServerBase):
 
     def test_page_is_open_but_nothing_else(self):
         self.assertEqual(self.guest.status("GET", "/"), 200)
-        self.assertEqual(self.guest.status("GET", "/static/modell/gehirn.json"), 200)
+        self.assertEqual(self.guest.status("GET", "/static/sternenbasis/station.json"), 200)
         status, got = self.guest.json("GET", "/api/app")
         self.assertEqual((status, got["error"]), (401, "Dieses Gerät ist nicht gekoppelt."))
         self.assertEqual(Client(self.ports[0], TOKEN, self.host).status("GET", "/api/app"), 401, "der Schlüssel des Macs gilt hier nicht")

@@ -1,4 +1,4 @@
-// Zeitreise: Ein Regler lässt das Gehirn von der ersten Seite bis heute wachsen.
+// Zeitreise: Ein Regler lässt die Station von der ersten Seite bis heute wachsen.
 import { $, h, icon, longDate, plural, show, today } from './basis.js';
 import { app, pages } from './zustand.js';
 

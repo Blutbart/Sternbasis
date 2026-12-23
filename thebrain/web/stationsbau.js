@@ -1,8 +1,8 @@
-// Der Bau der Sternenbasis: eine Ringstation statt der Gehirnform. Hier steht, wo Seiten, Quellen, Kernseiten und Originale
-// auf ihr sitzen und welchen Weg die Verbindungen durch Ringe, Brücken und Kern nehmen. Die Nummer einer Seite bleibt
-// dieselbe wie auf dem Gehirn (layout.py), nur der Ort dazu ist ein anderer. Das Modell erzeugt werkzeuge/sternenbasis/station.py.
+// Der Bau der Raumstation: wo Seiten, Quellen, Kernseiten und Originale auf ihr sitzen und welchen Weg die Verbindungen
+// durch Ringe, Brücken und Kern nehmen. Welche Nummer eine Seite hat, bestimmt der Kern (layout.py). Das Modell erzeugt
+// werkzeuge/sternenbasis/station.py.
 const STORE = 65534; // Lager der Quellen unten im Kern. Darüber: ohne Bereich
-const PAGES = 3368;
+export const PAGES = 3368; // Plätze für Seiten, gerade Nummern auf der einen Hälfte, ungerade auf der anderen
 const DOCKING = 1.10, LIVING = 0.60; // Radien der beiden Ringe
 const ARMS = [ // Mittellinie der Arme (Abstand, Höhe): gerade Nummern nach oben, ungerade nach unten
   [[1.105, 0.02], [1.185, 0.16], [1.205, 0.34], [1.150, 0.52], [1.035, 0.67], [0.880, 0.780]],
@@ -46,7 +46,7 @@ export function unpackStation({ points, indices, places, scale }, data) {
   return { vertices: bytes, index, slot, seats, scale };
 }
 
-/** Bereich je Punkt des Netzes (Nummern wie in gehirn.js: store für das Lager, neutral ohne Bereich) */
+/** Bereich je Punkt des Netzes (Nummern wie in raum.js: store für das Lager, neutral ohne Bereich) */
 export function stationRegions(slot, region, { store, neutral }) {
   const out = new Uint8Array(slot.length);
   for (let i = 0; i < slot.length; i++) {
@@ -138,7 +138,7 @@ function even(points) {
   return out;
 }
 
-function route({ a, b }, areas, from, to, near, R) {
+function route({ a, b }, from, to, R) {
   const wobble = [R(), R(), R()].map((v, i) => (v + R() - 1) * (i === 1 ? 0.034 : 0.044)); // jede Faser hat ihre Spur im Gang
   const start = entry(a), end = entry(b), way = distance(from, to) < 0.16 && a.kind !== 'raw' && a.kind !== 'core'
     ? [from.map((v, c) => (v + to[c]) / 2 - (a.n[c] + b.n[c]) * 0.022)] // Nachbarn: ein kurzer Bogen unter der Hülle
@@ -169,12 +169,12 @@ function covered(p, n, eye) {
   return false;
 }
 
-// --- Bauplan für gehirn.js ---------------------------------------------------------------------------------------------------------------
-/** Alles, was gehirn.js und buehne.js über die Form wissen müssen (Gegenstück: brainShape in gehirn.js) */
+// --- Bauplan für raum.js ---------------------------------------------------------------------------------------------------------------
+/** Alles, was raum.js und buehne.js über die Form wissen müssen */
 export function stationShape(model, random) {
   const seat = (number) => ({ ...model.seats[number], side: number % 2 ? -1 : 1 });
   return {
-    name: 'station', seat, route, covered, steps: 44, bare: -0.66,
+    seat, route, covered, steps: 44,
     source: (number) => seat(PAGES + number),
     core: (i) => ({ p: CORE[i % 4], n: [0, 1, 0] }),
     look: viewOf,

@@ -38,7 +38,7 @@ class WindowBase(ServerBase):
     def window(self, code: str, hash: str = "", mac: bool = False, before: str = "", stage: bool = False,
                device: bool = False):
         """Startet die App bei hash und führt code darin aus. Liefert, was code zurückgibt. mac: im Fenster der Mac-App,
-        before: läuft, sobald die Bausteine geladen sind, noch vor der ersten Antwort des Kerns. stage: mit Gehirn statt Liste,
+        before: läuft, sobald die Bausteine geladen sind, noch vor der ersten Antwort des Kerns. stage: mit Station statt Liste,
         device: als wäre es ein gekoppeltes iPhone."""
         start = {"port": self.c.port, "cookie": f"tb_{self.c.port}={TOKEN}", "hash": hash, "stage": stage, "device": device}
         script = self.web / "ablauf.mjs"
@@ -329,7 +329,7 @@ class NewBrainTests(WindowBase):
 
 
 class StageTests(WindowBase):
-    """Das Gehirn mit einer Grafikkarte, die nur mitzählt."""
+    """Die Station mit einer Grafikkarte, die nur mitzählt."""
     REST = """let time = 0;
 performance.now = () => time;
 const card = $('#buehne').card;
@@ -367,40 +367,34 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
           return [await click({ button: 2 }), await click({ ctrlKey: true }), await click()];""", "#/alle", stage=True)
         self.assertEqual(out, ["#/alle", "#/alle", "#/"])
 
-    STATION = """window.createImageBitmap = async () => ({});
-const saved = async () => (await (await fetch('/api/app')).json()).state.appearance.skin;
-const shown = () => $('#skin').getAttribute('aria-pressed');
-"""
+    LOADED = "const loaded = (name) => asked.filter((a) => a.endsWith(`${name}.webp`)).length;\n"
 
-    def test_brain_or_station(self):
-        """Nur das Bild wechselt. Die Wahl bleibt gespeichert, und hell und dunkel laden ihre eigenen Bilder."""
-        out = self.window(self.STATION + """const seen = [shown()], loaded = (name) => asked.filter((a) => a.endsWith(`${name}.webp`)).length;
-          press('Als Sternenbasis zeigen');
-          await until(async () => await saved() === 'station');
-          await quiet();
-          seen.push(shown(), text('label[for=glas]'), loaded('planet-tag'), loaded('planet-nacht'));
-          press('Hell oder dunkel');
-          await until(() => loaded('planet-nacht') === 1);
-          await quiet();
-          seen.push(loaded('mond'), location.hash, $$('#namen .bereich').length > 0);
-          press('Als Sternenbasis zeigen');
-          await until(async () => await saved() === 'gehirn');
-          await quiet();
-          return [...seen, shown(), text('label[for=glas]'), text('#meldung')];""", stage=True)
-        self.assertEqual(out[:-1], ["false", "true", "Hülle", 1, 0, 1, "", True, "false", "Rinde"])
+    def test_light_and_dark_have_their_own_pictures(self):
+        """Geladen wird nur, was gerade zu sehen ist, und jedes Bild nur einmal."""
+        out = self.window(self.LOADED + """const seen = [loaded('planet-tag'), loaded('planet-nacht'), $$('#namen .bereich').length > 0];
+          for (const planet of ['planet-nacht', 'planet-tag']) {
+            press('Hell oder dunkel');
+            await until(() => loaded(planet) === 1);
+            await quiet();
+          }
+          return [...seen, loaded('planet-nacht'), loaded('planet-tag'), loaded('mond'), location.hash, text('#meldung')];""", stage=True)
+        self.assertEqual(out[:-1], [1, 0, True, 1, 1, 1, ""])
         self.assertFalse(out[-1])
 
-    def test_without_its_pictures_the_brain_stays(self):
-        out = self.window(self.STATION + """window.createImageBitmap = async () => { throw new Error('kaputt'); };
-          press('Als Sternenbasis zeigen');
+    BROKEN = "window.createImageBitmap = async () => { throw new Error('kaputt'); };"
+
+    def test_without_its_pictures_there_is_the_list(self):
+        out = self.window("""await until(() => text('#meldung'));
+          return [text('#meldung'), document.body.classList.contains('alsliste')];""", before=self.BROKEN, stage=True)
+        self.assertIn("als Liste", out[0])
+        self.assertTrue(out[1])
+
+    def test_when_the_other_pictures_are_missing_the_station_stays(self):
+        out = self.window(self.BROKEN + """press('Hell oder dunkel');
           await until(() => text('#meldung'));
-          await quiet();
-          const before = $('#buehne').card.pictures;
-          TheBrain.go('#/alle');
-          await quiet();
-          return [text('#meldung'), $('#buehne').card.pictures > before, document.body.classList.contains('alsliste')];""", stage=True)
-        self.assertIn("weiter das Gehirn", out[0])
-        self.assertEqual(out[1:], [True, False])
+          return [text('#meldung'), document.body.classList.contains('alsliste')];""", stage=True)
+        self.assertNotIn("Liste", out[0])
+        self.assertFalse(out[1])
 
     def test_the_graphics_card_may_come_back_later(self):
         out = self.window("""const card = $('#buehne').card, list = () => document.body.classList.contains('alsliste');
@@ -409,7 +403,7 @@ const shown = () => $('#skin').getAttribute('aria-pressed');
           for (const back of [false, true]) {
             await TheBrain.setView('liste');
             card.gone = !back;
-            await TheBrain.setView('gehirn');
+            await TheBrain.setView('station');
             await quiet();
             seen.push(list());
           }
@@ -429,14 +423,14 @@ await quiet();
           const shown = [list(), text('#meldung')], before = card.pictures;
           film(5);
           const behind = card.pictures - before;
-          await TheBrain.setView('gehirn');
+          await TheBrain.setView('station');
           await quiet();
           film(1);
           return [...shown, behind, card.pictures > before, list()];""", stage=True)
         self.assertEqual(out[0], True)
         self.assertIn("kommt nicht nach", out[1])
         self.assertEqual(out[2], 0, "hinter der Liste wird nichts gezeichnet")
-        self.assertEqual(out[3:], [True, False], "wer das Gehirn wieder wählt, bekommt es")
+        self.assertEqual(out[3:], [True, False], "wer die Station wieder wählt, bekommt sie")
 
     def test_a_window_that_freezes_again_and_again_leaves_the_list(self):
         """Zwischen den Aussetzern läuft das Bild flüssig, im Mittel sieht alles gut aus. So war es in Safari auf einem Mac im CI."""
