@@ -371,6 +371,29 @@ await quiet();
         self.assertEqual(out[2], 0, "hinter der Liste wird nichts gezeichnet")
         self.assertEqual(out[3:], [True, False], "wer das Gehirn wieder wählt, bekommt es")
 
+    def test_a_window_that_freezes_again_and_again_leaves_the_list(self):
+        """Zwischen den Aussetzern läuft das Bild flüssig, im Mittel sieht alles gut aus. So war es in Safari auf einem Mac im CI."""
+        out = self.window(self.JAM + """for (let i = 0; i < 3; i++) {
+            film(1);
+            slow(7000, 1);
+          }
+          await quiet();
+          return list();""", stage=True)
+        self.assertTrue(out)
+
+    def test_old_jams_do_not_count(self):
+        out = self.window(self.JAM + """for (let i = 0; i < 4; i++) {
+            slow(7000, 1);
+            TheBrain.go(i % 2 ? '#/alle' : '#/');
+            await quiet();
+            film(20);
+            TheBrain.go(i % 2 ? '#/' : '#/alle');
+            await quiet();
+            film(20);
+          }
+          return list();""", stage=True)
+        self.assertFalse(out, "höchstens zwei in einer Minute")
+
     def test_a_short_jam_keeps_the_brain(self):
         out = self.window(self.JAM + """film(1);
           slow(7000, 1);

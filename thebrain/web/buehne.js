@@ -35,7 +35,7 @@ export async function createStage({ open, lost }) {
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
-  let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = 0;
+  let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
   const moves = () => motion && !reduced.matches;
@@ -455,19 +455,19 @@ export async function createStage({ open, lost }) {
 
   /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher.
    *  30 Bilder je Sekunde sind in Ordnung: So viele erlaubt Safari im Stromsparmodus höchstens.
-   *  false: Auch mit der kleinsten Auflösung steht das Bild fast. Dann stünde auch alles andere im Fenster. */
+   *  false: Das Bild stand dreimal in einer Minute, auch mit der kleinsten Auflösung. Dann steht auch alles andere im Fenster. */
   function measure(long, now) {
     sum += Math.min(long, 2000); // eine einzelne lange Pause sagt nicht mehr aus
-    if (++frames < 24 && sum < 2000) return true;
-    const average = sum / frames;
+    if (++frames < 24 && sum < 2000 && long < 1500) return true;
+    const average = sum / frames, jam = average > 400 || long > 1500;
     sum = frames = 0;
-    jams = average > 400 ? jams + 1 : 0;
-    if (jams === 3) {
-      jams = 0;
+    if (jam) jams = [...jams.filter((at) => now - at < 60000), now];
+    if (jams.length > 2) {
+      jams = [];
       return false;
     }
     if (average > 40 && quality > 0.45) {
-      quality = jams ? 0.45 : Math.max(0.45, quality * 0.82);
+      quality = jam ? 0.45 : Math.max(0.45, quality * 0.82);
       slowUntil = now + 20000;
     } else if (average < 19 && quality < 1 && now > slowUntil) quality = Math.min(1, quality * 1.15);
     return true;
