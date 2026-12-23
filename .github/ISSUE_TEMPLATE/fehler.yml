@@ -13,7 +13,7 @@ body:
     id: app_version
     attributes:
       label: App-Version / App version
-      description: Menü *The Brain 2.0 → Über The Brain 2.0* / menu *The Brain 2.0 → About*
+      description: Menü *Sternbasis → Über Sternbasis* / menu *Sternbasis → About*
       placeholder: z. B. / e.g. 1.0.0
     validations:
       required: true

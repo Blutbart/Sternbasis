@@ -1,12 +1,12 @@
 # Mithelfen
 
-Danke, dass du The Brain 2.0 besser machen willst! *English version below.*
+Danke, dass du Sternbasis besser machen willst! *English version below.*
 
 ## Wie du helfen kannst
 
 - **Fehler melden:** unter *Issues → New issue → Fehler melden*. Bitte App-Version, macOS-Version, Schritte und den Text der Meldung angeben.
 - **Wünsche und Ideen:** konkrete Vorschläge als Issue *Wunsch oder Idee*, lose Ideen und Fragen in den **Discussions**.
-- **Zeig dein Brain:** Bildschirmfotos deines Gehirns oder deiner Regeln in den Discussions helfen anderen beim Einstieg. Mit dem Auge oben rechts blendest du die Namen aus.
+- **Zeig dein Brain:** Bildschirmfotos deiner Station oder deiner Regeln in den Discussions helfen anderen beim Einstieg. Mit dem Auge oben rechts blendest du die Namen aus.
 - **Code und Doku:** Pull Requests sind willkommen. Bei größeren Änderungen bitte vorher ein Issue oder eine Diskussion eröffnen, damit wir die Richtung abstimmen.
 
 **Keine persönlichen Daten:** Notizinhalte, Namen, Zugangsdaten, Tokens und Server-Adressen gehören nicht in Issues, Bildschirmfotos oder Commits. Sicherheitslücken bitte privat melden (Reiter *Security*).
@@ -15,7 +15,7 @@ Danke, dass du The Brain 2.0 besser machen willst! *English version below.*
 
 Änderungen sollten zu diesen Grundsätzen passen:
 
-1. **Markdown ist die einzige Wahrheit.** Gehirn, Suche und Zeitreise sind daraus abgeleitet und jederzeit neu erzeugbar. Originale in `raw/` ändert niemand, gelöscht wird nur auf Klick und nur in den macOS-Papierkorb.
+1. **Markdown ist die einzige Wahrheit.** Station, Suche und Zeitreise sind daraus abgeleitet und jederzeit neu erzeugbar. Originale in `raw/` ändert niemand, gelöscht wird nur auf Klick und nur in den macOS-Papierkorb.
 2. **Füttern, fragen, pflegen.** Was nicht dazu beiträgt, dass ein Brain gut wird und gut bleibt, gehört nicht in die App.
 3. **Lokal.** Keine eigene Cloud, kein Konto bei uns. KI läuft nur über Claude Code und das Abo des Nutzers.
 4. **Der Mensch entscheidet, die KI pflegt.** Vor jedem Lauf und jeder Änderung entsteht eine Sicherung, danach lässt sich alles zurücknehmen. Regeln ändern sich nur mit Vorher/Nachher und einem Klick.
@@ -46,7 +46,7 @@ Für einen Pull Request:
 
 # Contributing (English)
 
-Thanks for helping to improve The Brain 2.0! The app and its documentation are mainly in German, but issues, discussions and pull requests in English are welcome.
+Thanks for helping to improve Sternbasis! The app and its documentation are mainly in German, but issues, discussions and pull requests in English are welcome.
 
 - **Bugs:** *Issues → New issue → Bug report*, with app version, macOS version, steps and the on-screen message.
 - **Ideas:** concrete proposals as a *Feature request*, loose ideas and questions in **Discussions**.

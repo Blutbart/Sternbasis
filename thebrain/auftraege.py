@@ -29,7 +29,7 @@ WORK_SCHEMA = {
 def _head(today: str) -> str:
     return f"""Du pflegst das Brain in diesem Ordner. Lies zuerst `AGENTS.md`, dort stehen die Regeln, und halte dich daran. Fehlt die Datei, gilt: Originale in `raw/` bleiben unverändert, das Wissen steht in `wiki/`, gelöscht wird nichts.
 
-Dieser Auftrag kommt aus der App „The Brain“, der Nutzer hat ihn bestätigt. Es liest niemand mit: Frag nicht zurück und leg keinen Plan zur Freigabe vor, sondern erledige den Auftrag. Eine Vorgabe wie „erst abstimmen“ gilt hier als erfüllt.
+Dieser Auftrag kommt aus der App „Sternbasis“, der Nutzer hat ihn bestätigt. Es liest niemand mit: Frag nicht zurück und leg keinen Plan zur Freigabe vor, sondern erledige den Auftrag. Eine Vorgabe wie „erst abstimmen“ gilt hier als erfüllt.
 
 - Du kannst lesen, suchen, Seiten ändern und neue anlegen. Umbenennen und ins Archiv legen erledigt die App nach deinem Lauf: Nenne es unter `verschieben`. Bei einem neuen Dateinamen passt du vorher die Verweise auf den anderen Seiten an, im Archiv bleibt der Dateiname gleich.
 - `raw/`, `AGENTS.md` und `CLAUDE.md` sind für dich gesperrt.

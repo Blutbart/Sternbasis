@@ -138,7 +138,7 @@ class PageTests(unittest.TestCase):
             out = io.StringIO()
             with redirect_stdout(out):
                 self.assertEqual(main(["hilfe", d]), 0)
-            target = Path(d) / "The Brain 2.0 Hilfe.html"
+            target = Path(d) / "Sternbasis Hilfe.html"
             self.assertEqual(target.read_text(encoding="utf-8"), page)
             self.assertIn("Hilfe geschrieben", out.getvalue())
 

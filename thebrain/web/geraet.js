@@ -15,7 +15,7 @@ export function pairing(panel, text) {
   const given = decodeURIComponent(/^#koppeln=(.+)$/.exec(location.hash)?.[1] ?? '');
   const code = h('input.eingabe.code', { type: 'text', value: given, placeholder: 'ABCD-EFGH', autocapitalize: 'characters', autocomplete: 'one-time-code', spellcheck: 'false', maxlength: '9' });
   const name = h('input.eingabe', { type: 'text', value: kind(), maxlength: '40' });
-  open(panel, h('h1', 'The Brain'), h('p', given ? 'Fast fertig. Gib dem Gerät noch einen Namen, damit du es am Mac wiedererkennst.' : text),
+  open(panel, h('h1', 'Sternbasis'), h('p', given ? 'Fast fertig. Gib dem Gerät noch einen Namen, damit du es am Mac wiedererkennst.' : text),
     !given && h('p.leise', 'Öffne am Mac Einstellungen, iPhone und iPad, und klick auf „Gerät koppeln“. Dort steht der Code.'),
     h('label.feld', h('span', 'Code vom Mac'), code), h('label.feld', h('span', 'Name dieses Geräts'), name),
     h('div.reihe', button('Koppeln', async () => {
@@ -33,8 +33,8 @@ export function welcome(panel) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    open(panel, icon('phone'), h('h1', 'Gekoppelt'), h('p', 'Leg The Brain auf den Home-Bildschirm. Dann öffnet es sich wie eine App, ohne Leisten.'),
-      h('ol.anleitung', h('li', 'Tippe in Safari auf „Teilen“.'), h('li', 'Wähl „Zum Home-Bildschirm“ und dann „Hinzufügen“.'), h('li', 'Öffne The Brain ab jetzt von dort.')),
+    open(panel, icon('phone'), h('h1', 'Gekoppelt'), h('p', 'Leg die Sternbasis auf den Home-Bildschirm. Dann öffnet sie sich wie eine App, ohne Leisten.'),
+      h('ol.anleitung', h('li', 'Tippe in Safari auf „Teilen“.'), h('li', 'Wähl „Zum Home-Bildschirm“ und dann „Hinzufügen“.'), h('li', 'Öffne die Sternbasis ab jetzt von dort.')),
       h('div.reihe', button('Weiter zum Brain', async () => {
         clean();
         document.body.classList.remove('offen', 'allein');

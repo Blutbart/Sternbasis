@@ -244,7 +244,7 @@ class MacFilesTests(unittest.TestCase):
     def test_install_registers_app(self):
         # Nach dem Kopieren bei macOS anmelden (open -a, Spotlight, Launchpad)
         inst = read("build.sh").split('if [ "$INSTALL" = 1 ]; then', 1)[1]
-        self.assertIn('"$LSREG" -f "$TARGET/The Brain 2.0.app"', inst)
+        self.assertIn('"$LSREG" -f "$TARGET/Sternbasis.app"', inst)
         self.assertLess(inst.index("ditto"), inst.index('"$LSREG" -f'))
 
     def test_python_env_complete(self):
@@ -304,6 +304,16 @@ class CommunityFilesTests(unittest.TestCase):
 
     def _read(self, rel):
         return (self.ROOT / rel).read_text(encoding="utf-8")
+
+    def test_the_former_name_is_only_left_where_it_is_needed(self):
+        """Die App hieß „The Brain 2.0“. So heißen noch der Datenordner und die Marken in Ordnern der Nutzer, dazu kommt der Hinweis zum Umstieg."""
+        allowed = {"thebrain/config.py", "thebrain/vorlagen.py", "thebrain/catalog.py", "mac/build.sh", "thebrain/web/hilfe.html",
+                   "README.md", "README.en.md", ".github/release-text.md"}
+        files = [p for where in ("thebrain", "mac", ".github") for p in (self.ROOT / where).rglob("*")] + list(self.ROOT.glob("*.md"))
+        found = {p.relative_to(self.ROOT).as_posix() for p in files if p.is_file() and p.suffix in {".py", ".js", ".html", ".css", ".md", ".sh", ".swift", ".plist", ".yml"}
+                 and "The Brain" in p.read_text(encoding="utf-8")}
+        self.assertEqual(found - allowed, set())
+        self.assertIn("<h1>Sternbasis</h1>", self._read("thebrain/web/hilfe.html"))
 
     def test_readmes_link_each_other(self):
         self.assertIn("(README.en.md)", self._read("README.md"))

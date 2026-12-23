@@ -94,7 +94,7 @@ function folders(box) {
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
         tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), 'Das macht dein Mac selbst, nichts wird verschickt.'),
-        tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), 'Für Programme ohne The Brain. Claude braucht sie nicht.'),
+        tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), 'Für Programme ohne Sternbasis. Claude braucht sie nicht.'),
         field('Ordner für Korrekturen', settings.comment_dir, (name) => change({ comment_dir: name }), { below: 'Entsteht erst, wenn du eine Korrektur meldest.' })),
       h('div.reihe', button('Neu einlesen', async () => {
         await post(`${vaultUrl(vault.id)}/index`);
@@ -148,7 +148,7 @@ function claude(box, { alive }) {
     }
     show(status, h('ul.pruef', h('li', icon('check'), h('div', h('b', 'Gefunden'), h('p.leise', [found.version, found.path].filter(Boolean).join(', ')))),
       found.angemeldet === false ? h('li.offen', icon('open'), h('div', h('b', 'Nicht angemeldet'), h('p.leise', 'Öffne das Terminal, gib „claude /login“ ein und melde dich mit deinem Abo an.'), h('div.reihe', button('Befehl kopieren', () => copy('claude /login'), { kind: 'still' }))))
-        : found.angemeldet && h('li', icon('check'), h('div', h('b', 'Angemeldet'), h('p.leise', 'The Brain nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.')))));
+        : found.angemeldet && h('li', icon('check'), h('div', h('b', 'Angemeldet'), h('p.leise', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.')))));
   }
 
   show(box, h('p', 'Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.'), status,
@@ -160,7 +160,7 @@ function claude(box, { alive }) {
     field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
     tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
     h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
-      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht The Brain selbst', spellcheck: 'false' })));
+      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })));
   check();
   return {};
 }
@@ -173,7 +173,7 @@ async function backups(box, { rest: id, alive }) {
   async function draw() {
     const { keep, backups: list } = await get(inVault('backups'));
     if (!alive()) return;
-    show(box, h('p', 'Vor jedem Lauf und vor jeder Änderung sichert The Brain die Seiten auf diesem Mac. Hier holst du einen alten Stand zurück.'), whichFolder(draw),
+    show(box, h('p', 'Vor jedem Lauf und vor jeder Änderung sichert Sternbasis die Seiten auf diesem Mac. Hier holst du einen alten Stand zurück.'), whichFolder(draw),
       list.length ? h('ul.liste', list.map((b) => h('li', h('a.treffer', { href: `#/einstellungen/sicherungen/${b.id}` }, h('b', upperFirst(moment(b.created))), h('span', plural(b.count, 'Datei', 'Dateien')), b.reason && h('p', upperFirst(b.reason))))))
         : h('p.leise', 'Noch keine Sicherung.'),
       h('div.reihe', button('Jetzt sichern', () => make(false)), button('Im Finder zeigen', () => post(inVault('backups/folder')), { kind: 'still' })),
@@ -281,7 +281,7 @@ async function devices(box, { alive }) {
 
   function draw() {
     show(box, h('p', 'Dein Mac stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
-      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), 'Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und The Brain laufen.'),
+      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), 'Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und Sternbasis laufen.'),
       state.fehler && h('p.hinweis', state.fehler),
       state.laeuft && (code ? codeView() : h('div.reihe', button('Gerät koppeln', newCode))),
       state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => h('li', h('span', d.name, h('small', d.zuletzt ? `zuletzt ${moment(d.zuletzt)}` : `gekoppelt ${moment(d.seit)}`)),
@@ -291,7 +291,7 @@ async function devices(box, { alive }) {
           draw();
         }, { kind: 'text' }))))],
       h('details', h('summary', 'Gut zu wissen'), h('p', 'Im Heimnetz geht die Verbindung ohne Verschlüsselung (http). Safari weist vielleicht darauf hin. Unterwegs nimm dein VPN, dann ist auch der Weg dazwischen geschützt.'),
-        h('p', 'Fragt der Mac, ob „python3.13“ oder The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
+        h('p', 'Fragt der Mac, ob „python3.13“ oder Sternbasis eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
         field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })));
   }
 
@@ -305,7 +305,7 @@ async function skills(box, { alive }) {
   const all = await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`);
   if (!alive()) return {};
   const group = (title, list, empty) => [h('h2', title), list.length ? h('ul.skills', list.map((s) => h('li', h('b', s.name), h('span', s.origin), s.desc && h('p', s.desc)))) : h('p.leise', empty)];
-  show(box, h('p', 'Was Claude hier zur Verfügung steht. The Brain zeigt es nur an, geändert wird es in Claude.'),
+  show(box, h('p', 'Was Claude hier zur Verfügung steht. Sternbasis zeigt es nur an, geändert wird es in Claude.'),
     group('Skills', all.filter((s) => s.kind === 'skill'), 'Keine Skills gefunden.'), group('MCP-Server', all.filter((s) => s.kind === 'mcp'), 'Keine MCP-Server gefunden.'));
   return {};
 }
@@ -322,7 +322,7 @@ async function about(box, { alive }) {
   }
 
   const toggle = h('div');
-  show(box, h('h2', `The Brain ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('The Brain neu starten', async () => {
+  show(box, h('h2', `Sternbasis ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('Sternbasis neu starten', async () => {
       if (app.runs.length && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
       tellShell('restart');
     }, { kind: 'still' })),

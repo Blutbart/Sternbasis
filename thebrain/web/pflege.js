@@ -251,7 +251,7 @@ export async function openRun(room, { rest: id, alive }) {
       h('ol.schritte', list.map((s, i) => h(i === list.length - 1 && !run.checking ? 'li.jetzt' : 'li', s.text.length > 220 ? `${s.text.slice(0, 220)} …` : s.text))),
       run.changed.length > 0 && [h('h2', 'Schon geändert'), h('div.faden', run.changed.map(inside).map((page) => h('a', { href: pageHref(page), 'data-note': page }, dot(app.scene.byId.has(page) ? colorOf(app.scene.byId.get(page)) : 'var(--b-rest)'), titleOf(page))))],
       !run.checking && h('div.reihe', button('Abbrechen', () => post(`/api/runs/${id}/stop`), { kind: 'still' })),
-      h('p.leise.fuss', 'Du kannst diese Seite verlassen. Der Lauf geht weiter, solange The Brain geöffnet ist.')];
+      h('p.leise.fuss', 'Du kannst diese Seite verlassen. Der Lauf geht weiter, solange Sternbasis geöffnet ist.')];
   }
 
   const CHECKED = {

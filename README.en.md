@@ -1,28 +1,31 @@
-# The Brain 2.0
+# Sternbasis
 
 [Deutsch](README.md) · **English**
 
-Your knowledge as a brain. The Brain is a Mac app that shows a folder of notes as a three-dimensional brain and keeps it up to date together with Claude. You put new things in and ask questions. Claude takes care of the order, in every session and thoroughly once a week. Your notes stay ordinary text files.
+Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac app that shows a folder of notes as a station in orbit and keeps it up to date together with Claude. You put new things in and ask questions. Claude takes care of the order, in every session and thoroughly once a week. Your notes stay ordinary text files.
 
 > The app and its help are in German. Issues and discussions in English are welcome.
 
-![The brain: every coloured region is an area, every point is a page](docs/bilder/gehirn.webp)
+![The station: every coloured section is an area, every light is a page](docs/bilder/station.webp)
 
 | Ask | Maintain |
 |---|---|
-| ![An answer names the pages it is based on. They are highlighted in the brain.](docs/bilder/fragen.webp) | ![The last weekly run, the schedule and an open question](docs/bilder/pflege.webp) |
+| ![An answer names the pages it is based on. They light up on the station.](docs/bilder/fragen.webp) | ![The last weekly run, the schedule and an open question](docs/bilder/pflege.webp) |
 | **Rules** | **Read on the go** |
 | ![The twelve rules of a brain and their check](docs/bilder/regeln.webp) | ![The same brain on an iPhone](docs/bilder/iphone.webp) |
 
-<sub>The pictures show an invented example.</sub>
+![The event "The cube ship": twelve shield plates hold off the attacker, each one is a rule](docs/bilder/ereignis.webp)
+
+<sub>The pictures show an invented example and were taken from the running app, formerly called "The Brain 2.0".</sub>
 
 ## What it does
 
-- **View and read:** areas, pages and their links in the brain or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
+- **View and read:** areas, pages and their links on the station or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
 - **Ask your brain:** Claude reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
 - **Rules:** twelve sentences that guide Claude in every session. The app checks that Claude finds them and that they do not contradict each other.
 - **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
-- **Time travel:** the brain grows from its first page to today.
+- **Events:** six short flights explain what rules, the weekly run, backups, skills and MCP servers are, one by one or as one long journey. In daily use, short scenes show when something really happens. You can skip them or turn them off.
+- **Time travel:** the station grows from its first page to today.
 - **iPhone and iPad:** read and ask from there as well, on your home network.
 
 ## Requirements
@@ -32,10 +35,10 @@ Your knowledge as a brain. The Brain is a Mac app that shows a folder of notes a
 
 ## Installation
 
-1. Download `The Brain 2.0-<version>.zip` from [Releases](https://github.com/Blutbart/The-Brain-2.0/releases).
-2. Unpack it with a double-click and drag **The Brain 2.0** into **Applications**.
+1. Download `Sternbasis-<version>.zip` from [Releases](https://github.com/Blutbart/The-Brain-2.0/releases).
+2. Unpack it with a double-click and drag **Sternbasis** into **Applications**.
 3. Open the app. It is not notarized by Apple, so macOS asks the first time:
-   - **macOS 15 and later:** close the warning. Open *System Settings → Privacy & Security*, scroll down and click **Open Anyway** next to "The Brain 2.0".
+   - **macOS 15 and later:** close the warning. Open *System Settings → Privacy & Security*, scroll down and click **Open Anyway** next to "Sternbasis".
    - **macOS 14:** right-click the app, then **Open** and **Open** again.
 4. Create a new brain ("Neues Brain") or add a folder you already have ("Ordner einbinden"). The app does not change anything in an existing folder.
 
@@ -69,9 +72,11 @@ This follows Andrej Karpathy's ["LLM Wiki"](https://gist.github.com/karpathy/442
 - The app stores no keys and no passwords.
 - In the app's runs Claude executes no commands and does not access the internet. Originals and rules are locked.
 
-## Coming from 0.10
+## Upgrading
 
-Version 1.0 focuses on the brain itself. Planning, prompt generator, Paperless, calendar, tasks, follow-ups, daily note and the figures are gone. Your folders are there right after the start, and nothing in them is changed. The old version stays available under Releases and keeps working with its settings.
+**From "The Brain 2.0":** drag Sternbasis into Applications and move the old app to the Trash. The new one finds your folders, settings and backups by itself, because the data folder keeps its old name.
+
+**From 0.10:** Version 1.0 focuses on the brain itself. Planning, prompt generator, Paperless, calendar, tasks, follow-ups, daily note and the figures are gone. Your folders are there right after the start, and nothing in them is changed. The old version stays available under Releases and keeps working with its settings.
 
 ## Build it yourself
 
@@ -107,7 +112,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report bugs, suggest ideas and
 
 ## License
 
-The Brain 2.0 is free software under the [MIT License](LICENSE). The app bundle also contains a Python runtime with its own free licenses, see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
+Sternbasis is free software under the [MIT License](LICENSE). The app bundle also contains a Python runtime with its own free licenses, see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
 
 ## Support
 

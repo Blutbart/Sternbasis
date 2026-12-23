@@ -26,6 +26,6 @@ def standalone(web_dir: Path = WEB_DIR) -> str:
 def write_standalone(target: Path, web_dir: Path = WEB_DIR) -> Path:
     target = Path(target)
     if target.is_dir():
-        target = target / "The Brain 2.0 Hilfe.html"
+        target = target / "Sternbasis Hilfe.html"
     target.write_text(standalone(web_dir), encoding="utf-8")
     return target

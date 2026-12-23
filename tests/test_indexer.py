@@ -251,7 +251,7 @@ class CliVaultAdminTests(unittest.TestCase):
 
 class DriveTests(unittest.TestCase):
     """Fällt das Netzlaufwerk beim Einlesen weg, bleibt der letzte Stand stehen. Ein halber wäre schlimmer als ein alter:
-    Seiten fehlten in der Suche, verlören ihren Platz im Gehirn und den Tag, seit dem es sie gibt."""
+    Seiten fehlten in der Suche, verlören ihren Platz auf der Station und den Tag, seit dem es sie gibt."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

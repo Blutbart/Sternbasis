@@ -1,6 +1,6 @@
 # Bausteine von Dritten
 
-The Brain 2.0 selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Der Quellcode nutzt nur die Python-Standardbibliothek, eigene Oberflächen-Dateien ohne Fremdbibliotheken und die Swift-Hülle mit den Systembibliotheken von macOS. Im Repository liegt kein fremder Code.
+Sternbasis selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Der Quellcode nutzt nur die Python-Standardbibliothek, eigene Oberflächen-Dateien ohne Fremdbibliotheken und die Swift-Hülle mit den Systembibliotheken von macOS. Im Repository liegt kein fremder Code.
 
 In das fertige App-Paket kommt zusätzlich eine Python-Laufzeit. Sie behält ihre eigenen Lizenzen:
 

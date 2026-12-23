@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from thebrain.catalog import MARKER, CatalogConflict, render_catalog, write_catalog
+from thebrain.catalog import FORMER, MARKER, CatalogConflict, render_catalog, write_catalog
 
 
 def graph():
@@ -49,6 +49,10 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(write_catalog(self.root, "INDEX.md", c), "unveraendert")
         self.assertEqual(p.stat().st_mtime, 1000)
         self.assertEqual(os.listdir(self.root), ["INDEX.md"])
+
+    def test_takes_over_the_catalog_of_the_former_app(self):
+        (self.root / "INDEX.md").write_text(FORMER + " Nicht von Hand bearbeiten. -->\nalt\n", encoding="utf-8")
+        self.assertEqual(write_catalog(self.root, "INDEX.md", MARKER + "\nneu\n"), "geschrieben")
 
     def test_overwrites_own_older_catalog(self):
         write_catalog(self.root, "INDEX.md", MARKER + "\nalt\n")

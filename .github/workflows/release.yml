@@ -26,4 +26,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ZIP=$(ls "$HOME/Library/Caches/thebrain-build/"*.zip)
-          gh release create "$GITHUB_REF_NAME" "$ZIP" --notes-file .github/release-text.md --generate-notes --title "The Brain 2.0 $GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" "$ZIP" --notes-file .github/release-text.md --generate-notes --title "Sternbasis $GITHUB_REF_NAME"

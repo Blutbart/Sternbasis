@@ -160,6 +160,7 @@ def core_page(page: str, name: str, purpose: str, areas, today: str) -> str:
     raise ValueError("Unbekannte Seite.")
 
 
+# Unsichtbare Marken im Ordner des Nutzers. Sie behalten den früheren Namen der App, damit vorhandene Wegweiser gefunden werden.
 SIGN_START = "<!-- The Brain: Wegweiser -->"
 SIGN_END = "<!-- The Brain: Ende -->"
 

@@ -5,7 +5,7 @@
 Safari hat denselben Unterbau (WebKit) wie das Fenster der App. Zu sehen ist ein erfundenes Beispiel-Brain, eigene
 Ordner bleiben unberührt. Einmal vorher nötig, im Terminal: sudo safaridriver --enable
 Auf Safaris eigenen Bildern fehlt das 3D-Bild. Darum wird es von der Leinwand gelesen und für die Aufnahme darübergelegt.
-Das erste Bild, „vergleich“, ist eine schlichte Seite ohne The Brain. Bleibt schon sie leer, taugen die Aufnahmen auf
+Das erste Bild, „vergleich“, ist eine schlichte Seite ohne Sternbasis. Bleibt schon sie leer, taugen die Aufnahmen auf
 diesem Rechner nichts, etwa in einer virtuellen Maschine. Meldet die Oberfläche einen Fehler, endet das Werkzeug mit 1.
 """
 import base64

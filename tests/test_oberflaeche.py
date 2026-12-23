@@ -756,7 +756,7 @@ class SmallThingsTests(WindowBase):
           await fetch('/api/v/ablage/care/start', { method: 'POST', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ brain: 'Haus' }) });
           await beat();
           for (const answer of ['Abbrechen', 'Neu starten']) {
-            press('The Brain neu starten');
+            press('Sternbasis neu starten');
             await quiet();
             seen.push(restarted());
             press(answer, $('dialog'));

@@ -1,26 +1,29 @@
-# The Brain 2.0
+# Sternbasis
 
 **Deutsch** · [English](README.en.md)
 
-Dein Wissen als Gehirn. The Brain ist eine App für den Mac, die einen Ordner mit Notizen als dreidimensionales Gehirn zeigt und ihn zusammen mit Claude aktuell hält. Du gibst Neues hinein und stellst Fragen. Um die Ordnung kümmert sich Claude, in jeder Sitzung und einmal pro Woche gründlich. Deine Notizen bleiben gewöhnliche Textdateien.
+Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ordner mit Notizen als Station im Orbit zeigt und ihn zusammen mit Claude aktuell hält. Du gibst Neues hinein und stellst Fragen. Um die Ordnung kümmert sich Claude, in jeder Sitzung und einmal pro Woche gründlich. Deine Notizen bleiben gewöhnliche Textdateien.
 
-![Das Gehirn: Jedes Farbfeld ist ein Bereich, jeder Punkt eine Seite](docs/bilder/gehirn.webp)
+![Die Station: Jeder farbige Abschnitt ist ein Bereich, jede Leuchte eine Seite](docs/bilder/station.webp)
 
 | Fragen | Pflegen |
 |---|---|
-| ![Eine Antwort nennt die Seiten, auf denen sie steht. Im Gehirn sind sie hervorgehoben.](docs/bilder/fragen.webp) | ![Der letzte Wochenlauf, der Zeitplan und eine offene Frage](docs/bilder/pflege.webp) |
+| ![Eine Antwort nennt die Seiten, auf denen sie steht. Auf der Station leuchten sie auf.](docs/bilder/fragen.webp) | ![Der letzte Wochenlauf, der Zeitplan und eine offene Frage](docs/bilder/pflege.webp) |
 | **Regeln** | **Unterwegs lesen** |
 | ![Die zwölf Regeln eines Brains und ihre Prüfung](docs/bilder/regeln.webp) | ![Dasselbe Brain auf dem iPhone](docs/bilder/iphone.webp) |
 
-<sub>Zu sehen ist ein erfundenes Beispiel.</sub>
+![Das Ereignis „Das Würfelschiff“: Zwölf Schildfelder halten den Angreifer ab, jedes steht für eine Regel](docs/bilder/ereignis.webp)
+
+<sub>Zu sehen ist ein erfundenes Beispiel. Die Bilder stammen aus der laufenden App. Früher hieß sie „The Brain 2.0“.</sub>
 
 ## Was die App kann
 
-- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise im Gehirn oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
+- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise auf der Station oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
 - **Frag dein Brain:** Claude liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
 - **Regeln:** Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet. Die App prüft, ob Claude sie findet und ob sie sich widersprechen.
 - **Wochenlauf:** Claude prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo es nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
-- **Zeitreise:** Das Gehirn wächst von der ersten Seite bis heute.
+- **Ereignisse:** Sechs Rundflüge erklären, was Regeln, Wochenlauf, Sicherungen, Skills und MCP-Server sind, einzeln oder als große Reise. Im Alltag zeigen kurze Szenen, wenn wirklich etwas geschieht. Beides lässt sich überspringen oder abschalten.
+- **Zeitreise:** Die Station wächst von der ersten Seite bis heute.
 - **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort.
 
 ## Was du brauchst
@@ -30,10 +33,10 @@ Dein Wissen als Gehirn. The Brain ist eine App für den Mac, die einen Ordner mi
 
 ## Installieren
 
-1. Lade unter [Releases](https://github.com/Blutbart/The-Brain-2.0/releases) die Datei `The Brain 2.0-<Version>.zip`.
-2. Entpacke sie mit einem Doppelklick und zieh **The Brain 2.0** in den Ordner **Programme**.
+1. Lade unter [Releases](https://github.com/Blutbart/The-Brain-2.0/releases) die Datei `Sternbasis-<Version>.zip`.
+2. Entpacke sie mit einem Doppelklick und zieh **Sternbasis** in den Ordner **Programme**.
 3. Öffne die App. Sie ist nicht von Apple beglaubigt, deshalb fragt macOS beim ersten Mal nach:
-   - **macOS 15 und neuer:** Schließ den Hinweis. Öffne *Systemeinstellungen → Datenschutz & Sicherheit*, scroll nach unten und klick bei „The Brain 2.0“ auf **Trotzdem öffnen**.
+   - **macOS 15 und neuer:** Schließ den Hinweis. Öffne *Systemeinstellungen → Datenschutz & Sicherheit*, scroll nach unten und klick bei „Sternbasis“ auf **Trotzdem öffnen**.
    - **macOS 14:** Rechtsklick auf die App, dann **Öffnen** und noch einmal **Öffnen**.
 4. Leg ein neues Brain an oder binde einen Ordner ein, den du schon hast. In vorhandenen Ordnern ändert die App dabei nichts.
 
@@ -67,9 +70,11 @@ Das folgt der Idee [„LLM Wiki“](https://gist.github.com/karpathy/442a6bf5559
 - Die App speichert keine Schlüssel und keine Passwörter.
 - Claude führt in den Läufen der App keine Befehle aus und geht nicht ins Internet. Originale und Regeln sind dabei gesperrt.
 
-## Umstieg von 0.10
+## Umstieg
 
-Version 1.0 konzentriert sich auf das Brain selbst. Vorplanung, Prompt-Generator, Paperless, Kalender, Aufgaben, Wiedervorlage, Tagesnotiz und die Figuren gibt es nicht mehr. Deine Ordner sind nach dem Start sofort da, in ihnen wird nichts geändert. Einzelheiten stehen in der Hilfe unter „Umstieg von 0.10“. Die alte Version bleibt unter Releases und startet mit ihren Einstellungen weiter.
+**Von „The Brain 2.0“:** Zieh Sternbasis in den Ordner Programme und leg die alte App in den Papierkorb. Deine Ordner, Einstellungen und Sicherungen findet die neue von selbst, denn der Datenordner heißt weiter wie bisher.
+
+**Von 0.10:** Version 1.0 konzentriert sich auf das Brain selbst. Vorplanung, Prompt-Generator, Paperless, Kalender, Aufgaben, Wiedervorlage, Tagesnotiz und die Figuren gibt es nicht mehr. Deine Ordner sind nach dem Start sofort da, in ihnen wird nichts geändert. Einzelheiten stehen in der Hilfe unter „Umstieg“. Die alte Version bleibt unter Releases und startet mit ihren Einstellungen weiter.
 
 ## Selbst bauen
 
@@ -105,7 +110,7 @@ Zum Ausprobieren legt `python3 werkzeuge/beispiel.py <Ziel>` ein erfundenes Brai
 |---|---|
 | Kern (`thebrain/`) | Python, nur Standardbibliothek |
 | Oberfläche (`thebrain/web/`) | JavaScript und WebGL 2 ohne fremde Bibliotheken, ohne Build-Schritt |
-| Gehirn (`thebrain/web/modell/`) | selbst erzeugtes 3D-Modell, der Erzeuger liegt in `werkzeuge/` |
+| Station, Schiffe, Ereignisse (`thebrain/web/sternenbasis/`) | eigene Entwürfe, mit Blender gebaut. Die Bauprogramme liegen in `werkzeuge/sternenbasis/` |
 | Hülle (`mac/Sources/main.swift`) | eine Swift-Datei |
 
 Tests: `python3 -m unittest discover -s tests -v`
@@ -116,7 +121,7 @@ Fehler und Wünsche bitte über die Vorlagen unter **Issues** melden, Fragen und
 
 ## Lizenz
 
-The Brain 2.0 ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
+Sternbasis ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
 
 ## Unterstützen
 

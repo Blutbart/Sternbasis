@@ -291,7 +291,7 @@ export async function createStage({ open, lost }) {
   }
 
   /** Die Namen brauchen links und rechts Platz: nur ohne Tafel und nicht auf dem iPhone. */
-  const named = () => !actor && !leads && performance.now() > homeAt && kind === 'home' && withNames && !panelOpen() && !phone();
+  const named = () => !actor && !leads && performance.now() >= homeAt && kind === 'home' && withNames && !panelOpen() && !phone();
 
   function toggleNames() {
     names.classList.toggle('aus', !named());

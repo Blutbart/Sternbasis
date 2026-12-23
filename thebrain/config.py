@@ -32,7 +32,7 @@ def app_home() -> Path:
     if env:
         return Path(env)
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "The Brain 2.0"
+        return Path.home() / "Library" / "Application Support" / "The Brain 2.0"  # so hieß die App früher, der Ordner bleibt
     return Path.home() / ".local" / "share" / "the-brain-2"
 
 

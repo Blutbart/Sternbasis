@@ -3,7 +3,8 @@ import os
 import tempfile
 from pathlib import Path
 
-MARKER = "<!-- Automatisch erzeugt von The Brain 2.0. Nicht von Hand bearbeiten, wird bei jedem Lauf neu geschrieben. -->"
+MARKER = "<!-- Automatisch erzeugt von Sternbasis. Nicht von Hand bearbeiten, wird bei jedem Lauf neu geschrieben. -->"
+FORMER = "<!-- Automatisch erzeugt von The Brain 2.0."  # so hieß die App bis Version 1.1, ihre Übersichten werden weitergeführt
 
 
 class CatalogConflict(Exception):
@@ -43,9 +44,9 @@ def write_catalog(root: Path, rel_path: str, content: str) -> str:
             existing = target.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             existing = None
-        if existing is None or not existing.startswith(MARKER):
+        if existing is None or not existing.startswith((MARKER, FORMER)):
             raise CatalogConflict(
-                f"Die Datei {rel_path} existiert schon und stammt nicht von The Brain 2.0. "
+                f"Die Datei {rel_path} existiert schon und stammt nicht von Sternbasis. "
                 "Sie wird nicht überschrieben. Bitte umbenennen oder einen anderen Katalogpfad wählen."
             )
         if existing == content:

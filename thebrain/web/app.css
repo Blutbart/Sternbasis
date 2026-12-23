@@ -1,4 +1,4 @@
-/* The Brain – Aussehen der Oberfläche. Reihenfolge: Farben, Bühne, Kopf, Fuß, Tafel, Bausteine, Lesetext, Orte, kleine Fenster. */
+/* Sternbasis – Aussehen der Oberfläche. Reihenfolge: Farben, Bühne, Kopf, Fuß, Tafel, Bausteine, Lesetext, Orte, kleine Fenster. */
 :root {
   color-scheme: light;
   --ink: #1c1d20; --muted: #5c5f66; --faint: #676a71; --line: rgba(28, 29, 32, .14); --stage: #ececea; --flaeche: #fbfbfa; --solid: #ffffff;

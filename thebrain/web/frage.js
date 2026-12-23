@@ -42,7 +42,7 @@ function questionForm({ kept, previous, label, placeholder }) {
 /** Ohne Claude Code geht hier nichts: Dann steht hier, was zu tun ist. */
 export function claudeMissing() {
   if (isDevice() || app.info.claude) return null;
-  return h('div.hinweis', h('p', 'Claude Code fehlt auf diesem Mac. The Brain nutzt es mit deinem Claude-Abo zum Lesen und Pflegen.'), h('a.knopf', { href: '#/einstellungen/claude' }, 'Einrichten'));
+  return h('div.hinweis', h('p', 'Claude Code fehlt auf diesem Mac. Sternbasis nutzt es mit deinem Claude-Abo zum Lesen und Pflegen.'), h('a.knopf', { href: '#/einstellungen/claude' }, 'Einrichten'));
 }
 
 export async function openQuestions(room, { query, alive }) {

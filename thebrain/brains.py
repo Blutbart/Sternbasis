@@ -6,7 +6,7 @@ Gerechnet wird beim Einlesen aus den gelesenen Seiten. So bleibt die Ansicht da,
 
 Eine Ansicht (view) enthält:
   areas      Bereiche: key (Ordnername), name, count, color
-  region     je Platz auf der Rinde ein Buchstabe: „A“ = erster Bereich, „-“ = keiner
+  region     je Platz ein Buchstabe: „A“ = erster Bereich, „-“ = keiner
   pages      [Kennung, Titel, Bereich, Platz, angelegt, aktualisiert, Zahl der Verweise], Tage seit 1970
   core       Startseite, Index, Log, Arbeitsregeln: [Kennung, Titel, "", 0, angelegt, aktualisiert, Verweise]
   sources    Quellenseiten, Platz im Kleinhirn; archive: nur Kennung und Titel

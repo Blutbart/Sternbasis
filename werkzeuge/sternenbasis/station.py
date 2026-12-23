@@ -1,4 +1,4 @@
-"""Baut die Ringstation, die in der Ansicht „Sternenbasis“ das Gehirn ersetzt. Eigener Entwurf: Kern mit Kommandokuppel,
+"""Baut die Ringstation, auf der die Seiten sitzen. Eigener Entwurf: Kern mit Kommandokuppel,
 Wohnring, Andockring, sechs Brücken, drei Andockarme nach oben und drei versetzt nach unten.
 
     python station.py ZIELORDNER        (braucht bpy, das ist Blender als Python-Paket, und scipy)

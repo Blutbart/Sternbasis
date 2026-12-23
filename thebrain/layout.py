@@ -1,9 +1,9 @@
-"""Verteilung der Seiten auf der Gehirnrinde: jede bekommt einen festen Platz, jeder Bereich eine Region.
+"""Verteilung der Seiten auf die Plätze der Station: jede bekommt einen festen Platz, jeder Bereich eine Region.
 
 - Die Plätze gibt das Modell vor (plaetze.json, erzeugt von werkzeuge/modell.js), je Hälfte dieselben. Platz s ist
   Nummer s // 2 auf der rechten (s gerade) oder linken Hälfte (s ungerade). Ihre Reihenfolge ist so gewählt, dass
   jeder Anfang der Liste gleichmäßig verteilt ist.
-- Eine Region wächst von einem Keim aus, bis sie einen Anteil an der Rinde hat, der zur Zahl ihrer Seiten passt.
+- Eine Region wächst von einem Keim aus, bis sie einen Anteil an den Plätzen hat, der zur Zahl ihrer Seiten passt.
 - Alles bleibt möglichst, wo es war: Neue Seiten nehmen freie Plätze. Neu gerechnet werden die Regionen nur, wenn
   ein Bereich dazukommt, wegfällt oder aus seiner Region herauswächst. Kein Zufall, keine Uhr.
 """

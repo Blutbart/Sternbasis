@@ -42,7 +42,7 @@ function openFolder(room, { query }) {
     name.placeholder = basename(next) || 'wie der Ordner';
   });
   show(room, h('h1', 'Ordner einbinden'),
-    h('p', 'Jeder Ordner mit Markdown-Dateien geht, auch ein Obsidian-Vault oder ein Ordner auf der NAS. The Brain liest ihn ein. Geändert wird darin nur etwas, wenn du es auslöst.'),
+    h('p', 'Jeder Ordner mit Markdown-Dateien geht, auch ein Obsidian-Vault oder ein Ordner auf der NAS. Sternbasis liest ihn ein. Geändert wird darin nur etwas, wenn du es auslöst.'),
     folder.node, h('label.feld', h('span', 'Name in der App'), name),
     h('div.reihe', button('Einbinden', async () => {
       if (!path) throw new Error('Wähl zuerst einen Ordner.');
@@ -51,7 +51,7 @@ function openFolder(room, { query }) {
       await openBrain(id, null, '#/');
       notify('Eingebunden. Der Ordner wird jetzt eingelesen.');
     }), h('a.knopf.still', { href: first ? '#/neu' : '#/' }, first ? 'Lieber ein neues Brain' : 'Abbrechen')),
-    h('p.leise.fuss', 'Liegt darin schon ein Ordner mit „wiki“ und Regeln, erkennt The Brain ihn als eigenes Brain.'));
+    h('p.leise.fuss', 'Liegt darin schon ein Ordner mit „wiki“ und Regeln, erkennt Sternbasis ihn als eigenes Brain.'));
   app.stage.look('home');
   return { leave: folder.leave };
 }
@@ -159,7 +159,7 @@ function openBrainForm(room, { alive }) {
   const name = h('input.eingabe', { type: 'text', placeholder: 'Zum Beispiel Zuhause', maxlength: '80', value: form.name, oninput: (e) => changedForm({ name: e.target.value }) });
 
   show(room, h('h1', first ? 'Dein erstes Brain' : 'Neues Brain'),
-    h('p', first ? ['The Brain zeigt dir dein Wissen und hält es mit Claude aktuell. Leg es hier an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
+    h('p', first ? ['Sternbasis zeigt dir dein Wissen und hält es mit Claude aktuell. Leg es hier an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
       : 'Zwei Ordner genügen: raw für deine Originale und wiki für das Wissen, das Claude daraus aufbaut. Dazu Startseite, Index, Log und Regeln, die in jeder Sitzung gelten.'),
     h('label.feld', h('span', 'Name'), name),
     h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: 'Ein Satz, damit Claude weiß, was hierher gehört', value: form.purpose, oninput: (e) => changedForm({ purpose: e.target.value }) })),

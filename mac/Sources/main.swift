@@ -1,4 +1,4 @@
-// The Brain 2.0 – Mac-Hülle.
+// Sternbasis – Mac-Hülle.
 // Startet den Python-Kern aus dem Paket, zeigt die Oberfläche in einem WKWebView und liefert
 // Dock-Symbol, globale Kürzel, Ordner-Dialog, Ordner hineinziehen (Fenster und Dock), Hell/Dunkel und Menüs.
 // Mit der Oberfläche spricht sie über window.TheBrain (web/app.js), zurück kommen Nachrichten {cmd: …}.
@@ -14,7 +14,7 @@ import UserNotifications
 import Vision
 import WebKit
 
-private let appName = "The Brain 2.0"
+private let appName = "Sternbasis"
 private let readyPrefix = "THEBRAIN_READY port="
 // Beim ersten Start nach dem Laden prüft macOS das ganze Programmpaket (Gatekeeper). Auf einem neuen Mac dauert
 // das deutlich länger als später, deshalb großzügige Zeitlimits.
@@ -40,7 +40,7 @@ private func logDir() -> URL {
 
 // Meldung für das Terminal und den Rauchtest (mac/smoke.sh)
 private func say(_ text: String) {
-    FileHandle.standardError.write(Data("The Brain: \(text)\n".utf8))
+    FileHandle.standardError.write(Data("Sternbasis: \(text)\n".utf8))
 }
 
 private func randomToken() -> String {
@@ -485,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private func showStarting() {
         uiShown = false
         uiTimer?.invalidate()
-        overlay.showStarting("The Brain 2.0 startet …",
+        overlay.showStarting("Sternbasis startet …",
                              detail: "Beim ersten Start auf einem Mac prüft macOS das Programm. Das kann bis zu einer Minute dauern.")
         overlay.isHidden = false
     }
@@ -496,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         uiTimer?.invalidate()
         let report = startReport(title: title, detail: detail)
         try? report.write(to: logDir().appendingPathComponent("startbericht.txt"), atomically: true, encoding: .utf8)
-        NSLog("The Brain: %@ – %@", title, detail)
+        NSLog("Sternbasis: %@ – %@", title, detail)
         var hint = ""
         var extra: [NSButton] = []
         let q = quarantineState()
@@ -538,7 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let coreState = ready ? "ja, Port \(port)" : "nein"
         let uiState = uiShown ? "ja" : "nein"
         var lines = [
-            "The Brain 2.0 – Startbericht",
+            "Sternbasis – Startbericht",
             "Zeit: " + ISO8601DateFormatter().string(from: Date()),
             "App-Version: " + version,
             "macOS: " + pi.operatingSystemVersionString,
@@ -701,12 +701,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let captureID = EventHotKeyID(signature: OSType(0x5442_524E), id: 2)
         let captureStatus = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(cmdKey | optionKey), captureID,
                                                 GetApplicationEventTarget(), 0, &captureKeyRef)
-        if captureStatus != noErr { NSLog("The Brain: Kürzel ⌥⌘J ist belegt, Neues hineingeben nur über das Menü") }
+        if captureStatus != noErr { NSLog("Sternbasis: Kürzel ⌥⌘J ist belegt, Neues hineingeben nur über das Menü") }
         if status != noErr && !UserDefaults.standard.bool(forKey: "hotKeyWarned") {
             UserDefaults.standard.set(true, forKey: "hotKeyWarned")
             let alert = NSAlert()
             alert.messageText = "Kürzel ⌥⌘K ist belegt"
-            alert.informativeText = "Ein anderes Programm nutzt ⌥⌘K bereits. The Brain läuft trotzdem; die Suche erreichst du im Fenster mit ⌘K."
+            alert.informativeText = "Ein anderes Programm nutzt ⌥⌘K bereits. Sternbasis läuft trotzdem; die Suche erreichst du im Fenster mit ⌘K."
             alert.runModal()
         }
     }

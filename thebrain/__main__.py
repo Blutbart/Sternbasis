@@ -10,7 +10,7 @@ from .store import search
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="thebrain", description="The Brain – Ordner einbinden, einlesen, durchsuchen")
+    p = argparse.ArgumentParser(prog="thebrain", description="Sternbasis – Ordner einbinden, einlesen, durchsuchen")
     sub = p.add_subparsers(dest="cmd", required=True)
     vault = sub.add_parser("vault", help="Eingebundene Ordner verwalten")
     vsub = vault.add_subparsers(dest="vcmd", required=True)

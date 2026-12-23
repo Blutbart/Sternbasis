@@ -4,7 +4,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-APP="$HOME/Library/Caches/thebrain-build/The Brain 2.0.app"
+APP="$HOME/Library/Caches/thebrain-build/Sternbasis.app"
 PY="$APP/Contents/Resources/python/bin/python3"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -56,7 +56,7 @@ fi
 echo "Kern hat sich selbst beendet."
 
 if pgrep -x TheBrain >/dev/null 2>&1; then
-  echo "The Brain läuft schon, Prüfung des Beendens wird übersprungen."
+  echo "Sternbasis läuft schon, Prüfung des Beendens wird übersprungen."
 else
   BIN="$APP/Contents/MacOS/TheBrain"
   core_running() { pgrep -f "$APP/Contents/Resources/python/bin/python3 -I -B -m thebrain serve" >/dev/null 2>&1; }
@@ -87,7 +87,7 @@ else
     kill -9 "$APID" 2>/dev/null
     exit 1
   fi
-  grep "The Brain: " "$WORK/app.txt"   # „3D: …“ heißt nur: Dieser Rechner hat keine Grafikkarte dafür, dann kommt die Liste
+  grep "Sternbasis: " "$WORK/app.txt"   # „3D: …“ heißt nur: Dieser Rechner hat keine Grafikkarte dafür, dann kommt die Liste
 
   echo "App beenden wie ⌘Q: Rückgabewert 0, Kern weg"
   # SIGTERM läuft in der App über denselben Weg wie ⌘Q (NSApp.terminate)

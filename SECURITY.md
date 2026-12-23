@@ -14,7 +14,7 @@ Bitte **nicht** als öffentliches Issue oder in den Discussions melden.
 2. **Report a vulnerability** wählen (private Sicherheitsmeldung).
 3. Beschreiben, was passiert, wie man es nachstellt und welche Version betroffen ist.
 
-Die Meldung ist nur für dich und den Betreuer des Projekts sichtbar. Du bekommst dort eine Rückmeldung, in der Regel innerhalb einer Woche. The Brain 2.0 ist ein Freizeitprojekt, feste Fristen gibt es nicht.
+Die Meldung ist nur für dich und den Betreuer des Projekts sichtbar. Du bekommst dort eine Rückmeldung, in der Regel innerhalb einer Woche. Sternbasis ist ein Freizeitprojekt, feste Fristen gibt es nicht.
 
 **Keine persönlichen Daten:** Notizinhalte, Zugangsdaten, Tokens und Server-Adressen bitte auch in einer privaten Meldung weglassen oder unkenntlich machen.
 

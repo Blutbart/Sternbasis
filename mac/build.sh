@@ -1,7 +1,7 @@
 #!/bin/sh
-# Baut „The Brain 2.0.app“ ohne Xcode (nur Command Line Tools) mit eingebautem Python.
+# Baut „Sternbasis.app“ ohne Xcode (nur Command Line Tools) mit eingebautem Python.
 # Aufruf: sh mac/build.sh [--zip] [install]
-#   --zip    legt zusätzlich „The Brain 2.0-<version>.zip“ an
+#   --zip    legt zusätzlich „Sternbasis-<version>.zip“ an
 #   install  kopiert die App nach /Applications (sonst ~/Applications)
 # Gebaut wird außerhalb von iCloud unter ~/Library/Caches/thebrain-build/.
 set -eu
@@ -28,7 +28,7 @@ VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$REPO/thebrain/__init__.py")
 
 BUILD="$HOME/Library/Caches/thebrain-build"
 CACHE="$BUILD/downloads"
-APP="$BUILD/The Brain 2.0.app"
+APP="$BUILD/Sternbasis.app"
 RES="$APP/Contents/Resources"
 mkdir -p "$CACHE"
 
@@ -99,7 +99,7 @@ echo "   Signatur geprüft."
 
 if [ "$ZIP" = 1 ]; then
   echo "7/7 ZIP anlegen"
-  ZIPFILE="$BUILD/The Brain 2.0-$VERSION.zip"
+  ZIPFILE="$BUILD/Sternbasis-$VERSION.zip"
   rm -f "$ZIPFILE"
   ditto -c -k --keepParent "$APP" "$ZIPFILE"
   echo "   $ZIPFILE"
@@ -109,17 +109,17 @@ if [ "$INSTALL" = 1 ]; then
   TARGET=/Applications
   [ -w "$TARGET" ] || TARGET="$HOME/Applications"
   mkdir -p "$TARGET"
-  if pgrep -f "The Brain 2.0.app/Contents/MacOS/TheBrain" >/dev/null 2>&1; then
-    echo "Bitte The Brain 2.0 zuerst beenden." >&2
+  if pgrep -f "(Sternbasis|The Brain 2.0).app/Contents/MacOS/TheBrain" >/dev/null 2>&1; then
+    echo "Bitte Sternbasis zuerst beenden (früher: The Brain 2.0)." >&2
     exit 1
   fi
-  rm -rf "$TARGET/The Brain 2.0.app"
-  ditto "$APP" "$TARGET/The Brain 2.0.app"
+  rm -rf "$TARGET/Sternbasis.app"
+  ditto "$APP" "$TARGET/Sternbasis.app"
   # Bei macOS anmelden, damit Spotlight und Launchpad die App sofort finden.
-  # Im Terminal: open -a "The Brain 2.0.app" (ohne „.app“ hält open das „.0“ für eine Dateiendung)
   LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-  [ -x "$LSREG" ] && "$LSREG" -f "$TARGET/The Brain 2.0.app" || echo "Hinweis: Anmeldung bei macOS (lsregister) nicht möglich." >&2
-  echo "Installiert: $TARGET/The Brain 2.0.app"
+  [ -x "$LSREG" ] && "$LSREG" -f "$TARGET/Sternbasis.app" || echo "Hinweis: Anmeldung bei macOS (lsregister) nicht möglich." >&2
+  echo "Installiert: $TARGET/Sternbasis.app"
+  if [ -d "$TARGET/The Brain 2.0.app" ]; then echo "Die App hieß früher „The Brain 2.0“. Die alte kann in den Papierkorb, alle Daten bleiben."; fi
 fi
 
 echo "Fertig: $APP"

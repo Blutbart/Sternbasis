@@ -532,6 +532,6 @@ async function start() {
 start().catch((error) => {
   body.classList.remove('laedt');
   body.classList.add('offen');
-  show(panel, h('div.ort', h('h1', 'The Brain konnte nicht starten'), h('p', error.message), h('div.reihe', button('Noch einmal versuchen', () => location.reload()))));
+  show(panel, h('div.ort', h('h1', 'Sternbasis konnte nicht starten'), h('p', error.message), h('div.reihe', button('Noch einmal versuchen', () => location.reload()))));
   tellShell('uiReady');
 });
