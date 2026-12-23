@@ -1,0 +1,36 @@
+# The Brain auf der NAS. Anleitung: README.md in diesem Ordner.
+# Adresse, Ordner und Schlüssel stehen in der Datei .env daneben (Vorlage: env.beispiel).
+name: the-brain
+services:
+  the-brain:
+    container_name: the-brain
+    image: ${ABBILD:-ghcr.io/blutbart/the-brain:${VERSION:?fehlt in .env}}
+    restart: unless-stopped
+    user: ${BENUTZER:-1000:10}
+    environment:
+      TZ: Europe/Berlin
+      THEBRAIN_ADRESSE: ${ADRESSE:?fehlt in .env}
+      THEBRAIN_NAMEN: ${NAMEN:-}
+      THEBRAIN_PAPIERKORB_NAS: ${PAPIERKORB:?fehlt in .env}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+    volumes:
+      - ${APPDATEN:?fehlt in .env}:/daten
+      - ${PAPIERKORB}:/papierkorb
+      # Deine Ordner, eine Zeile je Ordner. Nur was hier steht, sieht der Container.
+      - ${BRAINS:?fehlt in .env}:/brains/${BRAINS_NAME:?fehlt in .env}
+    ports:      # nur an der Adresse im Heimnetz, nicht an allen
+      - ${ADRESSE}:27246:27246      # iPhone und iPad
+      - ${ADRESSE}:27247:27247      # Mac-App, verschlüsselt
+    # Der Container darf nur, was er braucht.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: 4g
+    init: true
+    stop_grace_period: 40s      # Zeit, einen Lauf geordnet abzubrechen
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "3"}

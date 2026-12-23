@@ -1,0 +1,9 @@
+.git
+.github
+docs
+mac
+tests
+werkzeuge
+**/__pycache__
+**/.DS_Store
+**/.env

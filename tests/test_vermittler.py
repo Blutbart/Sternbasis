@@ -12,8 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import Clock, make_vault
-from tests.test_api import ApiBase
+from tests.helpers import make_vault
 from tests.test_oberflaeche import WindowBase
 from tests.test_ort import on_nas
 from tests.test_server import TOKEN, Client, ServerBase

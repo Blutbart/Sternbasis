@@ -24,7 +24,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import ort, settings
+from . import claude_laden, ort, settings
 
 DEFAULT_PATHS = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 EXTRA_PATH = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
@@ -79,8 +79,8 @@ def locate(home, which=_executable, runner=default_runner) -> str:
     stored = settings.load(home)
     path = find_claude(stored, which, runner)
     if not path:
-        raise ClaudeCodeError(ort.wording("Claude Code wurde auf diesem Mac nicht gefunden.", "Claude Code fehlt noch auf der NAS.")
-                              + " Der Weg dorthin steht unter Einstellungen → Claude Code.")
+        raise ClaudeCodeError(ort.wording("Claude Code wurde auf diesem Mac nicht gefunden.", f"Claude Code fehlt noch auf der NAS. {claude_laden.problem}")
+                              + ort.wording(" Der Weg dorthin steht unter Einstellungen → Claude Code.", ""))
     if not stored["claude_path"] and path != stored["claude_found"]:
         try:
             settings.remember_found(home, path)

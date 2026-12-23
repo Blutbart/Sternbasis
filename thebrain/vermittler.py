@@ -40,7 +40,7 @@ class RelayHandler(server.MacHandler):
             line.close()
 
     def _route(self, path: str, query: dict) -> None:
-        nas, method = self.server.nas, "GET" if self.command == "HEAD" else self.command
+        method = "GET" if self.command == "HEAD" else self.command
         if path.startswith("/api/nas") or path in ("/api/update", "/api/skills"):
             if path == "/api/skills":
                 self._know(query.get("v", [""])[0])

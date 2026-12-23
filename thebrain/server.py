@@ -10,7 +10,6 @@ import logging
 import os
 import secrets
 import signal
-import ssl
 import subprocess
 import threading
 import time
@@ -439,7 +438,7 @@ def watch_parent(pid: int, stop, getppid=os.getppid, sleep=time.sleep) -> None:
     stop()
 
 
-def _setup_log(home: Path) -> None:
+def setup_log(home: Path) -> None:
     f = home / "logs" / "core.log"
     f.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -491,7 +490,7 @@ def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = 
     """Der Kern am Mac. Läuft The Brain auf der NAS, vermittelt er nur."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
-    _setup_log(home)
+    setup_log(home)
     given = token or os.environ.get("THEBRAIN_TOKEN") or ""
     token = given or secrets.token_urlsafe(32)
     services = api.Services(opener=open_with_default_app, revealer=reveal_in_finder, trash=trash.helper_runner())

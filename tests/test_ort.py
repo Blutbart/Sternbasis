@@ -9,7 +9,7 @@ from unittest import mock
 from tests.helpers import Clock
 from tests.test_api import ApiBase
 from tests.test_oberflaeche import WindowBase
-from thebrain import api_app, claude_code, geraete, ort, schluessel, watch  # noqa: F401
+from thebrain import claude_code, geraete, ort, schluessel, watch  # noqa: F401
 
 NAS = {"THEBRAIN_ORT": "nas", "THEBRAIN_NAMEN": "nas.fritz.box, NAS", "THEBRAIN_ADRESSE": "192.168.1.5", "THEBRAIN_ABSTAND": "60"}
 KEY = "sk-ant-oat01-erfunden"
