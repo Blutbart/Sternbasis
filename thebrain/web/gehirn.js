@@ -834,8 +834,8 @@ export function createBrain(canvas, model, { still = false } = {}) {
   async function setSkin(name) {
     skin = name;
     if (name === 'station') {
-      const files = await loadStation(theme);
-      if (skin !== name || gl.isContextLost()) return false;
+      const now = theme, files = await loadStation(now);
+      if (skin !== name || theme !== now || gl.isContextLost()) return false;
       gpu.station ??= createStation({ gl, program, buffer, random: sequence }, files);
       gpu.station.add(files);
       gpu.station.setTheme(theme);

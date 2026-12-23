@@ -35,7 +35,7 @@ export async function createStage({ open, lost }) {
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
-  let dress = 'gehirn', arrival = 0; // welche Ansicht gewünscht ist, Rest des Anflugs beim Wechsel zur Station (1 bis 0)
+  let dress = 'gehirn', arrival = 0, fresh = true, hold = false; // welche Ansicht gewünscht ist, Rest des Anflugs beim Wechsel zur Station (1 bis 0), noch nichts gezeigt, Bild zurückhalten
   let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
@@ -455,6 +455,7 @@ export async function createStage({ open, lost }) {
   }
 
   function draw(dt) {
+    if (hold) cam.fade = 0;
     brain.render();
     drawLabels(dt);
     drawTags();
@@ -582,6 +583,8 @@ export async function createStage({ open, lost }) {
       if (wanted === dress) return;
       const other = name !== brain.skin;
       dress = wanted;
+      hold = fresh && name === 'station'; // beim Start soll nicht erst kurz das Gehirn aufblitzen
+      fresh = false;
       try {
         if (!await brain.setSkin(name)) return;
         if (other && scene && moves()) {
@@ -592,6 +595,8 @@ export async function createStage({ open, lost }) {
         await brain.setSkin('gehirn');
         throw error;
       } finally {
+        if (hold) cam.fade = moves() ? 0 : 1;
+        hold = false;
         wake();
       }
     },
