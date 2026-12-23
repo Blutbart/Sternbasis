@@ -639,9 +639,97 @@ def store():
                 turned(lambda k=kind, h=y + 2.3 + 4.05 * level: crate(0, h, 15.4, k), Matrix.Rotation(2 * pi * i / 12, 4, "Y"))
 
 
+def harbour():
+    """Bootshafen, 58 m hoch: ein Turm mit zwei Kränzen aus je fünf Andockarmen für die Beiboote, abwechselnd unten und oben.
+    Arm i zeigt nach i · 36 Grad, die ungeraden liegen oben. Ein Boot liegt mit dem Bug bei 12,2 m."""
+    upright = Matrix.Rotation(-pi / 2, 4, "X")  # gebaut wird liegend, dann steht z nach oben
+
+    def tower():
+        body([(-19.5, 0.5, 0.5, 0.5, 2, 0), (-18.6, 1.7, 1.7, 1.7, 2, 0), (-16.5, 2.3, 2.3, 2.3, 2, 0), (-13.2, 2.3, 2.3, 2.3, 2, 0), (-12.4, 4.4, 4.4, 4.4, 2, 0), (-10.8, 5.0, 5.0, 5.0, 2, 0), (-2.6, 5.0, 5.0, 5.0, 2, 0), (-1.7, 3.9, 3.9, 3.9, 2, 0),
+              (1.7, 3.9, 3.9, 3.9, 2, 0), (2.6, 5.0, 5.0, 5.0, 2, 0), (10.8, 5.0, 5.0, 5.0, 2, 0), (12.0, 4.6, 4.6, 4.6, 2, 0), (12.6, 6.9, 6.9, 6.9, 2, 0), (13.6, 7.6, 7.6, 7.6, 2, 0), (16.2, 7.6, 7.6, 7.6, 2, 0), (17.2, 6.4, 6.4, 6.4, 2, 0),
+              (18.6, 4.2, 4.2, 4.2, 2, 0), (19.4, 1.6, 1.6, 1.6, 2, 0)],
+             lambda z, a: DARK if abs(z) < 1.75 or -13.3 < z < -12.3 else PAINT if 9.6 < abs(z) < 10.5 or 17.2 < z < 18.0 else HULL, 72, 0.7, angle=24)
+        for z in (-10.9, -2.5, 2.5, 10.9):
+            hoop((0, 0, z), 5.05, 0.16, METAL, 72)
+        for z in np.linspace(-1.2, 1.2, few(5, 2)):
+            hoop((0, 0, z), 3.95, 0.10, METAL, 60)
+        for z, r in ((12.9, 7.35), (16.8, 7.1)):
+            hoop((0, 0, z), r, 0.09, METAL, 72)
+        for z in (-15.6, -14.2):
+            hoop((0, 0, z), 2.35, 0.12, METAL, 40)
+        bell(0, 0, -18.7, 1.1, 2.2, 14)
+        tube((0, 0, 19), (0, 0, 29), 0.16, METAL, few(8, 4))
+        if bauteile.fine:
+            for z, r in ((22, 1.3), (24, 0.95), (26, 0.6)):
+                hoop((0, 0, z), r, 0.05, METAL, 28, 5)
+                for a in (0, pi / 2):
+                    tube((-r * cos(a), -r * sin(a), z), (r * cos(a), r * sin(a), z), 0.04, METAL, 5)
+        modelle.ball((0, 0, 29.1), 0.30, BLINK, 8)
+    turned(tower, upright)
+
+    def arm():
+        tube((0, 0, 4.6), (0, 0, 11), 0.95, HULL, few(24, 8))
+        for z in np.linspace(5.4, 9.8, few(6, 2)):
+            hoop((0, 0, z), 1.0, 0.10, METAL, 28)
+        rings([[(r * cos(a), r * sin(a), z) for a in np.linspace(0, 2 * pi, few(40, 12), endpoint=False)] for r, z in ((0.95, 10.0), (1.75, 10.5), (2.1, 10.9), (2.1, 11.9), (1.8, 12.2), (1.45, 12.2), (1.38, 11.6), (0.4, 11.5))],
+              lambda i, k: STRIPE if i == 2 else DARK if i > 4 else METAL, angle=30)
+        for s in (-1, 1):  # Stützen und Haltearme
+            tube((0, s * 3.2, 4.4), (0, s * 0.9, 9.4), 0.17, METAL, few(8, 4))
+            tube((s * 1.8, 0, 11.0), (s * 3.1, 0, 12.4), 0.16, METAL, few(8, 4))
+            tube((s * 3.1, 0, 12.4), (s * 3.1, 0, 15.2), 0.13, METAL, few(8, 4))
+            box((s * 2.85, 0, 15.2), (0.5, 0.7, 0.5), DARK, 0.06)
+        if bauteile.fine:
+            for i in range(8):
+                a = 2 * pi * i / 8 + pi / 8
+                modelle.ball((1.95 * cos(a), 1.95 * sin(a), 12.1), 0.11, WARM, 6)
+            box((0, 1.25, 8.6), (0.8, 0.5, 1.6), PAINT, 0.05)
+            box((0, -1.2, 8.0), (0.7, 0.4, 1.9), DARK, 0.05)
+            bauteile_pipe([(0.6, 0.9, 5.2), (0.6, 1.1, 7.0), (0.6, 1.1, 9.4), (0.6, 0.8, 10.2)], 0.07)
+            bauteile_pipe([(-0.6, 0.9, 5.2), (-0.6, 1.1, 7.0), (-0.6, 1.1, 9.4), (-0.6, 0.8, 10.2)], 0.07)
+    for i in range(10):
+        turned(lambda: turned(arm, Matrix.Translation((0, 6.5 if i % 2 else -6.5, 0))), Matrix.Rotation(2 * pi * i / 10, 4, "Y"))
+
+    def sail():  # Kühlfläche am Fuß
+        tube((2.2, -15, 0), (5.2, -15, 0), 0.28, METAL, few(12, 5))
+        box((10.2, -15, 0), (10.2, 5.4, 0.16), DARK, 0.03)
+        for y in (-17.75, -12.25):
+            tube((5, y, 0), (15.4, y, 0), 0.13, METAL, few(8, 4))
+        if bauteile.fine:
+            for k in range(17):
+                box((5.4 + 0.6 * k, -15, 0), (0.12, 5.2, 0.34), METAL if k % 4 == 0 else HULL, 0.02)
+            for y in (-16.4, -15, -13.6):
+                tube((5, y, 0.2), (15.3, y, 0.2), 0.06, PAINT, 5)
+        modelle.ball((15.5, -15, 0), 0.24, BLINK, 6)
+    for i in range(4):
+        turned(sail, Matrix.Rotation(pi / 4 + pi / 2 * i, 4, "Y"))
+
+    skin = Skin(91)
+    for y, r in ((14.4, 7.6), (15.5, 7.6), (8.6, 5.0), (4.4, 5.0), (-4.4, 5.0), (-8.6, 5.0)):  # Fenster rundum
+        count = int(2 * pi * r / 1.35)
+        for k in range(count):
+            a = 2 * pi * (k + 0.5) / count
+            if skin.R.random() < 0.16:
+                continue
+            p, n = skin.hit((60 * sin(a), y, 60 * cos(a)), (-sin(a), 0, -cos(a)))
+            if p is not None and abs(Vector((p.x, 0, p.z)).length - r) < 0.12 and skin.free(p, 0.5):
+                skin.window(p, n, 0.72, 0.66)
+    R = skin.R
+    for name, count, size in (("luke", 9, 0.05), ("platte", 26, 0.05), ("gitter", 14, 0.05), ("rohre", 8, 0.05), ("rohrknoten", 10, 0.06), ("luefter", 7, 0.05), ("kasten", 6, 0.05), ("antennen", 5, 0.05)):
+        for _ in range(few(count, 0) * 12):
+            if not count:
+                break
+            a, y, s = R.random() * 2 * pi, R.uniform(-17, 18), size * R.uniform(0.8, 1.25)
+            p, n = skin.hit((60 * sin(a), y, 60 * cos(a)), (-sin(a), 0, -cos(a)))
+            if p is None or Vector((p.x, 0, p.z)).length > 7.8 or abs(n.y) > 0.8 or Vector((n.x, 0, n.z)).normalized().dot(Vector((sin(a), 0, cos(a)))) < 0.97:
+                continue
+            if skin.free(p, max(bauteile.PARTS[name][1:3]) * s * UNIT * 0.8):
+                skin.put(name, p, n, s, (0, 1, 0))
+                count -= 1
+
+
 SHIPS = {  # Bau, Maßstab der Zahlen (halbe Länge in m), Reichweite der Umgebungsschatten
     "fernschiff": (explorer, 62, 14), "frachter": (freighter, 48, 9), "faehre": (shuttle, 8, 2.4), "eilbote": (courier, 18, 4), "fachschiff": (workshop, 12.5, 3), "beiboot": (lifeboat, 6.5, 1.8), "drohne": (drone, 2.4, 0.7), "kiste": (box_of_news, 2, 0.7),
-    "lager": (store, 42, 9),
+    "lager": (store, 42, 9), "hafen": (harbour, 30, 6),
 }
 
 

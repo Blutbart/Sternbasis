@@ -124,6 +124,49 @@ void main() {
   color = vec4(mix(uColor, vec3(1.3), clamp(line, 0., 1.) * .45) * power, clamp(power * mix(.2, .9, uDay), 0., 1.));
 }`;
 
+// --- Tafel: eine Anleitung aus Licht. Geschlossen zeigt sie nur ihren Titel, offen wächst sie nach oben, und die Zeilen schreiben sich ---
+const SHEET_VERTEX = `${HEAD}
+uniform mat4 uView;
+uniform vec3 uEye, uAt, uWide, uTall, uOpen; // Mitte der Unterkante, halbe Breite, volle Höhe; wie weit offen, wie viel geschrieben, Zahl für ihr Muster
+${LENS}
+out vec3 vAt;                            // 0 bis 1 nach rechts, Abstand von oben (1: ganze Tafel), Unschärfe
+void main() {
+  float x = float(gl_VertexID & 1), y = float(gl_VertexID >> 1), tall = mix(.17, 1., uOpen.x);
+  vec3 p = uAt + uWide * (x * 2. - 1.) + uTall * tall * y;
+  vAt = vec3(x, tall * (1. - y), spread(max(length(uEye - p), .02)) / length(uTall));
+  gl_Position = uView * vec4(p, 1.);
+}`;
+const SHEET_FRAGMENT = `${HEAD}
+in vec3 vAt;
+out vec4 color;
+uniform vec3 uColor, uOpen;
+uniform float uTime, uDay, uForce;
+float h(float n) { return fract(sin(n * 127.1 + uOpen.z * 31.7) * 43758.5453); }
+float bar(float v, float from, float to, float soft) { return smoothstep(from - soft, from + soft, v) * smoothstep(to + soft, to - soft, v); }
+void main() {
+  float tall = mix(.17, 1., uOpen.x), x = vAt.x, d = vAt.y, sx = fwidth(x) + vAt.z * 1.4, sy = fwidth(d) + vAt.z, ink = 0.;
+  ink += bar(length(vec2((x - .115) * .72, d - .085)), .024, .034, sy * .7) * 1.2 + bar(length(vec2((x - .115) * .72, d - .085)), -1., .012, sy * .7); // Zeichen und Titel
+  ink += bar(x, .21, .21 + .30 + .40 * h(1.), sx) * bar(d, .068, .102, sy) * 1.25;
+  float line = floor((d - .175) / .058), row = fract((d - .175) / .058) * .058, last = floor((tall - .23) / .058);
+  if (d > .175 && line <= last) {
+    float gap = step(.86, h(line + 40.)), end = .92 - .45 * h(line + 9.) * step(.55, h(line + 20.)), start = .08 + .06 * step(.62, h(line + 60.)), words = 0., at = start;
+    for (int i = 0; i < 9; i++) {        // Wörter als Balken
+      float size = .05 + .13 * h(line * 13. + float(i));
+      if (at + size > end) break;
+      words += bar(x, at, at + size, sx);
+      at += size + .026;
+    }
+    float typed = uOpen.y * 13.5 - line;
+    ink += words * bar(row, .016, .036, sy) * (1. - gap) * smoothstep(x - .02, x + .02, typed) * .85;
+    ink += bar(x, typed, typed + .03, sx) * bar(row, .008, .044, sy) * step(0., typed) * step(typed, .95) * 1.6; // die Stelle, an der gerade geschrieben wird
+  }
+  float edge = max(max(bar(x, -1., .008, sx), bar(x, .992, 2., sx)), max(bar(d, -1., .006, sy), bar(d, tall - .006, 2., sy)));
+  float corner = step(min(x, 1. - x), .12) * step(min(d, tall - d), .075), veil = .10 + .03 * sin(d * 260. - uTime * 3.);
+  float power = (ink + edge * (.28 + .9 * corner) + veil) * uForce;
+  float glass = uDay * min(1., uForce * 1.2) * .74; // bei Tag dunkles Glas, sonst wäre die Schrift nicht zu lesen
+  color = vec4(mix(uColor, vec3(1.35), clamp(ink, 0., 1.) * .55) * power + uColor * vec3(.10, .12, .15) * glass, clamp(power * mix(.35, .6, uDay) + veil * uForce * 1.6 + glass, 0., .97));
+}`;
+
 // --- Leuchtspur: ein Licht, das an einer Leitung entlangläuft und einen Schweif hinter sich herzieht -------------------------------------
 export const TRAIL_POINTS = 45; // so viele Stützpunkte hat jede Leitung (raum.js)
 const TRAIL_VERTEX = `${HEAD}
@@ -341,6 +384,7 @@ export const EFFECT_SHADERS = {
   beam: [BEAM_VERTEX, BEAM_FRAGMENT],
   spark: [SPARK_VERTEX, SPARK_FRAGMENT],
   fan: [FAN_VERTEX, FAN_FRAGMENT],
+  sheet: [SHEET_VERTEX, SHEET_FRAGMENT],
   flare: [FLARE_VERTEX, FLARE_FRAGMENT],
   trail: [TRAIL_VERTEX, TRAIL_FRAGMENT],
   gate: [GATE_VERTEX, GATE_FRAGMENT],

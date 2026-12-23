@@ -5,7 +5,7 @@ import { plus, unit } from './film.js';
 
 const ORANGE = [1, 0.3, 0.05];
 
-/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails, tubes, fans und dazu gate, jedes darf fehlen */
+/** tools: gl, program, buffer aus raum.js. state: Listen beams, sparks, flares, trails, tubes, fans, sheets und dazu gate, jedes darf fehlen */
 export function createEffects({ gl, program, buffer }, state) {
   const programs = {}, kept = [], ball = gl.createVertexArray(), empty = gl.createVertexArray(), path = new Float32Array(TRAIL_POINTS * 3);
   const keep = (thing) => { kept.push(thing); return thing; };
@@ -103,6 +103,18 @@ export function createEffects({ gl, program, buffer }, state) {
         gl.uniform1f(at.uForce, force);
         gl.uniform3fv(at.uColor, color);
         strip(26);
+      }
+    }
+    if (some(state.sheets)) {
+      const at = use('sheet', v, day);
+      for (const { p, wide, tall, open = 0, typed = open, seed = 0, force, color } of state.sheets) {
+        gl.uniform3fv(at.uAt, p);
+        gl.uniform3fv(at.uWide, wide);
+        gl.uniform3fv(at.uTall, tall);
+        gl.uniform3f(at.uOpen, open, typed, seed);
+        gl.uniform1f(at.uForce, force);
+        gl.uniform3fv(at.uColor, color);
+        strip();
       }
     }
     if (some(state.sparks)) {

@@ -361,7 +361,7 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         }})()""")
         self.assertEqual(out["bytes"][0], out["bytes"][1])
         self.assertTrue(out["within"], "ein Dreieck zeigt auf einen Punkt eines anderen Schiffs")
-        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "kiste", "lager"])
+        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter", "hafen", "kiste", "lager"])
         self.assertTrue(out["coarse"] and out["known"])
         self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
         self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
@@ -470,6 +470,34 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual((out["kinds"], out["open"], out["plain"]), (["Beispiel", "Beispiel", "MCP-Server", "MCP-Server", "MCP-Server"], [0] * 5, True))
         self.assertEqual(out["text"], "Kennt deine Termine. Läuft auf deinem Mac. Eingetragen in: Claude Code")
         for story, part in zip(out["stories"], ["So sieht das mit vier Diensten aus", "Noch hast du keine Verbindung", "Eine Verbindung hast du", "Du hast drei Verbindungen", "Du hast acht Verbindungen. Sechs davon"]):
+            self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
+
+    def test_the_boats_are_the_real_backups(self):
+        """Das Beiboot: im Hafen liegen die zehn neuesten Sicherungen, jede führt zu ihrem Stand. Das Boot springt nie."""
+        out = self.play("""const { loadBoats, LONG } = await import('./beiboot.js'), stock = (n, keep = 10) => ({ keep, backups: Array.from({ length: n }, (_, i) => ({ id: 'b' + i, created: '2030-01-06T20:05:00', reason: 'vor dem Lauf', count: i + 1 })) });
+          const stories = [null, stock(0), stock(1), stock(3, 5), stock(12, 20)].map((list) => loadBoats(null, shape, list)), jumps = [];
+          for (let t = 0; t < LONG; t += 0.1) { const at = (u) => { stories[0].set(u, 0); return [...stories[0].now().ships[1].matrix]; }, a = at(t), b = at(t + 0.1); if (far(a.slice(12, 15), b.slice(12, 15)) > 0.06 || far(a.slice(8, 11), b.slice(8, 11)) > 0.0009) jumps.push(+t.toFixed(1)); }
+          return { stories: stories.map(walk), jumps, card: stories[3].cards(2)[0], kinds: stories.map((s) => s.cards(1)[0].kind), ids: stories[4].marks(60).map((id) => stories[4].cards(id)[0].link.split('/').at(-1)) };""")
+        self.assertEqual([len(story["marks"]) for story in out["stories"]], [4, 4, 1, 3, 10])
+        self.assertEqual(out["kinds"], ["Beispiel", "Beispiel", *["Sicherung"] * 3])
+        self.assertEqual((out["card"]["text"], out["card"]["link"]), ("2 Dateien. Vor dem Lauf", "#/einstellungen/sicherungen/b1"))
+        self.assertEqual(out["ids"], [f"b{i}" for i in range(10)])
+        self.assertTrue(all(56.5 < t < 57.5 for t in out["jumps"]), out["jumps"])  # nur beim Schnitt zurück in den Hafen
+        self.assertTrue(any("letzten 5 Stände" in text for text in out["stories"][3]["said"]))
+        for story, part in zip(out["stories"], ["So sieht das mit vier", "Noch liegt hier nichts", "Eine Sicherung liegt", "Drei Sicherungen", "12 Sicherungen hast du"]):
+            self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
+
+    def test_every_skill_brings_its_guide(self):
+        """Die Fachleute: höchstens acht eigene Skills, beschriebene zuerst, lange Texte gekürzt. Offen ist beim Lesen nur die Anleitung, die passt."""
+        out = self.play("""const { loadExperts } = await import('./fachleute.js'), own = (n, desc = 'Kann etwas.') => Array.from({ length: n }, (_, i) => ({ kind: 'skill', name: 'skill-' + i, origin: 'Persönlich', desc: i ? desc : '' }));
+          const stories = [null, [], own(1), own(2), own(9, 'Wort '.repeat(60))].map((list) => loadExperts(list, shape)), opened = (story, t) => { story.set(t, 0); return story.now().sheets.map((s) => +s.open.toFixed(1)); };
+          return { stories: stories.map(walk), kinds: stories.map((s) => s.cards(1)[0].kind), last: stories[3].cards(2)[0], text: stories[4].cards(1)[0].text, open: [opened(stories[4], 40), opened(stories[4], 48), opened(stories[2], 48)] };""")
+        self.assertEqual([len(story["marks"]) for story in out["stories"]], [4, 4, 1, 2, 8])
+        self.assertEqual(out["kinds"], ["Beispiel", "Beispiel", "Skill", "Skill", "Skill"])
+        self.assertEqual(out["last"], {"kind": "Skill", "title": "skill-0", "text": "Eine Beschreibung steht nicht dabei. Liegt in: Persönlich"})
+        self.assertRegex(out["text"], r"^(Wort ){40,42}… Liegt in: Persönlich$")
+        self.assertEqual(out["open"], [[0, 0, 0], [0, 0, 1], [1]])
+        for story, part in zip(out["stories"], ["So sieht das mit vier Skills aus", "Noch hast du keinen Skill", "Einen Skill hast du", "Du hast zwei Skills. Alle", "Du hast neun Skills. Acht"]):
             self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
 
     def test_the_crew_shows_what_is_waiting(self):

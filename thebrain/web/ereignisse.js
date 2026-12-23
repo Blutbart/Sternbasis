@@ -1,16 +1,20 @@
 // Ereignisse abspielen: Kapitel, Texte, Anhalten, Umsehen, Anklicken. Was geschieht, steht je Ereignis in einer eigenen Datei,
 // geladen wird sie erst beim Start.
 import { $, get, h, icon, notify, show } from './basis.js';
-import { app, go, inBrain, isBrain, isDevice, pageHref } from './zustand.js';
+import { app, go, inBrain, inVault, isBrain, isDevice, pageHref } from './zustand.js';
 
 /** Alle Ereignisse. load liefert den Ablauf, next den Ort, an dem es danach weitergeht */
 export const EVENTS = [
   { id: 'wurmloch', name: 'Das Wurmloch', about: 'Ein Frachter bringt etwas Neues. Du siehst, wo das Original bleibt und auf welche Seiten sein Wissen wandert.',
     load: async () => (await import('./wurmloch.js')).loadArrival(app.scene, app.stage.shape), next: ['Etwas Neues hineingeben', '#/eingang'] },
   { id: 'warpkanal', name: 'Der Warp-Kanal', about: 'So holt sich Claude Auskunft von anderen Diensten. Jeder MCP-Server ist ein Kanal, und du siehst deine eigenen.',
-    load: async () => (await import('./warpkanal.js')).loadChannels(await serversOf(), app.stage.shape), next: ['Deine Verbindungen ansehen', '#/einstellungen/skills'] },
+    load: async () => (await import('./warpkanal.js')).loadChannels(await toolsOf('mcp'), app.stage.shape), next: ['Deine Verbindungen ansehen', '#/einstellungen/skills'] },
+  { id: 'fachleute', name: 'Die Fachleute', about: 'Kleine Schiffe legen an, jedes hat eine Anleitung dabei. Sie stehen für deine Skills.',
+    load: async () => (await import('./fachleute.js')).loadExperts(await toolsOf('skill'), app.stage.shape), next: ['Zu deinen Skills', '#/einstellungen/skills'] },
   { id: 'wartungstrupp', name: 'Der Wartungstrupp', about: 'Einmal in der Woche räumt Claude auf. Drohnen zeigen dir die fünf Aufgaben an der Außenhaut.',
     load: async () => (await import('./wartung.js')).loadCrew(app.scene, app.stage.shape, await careOf()), next: ['Zur Pflege', '#/pflege'] },
+  { id: 'beiboot', name: 'Das Beiboot', about: 'Vor jeder Änderung legt ein Boot mit einer Abschrift ab. Geht etwas schief, kommt es zurück.',
+    load: async () => (await import('./beiboot.js')).loadBoats(app.scene, app.stage.shape, await backupsOf()), next: ['Zu den Sicherungen', '#/einstellungen/sicherungen'] },
   { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(await rulesOf()),
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
@@ -35,10 +39,10 @@ async function rulesOf() {
   }
 }
 
-/** Die MCP-Server, die Claude kennt. null: Von hier aus lässt sich das nicht feststellen */
-async function serversOf() {
+/** Die MCP-Server (mcp) oder Skills (skill), die Claude kennt. null: Von hier aus lässt sich das nicht feststellen */
+async function toolsOf(kind) {
   try {
-    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`)).filter((s) => s.kind === 'mcp');
+    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`)).filter((s) => s.kind === kind);
   } catch {
     return null;
   }
@@ -49,6 +53,16 @@ async function careOf() {
   if (isDevice() || !isBrain()) return null;
   try {
     return await get(inBrain('care'));
+  } catch {
+    return null;
+  }
+}
+
+/** Die Sicherungen des Ordners, neueste zuerst: { keep, backups }, oder null */
+async function backupsOf() {
+  if (isDevice()) return null;
+  try {
+    return await get(inVault('backups'));
   } catch {
     return null;
   }
@@ -152,7 +166,7 @@ function createPlayer(event, story, stage) {
     if (!number) { tag.hidden = true; return; }
     if (tag.dataset.nr !== `${number}${open ? 'auf' : ''}`) {
       tag.dataset.nr = `${number}${open ? 'auf' : ''}`;
-      show(tag, story.cards(number, open).map((card) => h('div', card.kind ? h('span', card.kind) : null, h('b', card.title), open && card.text ? h('p', card.text) : null, open && card.page ? h('a', { href: pageHref(card.page) }, 'Seite öffnen') : null)));
+      show(tag, story.cards(number, open).map((card) => h('div', card.kind ? h('span', card.kind) : null, h('b', card.title), open && card.text ? h('p', card.text) : null, open && card.page ? h('a', { href: pageHref(card.page) }, 'Seite öffnen') : null, open && card.link ? h('a', { href: card.link }, 'Ansehen') : null)));
     }
     tag.hidden = false;
     const q = project(story.spot(number)), wide = tag.offsetWidth, high = tag.offsetHeight, x = q.w > 0 ? q.x * innerWidth : innerWidth / 2, y = q.w > 0 ? q.y * innerHeight : innerHeight * 0.3;

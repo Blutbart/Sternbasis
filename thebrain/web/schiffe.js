@@ -45,6 +45,7 @@ export const KIND = {
   beiboot: { tiles: 0.13, room: [1.6, 2.0, 2.0], paint: ORANGE, second: BLUE, lit: 1 },
   drohne: { tiles: 0.40, room: [1, 1, 1], paint: ORANGE, second: BLUE, lit: 1 },
   kiste: { tiles: 0.30, room: [1, 1, 1], paint: TEAL, second: BLUE, lit: 1 },
+  hafen: { tiles: 0.075, room: [1.5, 2.2, 2.2], paint: ORANGE, second: BLUE, lit: 0.85 },
   lager: { tiles: 0.05, room: [1, 1, 1], paint: [0.21, 0.068, 0.034], second: [0.030, 0.105, 0.125], lit: 1 },
 };
 
