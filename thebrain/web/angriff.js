@@ -190,6 +190,7 @@ export async function loadAttack(rules) {
       cube.lamp = () => cube.state.light;
       return cube;
     },
+    now: () => ({ ...cube.state, ships: [{ matrix: [300 / 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...cube.state.middle ?? shipAt(4.2).middle, 1], drive: 0.8 }] }),
     choose(rule) {
       chosen = rule;
     },

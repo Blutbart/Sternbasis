@@ -391,7 +391,11 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.deleteRenderbuffer(target.depth);
       gl.deleteTexture(target.image);
       gl.deleteTexture(target.deep);
-      if (target.veil) for (const free of ['deleteTexture', 'deleteFramebuffer']) gl[free](target.veil[free === 'deleteTexture' ? 'image' : 'draw']);
+      if (target.veil) {
+        gl.deleteTexture(target.veil.image);
+        gl.deleteTexture(target.veil.own);
+        gl.deleteFramebuffer(target.veil.draw);
+      }
     }
     target = framebuffers(gpu.format) ?? framebuffers((gpu.format = gl.RGBA8));
     optics.resize(w, h, wide, high);
@@ -432,7 +436,22 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, target.deep, 0);
-    return (target.veil = { image, draw });
+    return (target.veil = { image, draw, own: null });
+  }
+
+  /** Eigene Tiefe für das zweite Bild. Was dort sich selbst verdeckt, darf die Schärfe der Szene dahinter nicht ändern. */
+  function ownDepth({ draw, own }) {
+    if (!own) {
+      own = target.veil.own = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, own);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, width, height);
+      sampling(gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, own, 0);
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.read);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
   }
 
   // --- Bewegung
@@ -656,7 +675,9 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.read);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     if (guest) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, veil().draw);
+      const front = veil();
+      if (guest.deep || front.own) ownDepth(front);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, front.draw);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       guest.over({ ...sight, focus: cam.focus, blur: cam.blur * height, most: Math.max(4, height / 22) }, station.look.day, true);

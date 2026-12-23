@@ -118,7 +118,8 @@ function appearance(box) {
     choice('Schrift beim Lesen', 'schrift', [['small', 'Klein'], ['medium', 'Mittel'], ['large', 'Groß']], now.reading, (reading) => changeLook({ reading })),
     choice('Startansicht', 'ansicht', [['station', 'Station'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
     tick('Namen an der Station zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur die Station, praktisch, wenn jemand mitschaut.'),
-    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Die Station steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'));
+    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Die Station steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'),
+    tick('Geräusche', now.sound, (sound) => changeLook({ sound }), 'Leise Klänge zu den Ereignissen: Triebwerke, Funken, das Summen der Station.'));
   return {};
 }
 

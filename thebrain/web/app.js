@@ -372,7 +372,7 @@ function moreItems() {
     ['Station', () => setView('station'), { on: !list }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
-    !list && ['Das Würfelschiff', '#/ereignis/wuerfel', { below: 'Ein Ereignis erklärt die Regeln' }],
+    !list && ['Die große Reise', '#/ereignis/reise', { below: 'Eine Lichtgestalt zeigt dir alles' }],
     !list && null,
     ['Alle Seiten', '#/alle'],
     app.scene.archive.length > 0 && ['Archiv', '#/archiv'],

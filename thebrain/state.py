@@ -12,7 +12,7 @@ from .config import load_registry, write_json
 VIEWS = ("station", "liste")
 # der erste Wert ist der Standard
 CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large")}
-SWITCHES = {"motion": True, "names": True}
+SWITCHES = {"motion": True, "names": True, "sound": False}
 GLASS_MAX = 100
 VAULTS_MAX = 50
 # Listen je Ordner {Kennung: [Eintrag, …]} mit Höchstzahl

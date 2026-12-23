@@ -2,7 +2,7 @@
 import { createEffects } from './effekte.js';
 import { boxOf, dot, filmAt, lineAt, plus } from './film.js';
 
-const NOTHING = { ships: [], beams: null, sparks: null, flares: null, trails: null, tubes: null, fans: null, sheets: null, gate: null, hero: null, frame: null, lamp: null, lampColor: null };
+const NOTHING = { ships: [], beams: null, sparks: null, flares: null, trails: null, tubes: null, fans: null, sheets: null, gate: null, hero: null, frame: null, lamp: null, lampColor: null, figures: null };
 const REACH = 0.045; // so weit neben einer Sache zählt ein Klick noch (je Einheit Entfernung)
 
 /** Beschreibung:
@@ -10,22 +10,24 @@ const REACH = 0.045; // so weit neben einer Sache zählt ein Klick noch (je Einh
  *  things: was sich anklicken lässt: { at: Ort oder (t) => Ort, card: { kind, title, text, href }, show: [von, bis] mit Namen im Bild, click: [von, bis] }.
  *  pages(t): wie deutlich die Lichter der Seiten sind (0 bis 1).
  *  state(t, more, chosen): was gerade zu sehen ist: ships [{ model, matrix, drive, … }], beams, sparks, flares, trails, tubes, fans, sheets, gate (effekte.js),
+ *  extras: was nur dieses Ereignis zeichnet, je (tools, state) => { over(v, day), release() }.
  *  hero: das Schiff, um das es geht ({ matrix, wide in m }), frame: { middle, reach } für feinere Schatten, lamp und lampColor. */
-export function createStory({ long, hold, chapters, lines, shots, light, place, pages = () => 1, things = [], state: describe }) {
+export function createStory({ long, hold, chapters, lines, shots, light, place, pages = () => 1, things = [], extras = [], state: describe }) {
   const state = { time: 0, ...NOTHING }, spotOf = ({ at }, t) => (typeof at === 'function' ? at(t) : at), within = (span, t) => Boolean(span) && t >= span[0] && t < span[1];
-  let effects = null, chosen = 0, now = 0;
+  let effects = null, own = [], chosen = 0, now = 0;
   const marks = (t) => things.flatMap((thing, i) => (within(thing.click, t) ? [i + 1] : []));
 
   const guest = {
     choose() {},
     get ships() { return state.ships; },
+    deep: extras.length > 0, // eigene Zeichner brauchen eine eigene Tiefe (raum.js)
     halo: 0.001, // nichts liegt auf einer Kugel um die Station, das Licht davor schwebt etwa in ihrer Entfernung
     get body() { return state.hero && boxOf(state.hero.matrix, state.hero.wide); },
     get frame() { return state.frame; },
     solid: (v, _light, look) => effects.solid(v, look.day),
-    over: (v, day, front) => { if (front) effects.over(v, day); },
+    over: (v, day, front) => { if (front) effects.over(v, day, own); },
     lamp: () => (state.lamp ? { lamp: state.lamp, lampColor: state.lampColor } : {}),
-    release: () => effects.release(),
+    release: () => [effects, ...own].forEach((thing) => thing.release()),
   };
 
   return {
@@ -46,6 +48,7 @@ export function createStory({ long, hold, chapters, lines, shots, light, place, 
     },
     make(tools) {
       effects = createEffects(tools, state);
+      own = extras.map((extra) => extra(tools, state));
       return guest;
     },
     choose(id) {

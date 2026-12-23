@@ -1,7 +1,8 @@
 // Ereignisse abspielen: Kapitel, Texte, Anhalten, Umsehen, Anklicken. Was geschieht, steht je Ereignis in einer eigenen Datei,
 // geladen wird sie erst beim Start.
 import { $, get, h, icon, notify, show } from './basis.js';
-import { app, go, inBrain, inVault, isBrain, isDevice, pageHref } from './zustand.js';
+import { createSound } from './ton.js';
+import { app, go, inBrain, inVault, isBrain, isDevice, look, pageHref, remember } from './zustand.js';
 
 /** Alle Ereignisse. load liefert den Ablauf, next den Ort, an dem es danach weitergeht */
 export const EVENTS = [
@@ -19,6 +20,16 @@ export const EVENTS = [
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
 
+/** Die Reise: alle Ereignisse nacheinander, dazwischen führt die Lichtgestalt */
+export const JOURNEY = { id: 'reise', name: 'Die große Reise', about: 'Eine Lichtgestalt zeigt dir alles: sechs Flüge, etwa zehn Minuten. Du kannst jederzeit weiterspringen oder aussteigen.', next: ['Etwas fragen', '#/fragen'] };
+const ORDER = ['wurmloch', 'wuerfel', 'wartungstrupp', 'beiboot', 'warpkanal', 'fachleute'];
+const guide = (part) => async () => (await import('./reise.js')).loadPart(part, app.scene, app.stage.shape);
+const journey = () => [{ name: 'Begrüßung', load: guide('begruessung') }, ...ORDER.flatMap((id, i) => {
+  const { name, load } = EVENTS.find((e) => e.id === id);
+  return [guide(id), load].map((part) => ({ name: `Flug ${i + 1} von ${ORDER.length}: ${name}`, load: part }));
+}), { name: 'Abschied', load: guide('abschied') }];
+
+const WAIT = 14; // so viele Sekunden wartet die Reise an einem Halt, wenn niemand etwas anfasst
 const BACK = 2.6; // Sekunden nach dem Loslassen, bis die Kamera auf ihren Weg zurückkehrt
 let playing = null;
 
@@ -70,34 +81,52 @@ async function backupsOf() {
 
 /** Spielt ein Ereignis. Der Rückgabewert beendet es (für den Wechsel des Orts). */
 export async function playEvent(id, { alive = () => true } = {}) {
-  const event = EVENTS.find((e) => e.id === id), { stage } = app;
+  const event = [JOURNEY, ...EVENTS].find((e) => e.id === id), { stage } = app;
   if (!event) return null;
   if (!stage.perform) {
     notify('Die Ereignisse brauchen das Bild der Station. Umschalten kannst du oben rechts im Menü.');
     return null;
   }
-  const story = await event.load();
+  const legs = event === JOURNEY ? journey() : [event], story = await legs[0].load();
   if (!alive() || app.stage !== stage) return null;
   playing?.end();
-  const player = createPlayer(event, story, stage);
+  const player = createPlayer(event, legs, story, stage);
   playing = player;
   return { leave: player.end };
 }
 
-function createPlayer(event, story, stage) {
+/** legs: was nacheinander läuft, je { name, load }. Meist ist es nur eines, die Reise hat vierzehn. first: das erste, schon geladen */
+function createPlayer(event, legs, first, stage) {
+  let story = first, leg = 0, coming = null, turning = false; // was gerade läuft, das wievielte, das nächste (lädt schon), Wechsel läuft
   let t = 0, more = 0, paused = false, done = false, ended = false, open = 0, waited = false; // Sekunde, Zeit beim Umsehen, angeklickte Sache, Halt schon gewesen
+  let sound = look().sound ? createSound() : null, eye = [0, 0, 5];
   let shift = { az: 0, el: 0, zoom: 1 }, rest = BACK; // eigener Blick und Sekunden seit der letzten Berührung
 
   // --- Bedienung ----------------------------------------------------------------------------------------------------------------
   const text = h('p.sagt', { 'aria-live': 'polite' }), tag = h('div.feld', { hidden: true }), knob = (name, label, onclick) => h('button.rund', { type: 'button', 'aria-label': label, title: label, onclick }, icon(name));
   const play = knob('pause', 'Anhalten', () => toggle()), on = h('button.knopf', { type: 'button', hidden: true, onclick: () => carryOn() }, 'Weiter');
-  const dots = story.chapters.map((c) => h('button.kapitel', { type: 'button', 'aria-label': c.name, title: c.name, onclick: () => jump(c.at) }, h('span')));
-  const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => jump(0) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zur Station'));
+  let dots = [];
+  const noise = knob('mute', '', () => hear(!sound));
+  const row = h('div.kapitelreihe', { role: 'group', 'aria-label': 'Kapitel' }), where = h('p.flug', { hidden: legs.length < 2 }), skip = knob('skip', 'Zum nächsten Flug', () => nextFlight());
+  const chapters = () => show(row, dots = story.chapters.map((c) => h('button.kapitel', { type: 'button', 'aria-label': c.name, title: c.name, onclick: () => jump(c.at) }, h('span'))));
+  const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => (leg ? turn(0) : jump(0)) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zur Station'));
   const marks = h('div.ringe');
-  const box = h('section', { id: 'ereignis', 'aria-label': event.name }, marks, tag, h('div.unten', text, last,
-    h('div.steuer', play, h('div.kapitelreihe', { role: 'group', 'aria-label': 'Kapitel' }, dots), on, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));
+  const box = h('section', { id: 'ereignis', 'aria-label': event.name }, marks, tag, h('div.unten', text, last, where,
+    h('div.steuer', play, row, on, skip, noise, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));
   document.body.append(box);
   document.body.classList.add('ereignis');
+
+  /** Geräusche an oder aus, gemerkt für das nächste Mal */
+  function hear(yes, keep = true) {
+    if (!yes) sound?.end();
+    sound = yes ? sound ?? createSound() : null;
+    show(noise, icon(sound ? 'sound' : 'mute'));
+    noise.title = sound ? 'Geräusche ausschalten' : 'Geräusche einschalten';
+    noise.setAttribute('aria-label', noise.title);
+    if (keep) remember({ appearance: { sound: yes } }).catch((error) => notify(error.message));
+    stage.wake();
+  }
+  hear(Boolean(sound), false);
 
   const holding = () => t >= story.hold && !waited;
   function toggle(to = !paused) {
@@ -124,8 +153,43 @@ function createPlayer(event, story, stage) {
     if (paused) toggle(false);
     stage.wake();
   }
+  /** Zu einem anderen Teil der Reise */
+  async function turn(to) {
+    if (turning) return;
+    turning = true;
+    try {
+      const next = await (coming?.to === to ? coming.story : legs[to].load());
+      if (ended) return;
+      story = next;
+      leg = to;
+      jump(0);
+      begin();
+    } catch (error) {
+      notify(error.message);
+      go('#/');
+    } finally {
+      turning = false;
+    }
+  }
+  /** Der nächste Flug beginnt beim nächsten anderen Namen, das Zwischenstück gehört schon dazu */
+  function nextFlight() {
+    const to = legs.findIndex((l, i) => i > leg && l.name !== legs[leg].name);
+    if (to > 0) turn(to);
+    else jump(story.chapters.at(-1).at);
+  }
+  function begin() {
+    const ahead = legs[leg + 1];
+    chapters();
+    where.textContent = legs[leg].name ?? '';
+    skip.hidden = legs.at(-1).name === legs[leg].name;
+    coming = ahead ? { to: leg + 1, story: ahead.load() } : null;
+    coming?.story.catch(() => {}); // gemeldet wird es erst, wenn es dran ist
+    stage.perform(actor);
+  }
   const step = (way) => {
     const now = story.chapters.findLastIndex((c) => t >= c.at - 0.01), late = t - story.chapters[now].at > 1.5;
+    if (way > 0 && now === story.chapters.length - 1 && legs[leg + 1]) return void turn(leg + 1);
+    if (way < 0 && now === 0 && !late && leg) return void turn(leg - 1);
     jump(story.chapters[Math.min(story.chapters.length - 1, Math.max(0, now + (way < 0 && late ? 0 : way)))].at);
   };
   function pick(id) {
@@ -190,16 +254,19 @@ function createPlayer(event, story, stage) {
   }
 
   const actor = {
-    make: story.make, light: story.light,
+    make: (tools) => story.make(tools),
+    get light() { return story.light; },
     get still() { return paused || done; },
     /** Eine Runde weiter. Liefert die Kamera. room: wie viel weiter weg sie auf schmalen Bildschirmen muss */
     step(dt, calm, room) {
       rest += dt;
       if (!paused) {
-        if (done || holding()) more += dt;
-        else {
+        if (done || holding()) {
+          more += dt;
+          if (legs[leg + 1] && !done && !open && more > WAIT && rest > WAIT / 2) carryOn();
+        } else {
           t = Math.min(story.long, t + dt);
-          if (t >= story.long) done = true;
+          if (t >= story.long) legs[leg + 1] ? turn(leg + 1) : (done = true);
         }
         if (holding() && !calm && !done) shift.az += rest > BACK ? dt * 0.06 : 0;
         else if (rest > BACK && !open) { // wer loslässt, findet zurück auf den Weg
@@ -211,11 +278,15 @@ function createPlayer(event, story, stage) {
       }
       story.set(t, more);
       words();
-      return { ...story.camera(t, calm, room), ...shift };
+      const dark = legs.length < 2 ? 1 : (leg ? Math.min(1, t / 0.7) : 1) * (legs[leg + 1] ? Math.min(1, Math.max(0, (story.long - t) / 0.7)) : 1);
+      const view = story.camera(t, calm, room);
+      eye = view.eye;
+      return { ...view, ...shift, fade: dark };
     },
     drawn(project) {
       rings(project);
       label(project);
+      sound?.follow(story.now(), eye, paused || done);
     },
     turn(az, el) { shift.az += az; shift.el += el; rest = 0; },
     zoom(by) { shift.zoom = Math.min(2.2, Math.max(0.35, shift.zoom * by)); rest = 0; },
@@ -227,7 +298,7 @@ function createPlayer(event, story, stage) {
     },
     lost: () => go('#/'),
   };
-  stage.perform(actor);
+  begin();
   words();
   play.focus({ preventScroll: true });
 
@@ -235,6 +306,7 @@ function createPlayer(event, story, stage) {
     end() {
       if (ended) return;
       ended = true;
+      sound?.end();
       playing = null;
       removeEventListener('keydown', keys, true);
       stage.perform(null);

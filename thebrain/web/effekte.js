@@ -152,8 +152,8 @@ export function createEffects({ gl, program, buffer }, state) {
       sphere();
       gl.disable(gl.CULL_FACE);
     },
-    /** Was durchscheint, vor der Szene */
-    over(v, day) {
+    /** Was durchscheint, vor der Szene. extras: Zeichner, die nur ein Ereignis hat */
+    over(v, day, extras = []) {
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -169,6 +169,7 @@ export function createEffects({ gl, program, buffer }, state) {
         gl.bindVertexArray(null);
       }
       if (some(state.tubes)) channels(v, day);
+      for (const extra of extras) extra.over(v, day);
       lights(v, day);
       gl.disable(gl.BLEND);
       gl.depthMask(true);

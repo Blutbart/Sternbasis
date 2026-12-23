@@ -3,10 +3,12 @@
 Die Rechnungen einzelner Bausteine laufen in Node, falls es da ist. Angesehen wird die Oberfläche mit
 werkzeuge/safari.py auf dem Mac.
 """
+import gzip
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -106,7 +108,7 @@ class ModuleTests(unittest.TestCase):
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "gestaltshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
             code = self.IMPORT.sub("", without_comments(name))
             called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
@@ -116,7 +118,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"):
+        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "gestaltshader.js", "optik.js"):
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -138,7 +140,7 @@ class ModuleTests(unittest.TestCase):
     def test_every_icon_exists(self):
         icons = set(re.findall(r"^  (\w+): 'M", JS["basis.js"], re.M))
         self.assertGreater(len(icons), 15)
-        used = set(re.findall(r"\bicon\('(\w+)'\)", "".join(JS.values())))
+        used = set(re.findall(r"\b(?:icon|knob)\('(\w+)'", "".join(JS.values())))
         used |= {name for name in re.findall(r"\['#\w+', '(\w+)'\]", JS["app.js"])}
         used |= {name for pair in re.findall(r"\bicon\([^()]*\? '(\w+)' : '(\w+)'\)", "".join(JS.values())) for name in pair}
         self.assertEqual(used - icons, set())
@@ -486,6 +488,53 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertTrue(any("letzten 5 Stände" in text for text in out["stories"][3]["said"]))
         for story, part in zip(out["stories"], ["So sieht das mit vier", "Noch liegt hier nichts", "Eine Sicherung liegt", "Drei Sicherungen", "12 Sicherungen hast du"]):
             self.assertTrue(any(text.startswith(part) for text in story["said"]), part)
+
+    FIGURE = """globalThis.fetch = async (name) => { const last = name.split('/').at(-1), data = last.endsWith('.gz') ? gunzipSync(read(last)) : read(last); return { ok: true, json: async () => JSON.parse(data), arrayBuffer: async () => new Uint8Array(data).buffer }; };
+      const { PARTS, loadPart } = await import('./reise.js'), { POSES, bonesOf, loadFigure } = await import('./gestalt.js');"""
+
+    def test_the_journey_has_a_guide_between_all_flights(self):
+        """Begrüßung, ein Zwischenstück vor jedem Flug, Abschied: Kamera, Texte und Bewegungen ohne Sprünge. Zum Schluss läuft ihr Licht zu Seiten."""
+        out = self.play(self.FIGURE + """const names = Object.keys(PARTS), stories = [];
+          for (const name of names) stories.push(await loadPart(name, null, shape));
+          const { head } = await loadFigure(), wild = [];
+          names.forEach((name, i) => { let last = null; for (let t = 0; t < stories[i].long; t += 0.02) {
+            stories[i].set(t, 0);
+            const [figure] = stories[i].now().figures, bones = figure && bonesOf(head.bones, figure);
+            if (bones && !(bones.every(Number.isFinite) && (!last || bones.every((v, k) => Math.abs(v - last[k]) < 0.2)))) wild.push(name + ' ' + t.toFixed(1));
+            last = bones;
+          } });
+          stories.at(-1).set(21.5, 0);
+          const { trails } = stories.at(-1).now(), used = names.flatMap((name) => ['left', 'right'].flatMap((side) => PARTS[name][side].map(([, pose]) => pose)));
+          return { names, stories: stories.map(walk), wild, lights: trails.length, poses: [...new Set(used)].sort().join(), known: Object.keys(POSES).sort().join() };""")
+        order = re.search(r"const ORDER = \[([^\]]+)\]", JS["ereignisse.js"])[1].replace("'", "").split(", ")
+        self.assertEqual(out["names"], ["begruessung", *order, "abschied"])
+        self.assertEqual(sorted(order), sorted(re.findall(r"^  \{ id: '(\w+)'", JS["ereignisse.js"], re.M)), "die Reise zeigt jedes Ereignis")
+        self.assertEqual((out["wild"], out["poses"]), ([], out["known"]))
+        self.assertGreater(out["lights"], 20)
+
+    def test_the_figure_is_complete(self):
+        """Jeder Punkt gehört zu höchstens vier Knochen, die es gibt, und jedes Dreieck zu Punkten, die es gibt."""
+        folder = WEB / "sternenbasis"
+        head, data = json.loads((folder / "gestalt.json").read_text(encoding="utf-8")), gzip.decompress((folder / "gestalt.bin.gz").read_bytes())
+        points, stride, size = head["points"], head["stride"], head["points"] * head["stride"]
+        self.assertEqual(len(data), size + head["indices"] * 2)
+        self.assertLess(points, 65536)
+        self.assertLess(max(struct.unpack_from(f"<{head['indices']}H", data, size)), points)
+        self.assertLess(max(data[i] for at in range(12, 16) for i in range(at, size, stride)), len(head["bones"]))
+        self.assertEqual({sum(data[at + 16:at + 20]) for at in range(0, size, stride)}, {255})
+
+    def test_the_sound_follows_the_picture(self):
+        """Nahe Triebwerke sind laut, ferne nicht. Ein Licht klingt einmal, wenn es ankommt, nicht beim Springen."""
+        out = self.run_js("ton.js", "createSound, mixOf, newsOf", """(() => {
+          const ship = (z, drive) => ({ ships: [{ matrix: [0.05, 0, 0, 0, 0, 0.05, 0, 0, 0, 0, 0.05, 0, 0, 0, z, 1], drive }] }), light = (head) => ({ trails: [{ points: [[0, 0, 0], [1, 2, 3]], head }] }), seen = new Map();
+          const spark = (age) => ({ sparks: [{ p: [1, 0, 0], age, force: 1 }] }), other = new Map(), engine = (z, drive) => mixOf(ship(z, drive), [0, 0, 0]).engine;
+          return { near: engine(0.2, 1), far: engine(9, 1), off: engine(0.2, 0), rest: Object.values(mixOf({}, [0, 0, 0])),
+            lights: [0.5, 0.9, 1, 1, 0.2, 1].map((head) => newsOf(light(head), seen).length), late: newsOf(light(1), new Map()).length, sparks: [0.05, 0.1, 0.5, 0.05].map((age) => newsOf(spark(age), other).length), silent: createSound() };
+        })()""")
+        self.assertGreater(out["near"], 0.8)
+        self.assertLess(out["far"], 0.1)
+        self.assertEqual((out["off"], out["rest"], out["silent"]), (0, [0] * 5, None))
+        self.assertEqual((out["lights"], out["late"], out["sparks"]), ([0, 0, 1, 0, 0, 1], 0, [1, 0, 0, 1]))
 
     def test_every_skill_brings_its_guide(self):
         """Die Fachleute: höchstens acht eigene Skills, beschriebene zuerst, lange Texte gekürzt. Offen ist beim Lesen nur die Anleitung, die passt."""

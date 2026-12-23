@@ -431,6 +431,35 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
         self.assertIn("Stützt sich auf das Original „notiz.md“", out[4])
         self.assertEqual(out[5:], ["#/seite/Haus/wiki/dach", "#/"])
 
+    def test_the_journey_goes_from_flight_to_flight(self):
+        """Die Reise: Begrüßung, weiterspringen, das Zwischenstück geht von selbst in den Flug über, zum Schluss die Knöpfe."""
+        out = self.window(self.REST + """TheBrain.go('#/ereignis/reise');
+          await until(() => $('#ereignis'));
+          const flight = () => text('#ereignis .flug'), dots = () => $$('.kapitel').length, seen = [flight()];
+          film(7);
+          seen.push(text('#ereignis .sagt'));
+          press('Zum nächsten Flug');
+          await until(() => flight().startsWith('Flug 1'));
+          film(2);
+          seen.push(flight(), text('#ereignis .sagt'), dots());
+          film(9);
+          await until(() => dots() > 1);
+          seen.push(flight());
+          key('ArrowLeft');
+          await until(() => dots() === 1);
+          for (let i = 2; i < 7; i++) { press('Zum nächsten Flug'); await until(() => flight().startsWith('Flug ' + i)); }
+          seen.push(flight());
+          press('Zum nächsten Flug');
+          await until(() => flight() === 'Abschied');
+          film(31);
+          seen.push($('#ereignis .unten .reihe').hidden);
+          key('Escape');
+          await until(() => !$('#ereignis'));
+          return [...seen, location.hash];""", stage=True)
+        self.assertEqual(out, ["Begrüßung", "Da bist du ja. Ich wusste, dass du kommst.", "Flug 1 von 6: Das Wurmloch",
+                               "Fangen wir vorne an. Irgendwo muss dein Wissen ja herkommen.", 1, "Flug 1 von 6: Das Wurmloch",
+                               "Flug 6 von 6: Die Fachleute", False, "#/"])
+
     def test_an_event_needs_the_picture_of_the_station(self):
         out = self.window("""TheBrain.go('#/ereignis/wuerfel');
           await until(() => text('#meldung'));
