@@ -223,7 +223,7 @@ class DeviceServerTests(ServerBase):
         self.guest = Client(self.ports[0], "", self.host)
 
     def pair(self):
-        code = self.services.devices.new_code()["code"]
+        code = self.services.devices.new_code([["ablage", "*"]])["code"]
         status, got = self.guest.json("POST", "/koppeln", {"code": code, "name": "iPhone"})
         self.assertEqual(status, 200)
         return Client(self.ports[0], got["token"], self.host)
@@ -236,7 +236,7 @@ class DeviceServerTests(ServerBase):
         self.assertEqual(Client(self.ports[0], TOKEN, self.host).status("GET", "/api/app"), 401, "der Schlüssel des Macs gilt hier nicht")
 
     def test_wrong_code(self):
-        self.services.devices.new_code()
+        self.services.devices.new_code([["ablage", "*"]])
         status, got = self.guest.json("POST", "/koppeln", {"code": "AAAA-AAAA", "name": "x"})
         self.assertEqual((status, got["error"]), (403, "Der Code stimmt nicht."))
         self.assertEqual(self.guest.status("POST", "/koppeln", {"code": "x"}, X_TheBrain=""), 403)

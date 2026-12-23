@@ -119,17 +119,18 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", popen=s
                       minutes=MINUTES, hide=hide, after=keep, meta={"frage": question, "nach": previous}, popen=popen)
 
 
-def context(home, vid: str, brain: str) -> RenderContext:
-    """Verweise in einer Antwort gelten von der Startseite des Brains aus und zeigen die Titel der Seiten."""
+def context(home, vid: str, brain: str, links=None) -> RenderContext:
+    """Verweise in einer Antwort gelten von der Startseite des Brains aus und zeigen die Titel der Seiten.
+    links: mögliche Ziele, sonst alle Seiten des Ordners."""
     db = Path(home) / "vaults" / vid / "index.sqlite"
     source = "wiki/start" if brain in ("", brains.FOLDER) else f"{brain}/wiki/start"
-    return RenderContext(source, load_link_index(db), f"/api/v/{quote(vid, safe='')}/file/",
+    return RenderContext(source, links or load_link_index(db), f"/api/v/{quote(vid, safe='')}/file/",
                          title_of=lambda note_id: (note_meta(db, note_id) or {}).get("title") or note_id)
 
 
-def cited(home, vid: str, brain: str, answer: str) -> list:
+def cited(home, vid: str, brain: str, answer: str, links=None) -> list:
     """Pfade der Seiten, die eine Antwort nennt, in ihrer Reihenfolge."""
-    db, ctx = Path(home) / "vaults" / vid / "index.sqlite", context(home, vid, brain)
+    db, ctx = Path(home) / "vaults" / vid / "index.sqlite", context(home, vid, brain, links)
     found = (ctx.links.resolve_note(ctx.source_id, m.group(1).strip())[0] for m in _LINK.finditer(answer))
     return [note_meta(db, nid)["path"] for nid in dict.fromkeys(n for n in found if n)]
 

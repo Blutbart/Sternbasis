@@ -27,13 +27,18 @@ MORE = {
 NOTE = "/api/v/ablage/note?id="
 
 
+class AllBrains:
+    """Ein Gerät, das alles sehen darf. Die Auswahl prüft test_auswahl.py."""
+    brains = forget = staticmethod(lambda _: None)
+
+
 class ApiBase(WorkBase):
     def setUp(self):
         super().setUp()
         make_vault(self.root, MORE)
         self.opened, self.shown = [], []
         self.services = api.Services(clock=self.clock, opener=self.opened.append, revealer=self.shown.append,
-                                     trash=self.helper, read_again=einlesen.reindex)
+                                     trash=self.helper, read_again=einlesen.reindex, devices=AllBrains())
         einlesen.reindex(self.home, "ablage")
 
     def call(self, method, path, body=None, raw=b"", device=""):

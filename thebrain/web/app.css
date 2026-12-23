@@ -212,6 +212,8 @@ select { appearance: none; -webkit-appearance: none; padding-right: 34px; backgr
 fieldset { border: 0; margin: 18px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; }
 fieldset legend { float: left; width: 100%; }
 fieldset label { display: inline-flex; align-items: center; gap: 8px; }
+fieldset.brainwahl { display: block; }
+fieldset.brainwahl .schalter { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0; }
 input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--faint); border-radius: 50%; background: var(--solid); cursor: pointer; }
 input[type="radio"]:checked { border: 5px solid var(--ink); }
 input[type="radio"]:focus-visible { border-radius: 50%; }
@@ -219,6 +221,7 @@ input[type="radio"]:focus-visible { border-radius: 50%; }
 .schalter input { appearance: none; -webkit-appearance: none; flex: none; width: 38px; height: 23px; margin: 0; border-radius: 99px; background: var(--faint); position: relative; cursor: pointer; transition: background .2s; }
 .schalter input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: var(--solid); transition: transform .2s; }
 .schalter input:checked { background: var(--good); }
+.schalter input:disabled { opacity: .5; cursor: default; }
 .schalter input:checked::after { transform: translateX(15px); }
 .schalter input:focus-visible { border-radius: 99px; outline-color: var(--ink); }
 .felder { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 0 0 12px; align-items: center; color: var(--muted); }

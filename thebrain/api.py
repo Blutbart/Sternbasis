@@ -4,6 +4,7 @@ Ein Weg ist eine Funktion fn(call). Sie liefert dict oder list (wird zu JSON) od
 nichts, das macht server.py. Was die Kernmodule melden, übersetzt explain() in eine Meldung mit passendem Status.
 Wege mit device=True stehen auch gekoppelten iPhones und iPads offen: Sie lesen nur oder stellen eine Frage.
 """
+import functools
 import os
 import posixpath
 import re
@@ -19,6 +20,7 @@ from urllib.parse import quote, unquote
 from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, ort, pdftext,
                runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
+from .graph import LinkIndex
 from .note import Note, parse_note
 from .render import RenderContext, render_markdown
 from .store import (asset_exists, backlinks, connect, list_notes, load_link_index, note_copy,
@@ -130,8 +132,34 @@ class Call:
             raise ApiError(400, "Ungültige Anfrage.")
         return [unicodedata.normalize("NFC", x) for x in value]
 
+    # Ein iPhone oder iPad sieht nur die Brains, die am Mac für es ausgewählt sind. Jeder Weg mit device=True holt Ordner,
+    # Brain, Seiten und Dateien über diese Funktionen; tests/test_auswahl.py versucht es bei allen mit einem gesperrten Brain.
+    @functools.cached_property
+    def _chosen(self):
+        """{Ordner: [Brain, …]} oder None = alles."""
+        rows = self.services.devices.brains(self.device) if self.device else None
+        return None if rows is None else {vid: [b for v, b in rows if v == vid] for vid, _ in rows}
+
+    def sees(self, vid: str, path=None) -> bool:
+        """Darf der Anrufer diese Seite, diese Datei oder dieses Brain sehen? Ohne Pfad: irgendetwas aus dem Ordner?"""
+        chosen = self._chosen
+        return chosen is None or (vid in chosen if path is None else brains.within(chosen.get(vid, ()), path))
+
+    def vaults(self) -> list:
+        return [v for v in config.load_registry(self.home) if self.sees(v.id)]
+
     def vault(self) -> config.VaultConfig:
-        return config.get_vault(self.home, self.args["vid"])
+        v = config.get_vault(self.home, self.args["vid"])
+        if not self.sees(v.id):
+            raise ApiError(404, "Diesen Ordner gibt es hier nicht.")
+        return v
+
+    def brains(self, vid: str) -> list:
+        return [b for b in brains.load(self.home, vid)["list"] if self.sees(vid, b["id"])]
+
+    def links(self, vid: str) -> LinkIndex:
+        """Ziele für Verweise. Was der Anrufer nicht sehen darf, gibt es für ihn nicht."""
+        return load_link_index(db_of(self.home, vid), (lambda path: self.sees(vid, path)) if self._chosen is not None else None)
 
     def root(self, vault: config.VaultConfig) -> Path:
         """Der Ordner auf der Platte. Ist er weg, kommt sofort eine Meldung, statt dass die App hängt."""
@@ -143,7 +171,7 @@ class Call:
         """Kennung des Brains aus der Anfrage. whole: „Ganzer Ordner“ ist auch erlaubt."""
         brain = self.text("brain") if "brain" in self.body else self.q("b")
         view = brains.load(self.home, vault.id)["views"].get(brain)
-        if view is None or (view["kind"] != "brain" and not whole):
+        if view is None or (view["kind"] != "brain" and not whole) or not self.sees(vault.id, brain):
             raise ApiError(404, "Dieses Brain gibt es nicht (mehr).")
         return brain
 
@@ -199,7 +227,7 @@ def db_of(home, vid: str) -> Path:
 
 def vault_info(c: Call, v: config.VaultConfig) -> dict:
     out = {"id": v.id, "name": v.name, "reachable": einlesen.reachable(v.path), "indexed": schema_version(db_of(c.home, v.id)) > 0,
-           **einlesen.progress(c.home, v.id), "brains": brains.load(c.home, v.id)["list"]}
+           **einlesen.progress(c.home, v.id), "brains": c.brains(v.id)}
     if not c.device:
         out.update(path=v.path, report=einlesen.report(c.home, v.id), pdf=pdftext.status(c.home, v.id),
                    settings={**{k: getattr(v, k) for k in config.SETTING_KEYS}, "catalog": bool(v.catalog_path)})
@@ -213,14 +241,25 @@ def _oldest_read(c: Call, vaults: list) -> str:
     return datetime.fromtimestamp(min(times)).isoformat(timespec="seconds") if times else ""
 
 
+def _notes(c: Call) -> dict:
+    """Der Merkzettel. Ein Gerät bekommt daraus nur Seiten, die es sehen darf."""
+    out = state.load(c.home)
+    if c.device:
+        for key in state.LISTS:
+            out[key] = {vid: [e for e in rows if c.sees(vid, e)] for vid, rows in out[key].items() if c.sees(vid)}
+        if not c.sees(out["active_vault"], out["active_brain"]):
+            out["active_vault"] = out["active_brain"] = ""
+    return out
+
+
 @route("GET", "/api/app", device=True)
 def app_view(c: Call) -> dict:
     """Was die Oberfläche beim Start und nach einer Änderung braucht."""
     try:
-        vaults, error = config.load_registry(c.home), ""
+        vaults, error = c.vaults(), ""
     except ValueError as e:
         vaults, error = [], str(e)
-    out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": state.load(c.home), "error": error,
+    out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": _notes(c), "error": error,
            "vaults": [vault_info(c, v) for v in vaults]}
     if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
         out["notstand"] = _oldest_read(c, vaults)
@@ -246,10 +285,10 @@ def _running(run) -> dict:
 def pulse(c: Call) -> dict:
     """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut Claude gerade?"""
     return {"vaults": {v.id: {**einlesen.progress(c.home, v.id), "reachable": einlesen.reachable(v.path)}
-                       for v in config.load_registry(c.home)},
-            "runs": [_running(r) for r in runs.active()], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
+                       for v in c.vaults()},
+            "runs": [_running(r) for r in runs.active() if c.sees(r.spec["vault"], r.spec["brain"])], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
             "waiting": [{"vault": w["vault"], "brain": w["brain"], "count": len(w["dateien"]), "grund": w["grund"]}
-                        for w in einarbeiten.waiting(c.home)]}
+                        for w in einarbeiten.waiting(c.home) if c.sees(w["vault"], w["brain"])]}
 
 
 @route("PUT", "/api/state")
@@ -303,7 +342,7 @@ def read_text(root: Path, rel: str):
 def page_file(c: Call, v: config.VaultConfig, note_id: str) -> tuple:
     """(Pfad im Ordner, Pfad auf der Platte) einer eingelesenen Seite."""
     meta = note_meta(db_of(c.home, v.id), note_id)
-    p = safe_file(c.root(v), meta["path"]) if meta else None
+    p = safe_file(c.root(v), meta["path"]) if meta and c.sees(v.id, meta["path"]) else None
     if p is None:
         raise ApiError(404, GONE)
     return meta["path"], p
@@ -314,7 +353,7 @@ def any_file(c: Call, v: config.VaultConfig, rel: str) -> Path:
     root = c.root(v)
     known = asset_exists(db_of(c.home, v.id), rel) or any(
         rel in view["originals"] for view in brains.load(c.home, v.id)["views"].values())
-    p = safe_file(root, rel) if known else None
+    p = safe_file(root, rel) if known and c.sees(v.id, rel) else None
     if p is None:
         raise ApiError(404, "Datei nicht gefunden.")
     return p
@@ -378,7 +417,7 @@ def read_page(c: Call, v: config.VaultConfig, note_id: str) -> tuple:
         rel, p = page_file(c, v, note_id)
         return parse_note(rel, p.read_bytes(), v.title_keys, v.tag_keys), vaultwrite.fingerprint(p)
     old = note_copy(db, note_id)
-    if old is None:
+    if old is None or not c.sees(v.id, old["path"]):
         raise ApiError(404, GONE)
     note = Note(id=note_id, path=old["path"], title=old["title"], tags=old["tags"], words=old["words"], body=old["body"],
                 frontmatter=old["props"], body_line=None)
@@ -386,7 +425,7 @@ def read_page(c: Call, v: config.VaultConfig, note_id: str) -> tuple:
 
 
 def _render(c: Call, v: config.VaultConfig, note: Note):
-    ctx = RenderContext(note.id, load_link_index(db_of(c.home, v.id)), f"/api/v/{quote(v.id, safe='')}/file/")
+    ctx = RenderContext(note.id, c.links(v.id), f"/api/v/{quote(v.id, safe='')}/file/")
     return render_markdown(note.body, ctx, first_line=note.body_line)
 
 
@@ -405,7 +444,7 @@ def _sources(c: Call, v: config.VaultConfig, note: Note, here: bool) -> list:
     db, originals, out = db_of(c.home, v.id), set(), []
     for view in brains.load(c.home, v.id)["views"].values():
         originals.update(view["originals"])
-    folder, index = posixpath.dirname(note.path), load_link_index(db)
+    folder, index = posixpath.dirname(note.path), c.links(v.id)
     for text in care.source_entries(note.frontmatter.get(care.SOURCES_FIELD))[:50]:
         if link := _LINK.fullmatch(text):
             target, label = link[1].strip(), (link[2] or "").strip()
@@ -425,7 +464,7 @@ def _sources(c: Call, v: config.VaultConfig, note: Note, here: bool) -> list:
             parents = [folder, *(folder[:k] for k in range(len(folder) - 1, 0, -1) if folder[k] == "/"), ""]
             places = [posixpath.normpath(posixpath.join(p, text)) for p in parents]
             rel = next((p for p in places if p in originals or asset_exists(db, p) or note_meta(db, p.removesuffix(".md"))), None)
-        if rel is None:
+        if rel is None or not c.sees(v.id, rel):
             out.append({"text": text, "kind": "missing"})
         elif rel.lower().endswith(".md") and note_meta(db, rel[:-3]):
             out.append({"text": text, "kind": "note", "id": rel[:-3]})
@@ -448,6 +487,7 @@ def note_view(c: Call) -> dict:
     note, fp = read_page(c, v, c.q("id"))
     html = _render(c, v, note)
     text = lambda value: ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+    seen = lambda rows: [n for n in rows if c.sees(v.id, n["id"])]
     corrections = {"open": 0, "comments": [], "fp": "", "path": ""}
     if fp:
         corrections = comments.list_for(Path(v.path), v.comment_dir, note.path, read_text(Path(v.path), note.path) or "")
@@ -455,8 +495,8 @@ def note_view(c: Call) -> dict:
             "words": note.words, "minutes": max(1, -(-note.words // WORDS_PER_MINUTE)),
             "properties": [[k, text(value)] for k, value in note.frontmatter.items()],
             "html": html.html, "headings": [list(h) for h in html.headings], "warnings": note.warnings + html.warnings,
-            "links": outlinks(db, note.id), "backlinks": backlinks(db, note.id), "sources": _sources(c, v, note, bool(fp)),
-            "wikilink": _wikilink(note.id, (n["id"] for n in list_notes(db))), "fp": fp, "cached": not fp,
+            "links": seen(outlinks(db, note.id)), "backlinks": seen(backlinks(db, note.id)), "sources": _sources(c, v, note, bool(fp)),
+            "wikilink": _wikilink(note.id, (n["id"] for n in seen(list_notes(db)))), "fp": fp, "cached": not fp,
             "corrections": corrections}
 
 
@@ -468,15 +508,15 @@ def preview(c: Call) -> dict:
 
 
 # --- Suche -----------------------------------------------------------------------------------------------------------
-def _page_with(db: Path, path: str) -> str:
-    """Seite, die ein Bild einbindet, sonst ""."""
+def _page_with(db: Path, path: str, sees) -> str:
+    """Seite, die ein Bild einbindet und die der Anrufer sehen darf, sonst ""."""
     name = posixpath.basename(path)
     words, con = re.findall(r"\w+", posixpath.splitext(name)[0]), connect(db)
     if con is None or not words:
         return ""
     try:
         rows = con.execute("SELECT id, body FROM notes_fts WHERE notes_fts MATCH ? LIMIT 20", (f'body:"{" ".join(words)}"',))
-        return next((nid for nid, body in rows if name in (body or "")), "")
+        return next((nid for nid, body in rows if name in (body or "") and sees(nid)), "")
     except sqlite3.Error:
         return ""
     finally:
@@ -502,7 +542,7 @@ def search_view(c: Call) -> list:
         image = h["kind"] == "image"
         if (v.ocr if image else v.pdf_search) and mine(h["path"]) and asset_exists(db, h["path"]) and len(texts) < PDF_HITS:
             texts.append({"kind": h["kind"], "path": h["path"], "page": h["page"], "title": posixpath.basename(h["path"]),
-                          "snippet": extract(" ".join(h["text"].split()), h["marks"]), "id": _page_with(db, h["path"]) if image else "",
+                          "snippet": extract(" ".join(h["text"].split()), h["marks"]), "id": _page_with(db, h["path"], lambda nid: c.sees(v.id, nid)) if image else "",
                           "stage": h["stage"]})
     shown = {t["path"] for t in texts}
     files = [p for p in known["views"].get(brain, {}).get("originals", []) if p not in shown and not p.lower().endswith(".md")]

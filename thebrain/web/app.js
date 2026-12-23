@@ -214,7 +214,7 @@ function tell(...parts) {
 
 function showStatus() {
   const { vault } = app, a = (href, ...text) => h('a', { href }, ...text);
-  if (!vault) return tell(isDevice() ? 'Am Mac ist noch kein Ordner eingebunden.' : null);
+  if (!vault) return tell(isDevice() ? 'Hier ist noch nichts zu sehen. Wähl am Mac unter Einstellungen, iPhone und iPad aus, welche Brains dieses Gerät zeigt.' : null);
   if (vault.running) return tell(vault.total ? `${vault.name} wird eingelesen, ${vault.done} von ${plural(vault.total, 'Seite', 'Seiten')}.` : `${vault.name} wird eingelesen.`);
   const run = app.runs.find(ofBrain) ?? app.runs[0], parts = [];
   if (app.info.notstand !== undefined) parts.push(`Die NAS ist gerade nicht erreichbar. Du siehst den Stand dieses Macs${app.info.notstand && ` von ${moment(app.info.notstand)}`}. Ändern geht erst wieder, wenn sie da ist.`);

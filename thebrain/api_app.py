@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from . import (__version__, backup, claude_code, config, einarbeiten, einlesen, frage, leitung, ort, pflege, runs, schluessel,
+from . import (__version__, backup, brains, claude_code, config, einarbeiten, einlesen, frage, leitung, ort, pflege, runs, schluessel,
                settings, skills, trash, update)
 from .api import NO_DRIVE, ApiError, Call, route, vault_info
 
@@ -92,6 +92,8 @@ def folder_remove(c: Call) -> dict:
     config.remove_vault(c.home, vid)
     for part in (pflege, frage, einarbeiten, einlesen):
         part.forget(c.home, vid)
+    if c.services.devices:
+        c.services.devices.forget(vid)
     return {"ok": True}
 
 
@@ -232,9 +234,27 @@ def devices_switch(c: Call) -> dict:
     return c.services.devices.switch(c.body["an"], c.body.get("port"))
 
 
+def _chosen(c: Call) -> list:
+    rows = c.body.get("brains")
+    known = {(v.id, b["id"]) for v in config.load_registry(c.home) for b in brains.load(c.home, v.id)["list"]}
+    if not isinstance(rows, list) or not all(isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in rows):
+        raise ApiError(400, "Ungültige Anfrage.")
+    if any(tuple(p) not in known for p in rows):
+        raise ApiError(404, "Dieses Brain gibt es nicht (mehr).")
+    return [list(p) for p in dict.fromkeys(map(tuple, rows))]
+
+
 @route("POST", "/api/devices/code")
 def devices_code(c: Call) -> dict:
-    return c.services.devices.new_code()
+    """Body: {"brains": [[Ordner, Brain], …]}."""
+    return c.services.devices.new_code(_chosen(c))
+
+
+@route("PUT", "/api/devices/{id}")
+def devices_choose(c: Call) -> dict:
+    """Welche Brains sieht dieses Gerät? Body wie beim Koppeln, die Liste darf leer sein."""
+    c.services.devices.choose(c.args["id"], _chosen(c))
+    return c.services.devices.status()
 
 
 @route("DELETE", "/api/devices/{id}")

@@ -54,7 +54,7 @@ class CodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             devices = geraete.Devices(home, Clock(), lambda port: lambda: None)
             devices.switch(True)
-            return devices.new_code()
+            return devices.new_code([["ablage", "Haus"]])
 
     def test_code_names_the_nas_and_not_the_container(self):
         got = self.code()

@@ -263,18 +263,52 @@ function qrCode(rows) {
   return svg;
 }
 
+const rowsOfBrains = () => app.info.vaults.flatMap((vault) => vault.brains.map((brain) => ({ vault: vault.id, brain: brain.id, whole: brain.kind !== 'brain',
+  name: brain.kind !== 'brain' ? `Ganzer Ordner ${vault.name}` : app.info.vaults.length > 1 ? `${brain.name} in ${vault.name}` : brain.name })));
+
+/** Ein Brain umfasst alles, was in seinem Ordner liegt, auch ein weiteres Brain (wie brains.within im Kern). */
+const includes = ([vault, brain], row) => vault === row.vault && (brain === '' || brain === '*' || brain === row.brain || row.brain.startsWith(`${brain}/`));
+
+/** Häkchen für die Brains, die ein Gerät sehen darf. Was ein anderes Häkchen schon umfasst, ist mit an. */
+function brainTicks(chosen, changed) {
+  const rows = rowsOfBrains();
+  for (const row of rows) {
+    row.input = h('input', { type: 'checkbox', onchange: () => {
+      chosen = chosen.filter(([vault, brain]) => vault !== row.vault || brain !== row.brain);
+      if (row.input.checked) chosen = [...chosen.filter(([vault, brain]) => !includes([row.vault, row.brain], { vault, brain })), [row.vault, row.brain]];
+      draw();
+      changed(chosen);
+    } });
+  }
+  function draw() {
+    for (const row of rows) {
+      row.input.disabled = chosen.some((c) => (c[0] !== row.vault || c[1] !== row.brain) && includes(c, row));
+      row.input.checked = row.input.disabled || chosen.some((c) => includes(c, row));
+    }
+  }
+  draw();
+  return h('fieldset.brainwahl', h('legend', 'Was darf das Gerät sehen?'), rows.map((row) => h('label.schalter', row.input, h('span', row.name, row.whole && h('small', 'Alles darin, auch Seiten außerhalb der Brains.')))));
+}
+
+function seenBy(device) {
+  if (!device.brains) return 'sieht alle Brains';
+  const names = rowsOfBrains().filter((row) => device.brains.some((c) => c[0] === row.vault && c[1] === row.brain)).map((row) => row.name);
+  return names.length ? `sieht ${names.join(', ')}` : 'sieht kein Brain';
+}
+
 async function devices(box, { alive }) {
-  let state = await get('/api/devices'), code = null, byAddress = false, timer = 0;
+  let state = await get('/api/devices'), code = null, byAddress = false, timer = 0, picking = null; // picking: null, 'neu' oder die Kennung eines Geräts
 
   async function turn(on, port) {
     state = await api('PUT', '/api/devices', { an: on, port });
-    code = null;
+    code = picking = null;
     draw();
   }
 
-  async function newCode() {
+  async function newCode(brains) {
     const known = new Set(state.geraete.map((d) => d.id));
-    code = await post('/api/devices/code');
+    code = await post('/api/devices/code', { brains });
+    picking = null;
     draw();
     clearInterval(timer);
     timer = setInterval(async () => { // wartet, bis sich ein Gerät gemeldet hat
@@ -287,6 +321,32 @@ async function devices(box, { alive }) {
       draw();
       notify(`${added.name} ist gekoppelt.`);
     }, 2000);
+  }
+
+  const pick = (what) => () => {
+    picking = what;
+    draw();
+  };
+
+  /** Vor dem Code: Das Gerät bekommt nur, was hier angehakt ist. */
+  function newDevice() {
+    let chosen = [];
+    const go = button('Code zeigen', () => newCode(chosen));
+    go.disabled = true;
+    return h('section', brainTicks(chosen, (now) => {
+      chosen = now;
+      go.disabled = !now.length;
+    }), h('p.leise', 'Alles andere bleibt auf dem Gerät unsichtbar, auch in der Suche und in Verweisen. Du kannst das später ändern.'), h('div.reihe', go, button('Abbrechen', pick(null), { kind: 'text' })));
+  }
+
+  function changeDevice(device) {
+    let chosen = device.brains ?? rowsOfBrains().map((row) => [row.vault, row.brain]);
+    return h('section', brainTicks(chosen, (now) => { chosen = now; }), h('div.reihe', button('Speichern', async () => {
+      state = await api('PUT', `/api/devices/${device.id}`, { brains: chosen });
+      picking = null;
+      draw();
+      notify(`Gespeichert. „${device.name}“ ${seenBy({ brains: chosen })}.`);
+    }), button('Abbrechen', pick(null), { kind: 'text' })));
   }
 
   function codeView() {
@@ -303,13 +363,13 @@ async function devices(box, { alive }) {
     show(box, h('p', wording('Dein Mac', 'Deine NAS'), ' stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
       tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), wording('Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und The Brain laufen.', 'Nur gekoppelte Geräte kommen hinein. Dein Mac darf dabei aus sein.')),
       state.fehler && h('p.hinweis', state.fehler),
-      state.laeuft && (code ? codeView() : h('div.reihe', button('Gerät koppeln', newCode))),
-      state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => h('li', h('span', d.name, h('small', d.zuletzt ? `zuletzt ${moment(d.zuletzt)}` : `gekoppelt ${moment(d.seit)}`)),
-        button('Sperren', async () => {
+      state.laeuft && (code ? codeView() : picking === 'neu' ? newDevice() : h('div.reihe', button('Gerät koppeln', pick('neu')))),
+      state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => [h('li', h('span', d.name, h('small', `${seenBy(d)}, zuletzt da ${moment(d.zuletzt || d.seit)}`)),
+        button('Auswahl ändern', pick(d.id), { kind: 'text' }), button('Sperren', async () => {
           if (!(await ask(`„${d.name}“ sperren?`, 'Das Gerät kommt dann nicht mehr hinein, bis du es neu koppelst.', 'Sperren'))) return;
           state = await api('DELETE', `/api/devices/${d.id}`);
           draw();
-        }, { kind: 'text' }))))],
+        }, { kind: 'text' })), picking === d.id && h('li', changeDevice(d))]))],
       h('details', h('summary', 'Gut zu wissen'), h('p', 'Im Heimnetz geht die Verbindung ohne Verschlüsselung (http). Safari weist vielleicht darauf hin. Unterwegs nimm dein VPN, dann ist auch der Weg dazwischen geschützt.'),
         wording([h('p', 'Fragt der Mac, ob „python3.13“ oder The Brain eingehende Verbindungen annehmen darf, wähl „Erlauben“. So heißt der Kern der App.'),
           field('Anschluss (Port)', String(state.port), (port) => turn(state.an, Number(port)), { type: 'number', min: '1024', max: '65535' })], null)));
