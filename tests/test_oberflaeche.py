@@ -349,6 +349,54 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
           return seen;""", stage=True)
         self.assertEqual(out, [False, True, False])
 
+    JAM = REST + """const list = () => document.body.classList.contains('alsliste');
+const slow = (each, count) => { for (let i = 0; i < count && next; i++) { const run = next; next = null; time += each; run(time); } };
+TheBrain.go('#/alle');
+await quiet();
+"""
+
+    def test_a_card_that_cannot_keep_up_leaves_the_list(self):
+        """Ein Bild alle sieben Sekunden: Das Fenster stünde still. Die Liste geht immer."""
+        out = self.window(self.JAM + """slow(7000, 6);
+          await quiet();
+          const shown = [list(), text('#meldung')], before = card.pictures;
+          film(5);
+          const behind = card.pictures - before;
+          await TheBrain.setView('gehirn');
+          await quiet();
+          film(1);
+          return [...shown, behind, card.pictures > before, list()];""", stage=True)
+        self.assertEqual(out[0], True)
+        self.assertIn("kommt nicht nach", out[1])
+        self.assertEqual(out[2], 0, "hinter der Liste wird nichts gezeichnet")
+        self.assertEqual(out[3:], [True, False], "wer das Gehirn wieder wählt, bekommt es")
+
+    def test_a_short_jam_keeps_the_brain(self):
+        out = self.window(self.JAM + """film(1);
+          slow(7000, 1);
+          film(1);
+          slow(500, 4);
+          film(1);
+          await quiet();
+          return list();""", stage=True)
+        self.assertFalse(out)
+
+    def test_a_card_lost_twice_leaves_the_list_at_once(self):
+        """Safari gibt die Karte nach jedem Aussetzer zurück. Ohne Ende hin und her bliebe das Fenster leer."""
+        out = self.window(self.JAM + """const event = (name) => $('#buehne').dispatchEvent(new Event(name)), seen = [];
+          for (let i = 0; i < 2; i++) {
+            event('webglcontextlost');
+            await beat();
+            await quiet();
+            seen.push(list());
+            event('webglcontextrestored');
+          }
+          await quiet();
+          const before = card.pictures;
+          film(2);
+          return [seen, list(), card.pictures - before];""", stage=True)
+        self.assertEqual(out, [[False, True], True, 0])
+
 
 class DeviceTests(WindowBase):
     """Auf dem iPhone fehlt, was dort nicht geht oder nicht hält."""

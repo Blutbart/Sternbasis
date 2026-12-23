@@ -20,7 +20,7 @@ const towards = (n) => ({ az: Math.atan2(n[0], n[2]), el: clamp(Math.asin(clamp(
 const nearest = (angle, to) => angle + Math.round((to - angle) / TURN) * TURN;
 const scaled = (p, s) => p.map((v) => v * s);
 
-/** open bekommt, was angeklickt wurde: { point } oder { area } oder null (daneben). lost: Grafikkarte ist weg. */
+/** open bekommt, was angeklickt wurde: { point } oder { area } oder null (daneben). lost: Die Grafikkarte ist weg oder (true) viel zu langsam. */
 export async function createStage({ open, lost }) {
   const canvas = $('#buehne'), panel = $('#tafel'), names = $('#namen'), lines = $('#linien'), tagBox = $('#schilder');
   const brain = createBrain(canvas, await loadModel());
@@ -35,8 +35,9 @@ export async function createStage({ open, lost }) {
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
-  let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0;
+  let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = 0;
 
+  const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
   const moves = () => motion && !reduced.matches;
   const phone = () => innerWidth <= PHONE;
   const panelOpen = () => document.body.classList.contains('offen');
@@ -426,17 +427,17 @@ export async function createStage({ open, lost }) {
 
   function wake() {
     idle = Math.min(idle, 1.6);
-    if (frame || document.hidden) return;
+    if (frame || hidden()) return;
     last = 0;
     frame = requestAnimationFrame(tick);
   }
 
   function tick(now) {
     frame = 0;
-    if (document.hidden || !scene) return;
+    if (hidden() || !scene) return;
     const long = last ? now - last : 16;
     last = now;
-    measure(long, now);
+    if (!measure(long, now)) return lost(true);
     const dt = Math.min(long / 1000, 0.05);
     if (flight) flyOn(dt);
     sway(dt);
@@ -453,16 +454,23 @@ export async function createStage({ open, lost }) {
   }
 
   /** Ist der Rechner zu langsam, sinkt die Auflösung, solange sich etwas bewegt. Später probiert sie es wieder höher.
-   *  30 Bilder je Sekunde sind in Ordnung: So viele erlaubt Safari im Stromsparmodus höchstens. */
+   *  30 Bilder je Sekunde sind in Ordnung: So viele erlaubt Safari im Stromsparmodus höchstens.
+   *  false: Auch mit der kleinsten Auflösung steht das Bild fast. Dann stünde auch alles andere im Fenster. */
   function measure(long, now) {
-    sum += long;
-    if (++frames < 24) return;
+    sum += Math.min(long, 2000); // eine einzelne lange Pause sagt nicht mehr aus
+    if (++frames < 24 && sum < 2000) return true;
     const average = sum / frames;
     sum = frames = 0;
+    jams = average > 400 ? jams + 1 : 0;
+    if (jams === 3) {
+      jams = 0;
+      return false;
+    }
     if (average > 40 && quality > 0.45) {
-      quality = Math.max(0.45, quality * 0.82);
+      quality = jams ? 0.45 : Math.max(0.45, quality * 0.82);
       slowUntil = now + 20000;
     } else if (average < 19 && quality < 1 && now > slowUntil) quality = Math.min(1, quality * 1.15);
+    return true;
   }
 
   addEventListener('resize', () => {
@@ -472,10 +480,13 @@ export async function createStage({ open, lost }) {
     wake();
   });
   document.addEventListener('visibilitychange', wake);
-  let lostTimer = 0;
+  let lostTimer = 0, lostAt = -Infinity;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    lostTimer = setTimeout(lost, 6000);
+    const now = performance.now(), again = now - lostAt < 60000; // kommt sie zurück und fällt gleich wieder aus, hilft kein Warten
+    lostAt = now;
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(lost, again ? 0 : 6000);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     clearTimeout(lostTimer);

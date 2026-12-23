@@ -50,6 +50,7 @@ class Node extends Target {
 
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
   get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get children() { return this.childNodes.filter((n) => n instanceof Element); }
   get firstElementChild() { return this.children[0] ?? null; }
   get nextElementSibling() {

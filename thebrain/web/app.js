@@ -382,8 +382,10 @@ async function readAgain() {
 let brainStage = null, listStage = null;
 
 export async function setView(view, save = true) {
-  if (view === 'gehirn') brainStage ??= await createStage({ open: openFromStage, lost: () => {
-    notify('Die Grafikkarte antwortet nicht. Dein Brain steht jetzt als Liste da.');
+  if (view === 'gehirn') brainStage ??= await createStage({ open: openFromStage, lost: (slow) => {
+    if (app.stage !== brainStage) return;
+    notify(slow ? 'Die Grafikkarte kommt nicht nach. Dein Brain steht jetzt als Liste da. Zurück geht es oben rechts im Menü.'
+      : 'Die Grafikkarte antwortet nicht. Dein Brain steht jetzt als Liste da.');
     setView('liste', false);
   } }).catch((error) => {
     tellShell('jsError', { message: `3D: ${error.message}` });
