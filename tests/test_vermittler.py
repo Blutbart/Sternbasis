@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import make_vault
+from tests.test_api import offline
 from tests.test_oberflaeche import WindowBase
 from tests.test_ort import on_nas
 from tests.test_server import TOKEN, Client, ServerBase
@@ -38,7 +39,7 @@ class RelayBase(ServerBase):
                      "schluessel": self.token, "an": True}
         self.nas = leitung.Nas(self.link)
         self.opened = []
-        self.mac_services = api.Services(clock=self.clock, opener=lambda p: self.opened.append(("auf", p)),
+        self.mac_services = api.Services(clock=self.clock, update_fetch=offline, opener=lambda p: self.opened.append(("auf", p)),
                                          revealer=lambda p: self.opened.append(("zeigen", p)))
         self.c = Client(self.open(vermittler.make_server(self.mac, TOKEN, self.nas, services=self.mac_services)))
 
@@ -179,10 +180,19 @@ class DoorTests(RelayBase):
             for _ in range(2):
                 mine.request("GET", "/api/pulse", headers=self.nas.headers())
                 self.assertEqual(mine.getresponse().read()[:1], b"{")
-            with self.assertRaises(OSError):
-                for _ in range(200):
-                    loose.sendall(b"x")
-                    time.sleep(0.02)
+            ended = []
+
+            def drip():     # eigener Faden: OpenSSL merkt sich einen Fehler je Faden und meldete ihn sonst bei der anderen Leitung
+                try:
+                    for _ in range(200):
+                        loose.sendall(b"x")
+                        time.sleep(0.02)
+                except OSError:
+                    ended.append(True)
+            t = threading.Thread(target=drip)
+            t.start()
+            t.join(20)
+            self.assertEqual(ended, [True])
             mine.request("GET", "/api/pulse", headers=self.nas.headers())
             self.assertEqual(mine.getresponse().status, 200)
 

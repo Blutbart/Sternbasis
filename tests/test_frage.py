@@ -81,10 +81,11 @@ class AskTests(unittest.TestCase):
         self.assertNotIn("--settings", plain)
         self.assertNotIn("--resume", fenced, "die alte Sitzung kennt sie schon")
         skipped = lambda argv: json.loads(argv[argv.index("--settings") + 1])["claudeMdExcludes"]
-        self.assertTrue({f"{self.root}/CLAUDE.md", f"{self.root}/CLAUDE.local.md", f"{self.root}/.claude/CLAUDE.md", f"{self.root}/.claude/rules/**",
-                         f"{self.root.parent}/CLAUDE.md", "/CLAUDE.md"} <= set(skipped(fenced)))
-        self.assertFalse([p for p in skipped(fenced) if p.startswith(f"{self.root}/Haus")], "die eigenen Regeln gelten")
-        self.assertNotIn(f"{self.root}/CLAUDE.md", skipped(whole))
+        root = self.vault().path
+        self.assertTrue({f"{root}/CLAUDE.md", f"{root}/CLAUDE.local.md", f"{root}/.claude/CLAUDE.md", f"{root}/.claude/rules/**",
+                         f"{Path(root).parent}/CLAUDE.md", "/CLAUDE.md"} <= set(skipped(fenced)))
+        self.assertFalse([p for p in skipped(fenced) if p.startswith(f"{root}/Haus")], "die eigenen Regeln gelten")
+        self.assertNotIn(f"{root}/CLAUDE.md", skipped(whole))
         self.assertIn("/a/Mein *Ordner* *alt*/CLAUDE.md", frage._rules_above("/a/Mein [Ordner] (alt)/Haus"))
 
     def test_failed_questions_are_not_kept(self):

@@ -165,7 +165,7 @@ class PrepareTests(Base):
         self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
 
     def test_says_which_folder_is_missing_or_locked(self):
-        out, root = io.StringIO(), self.home / "Büro"
+        out, root = io.StringIO(), self.home.resolve() / "Buero"
         root.mkdir()
         config.add_vault(self.home, root, "Ablage")
         on_nas(self, THEBRAIN_PAPIERKORB="/gibt/es/nicht")
@@ -178,13 +178,16 @@ class PrepareTests(Base):
     def test_finds_folders_with_umlauts_again(self):
         """Der Mac schreibt „ü“ gern als u und zwei Punkte. Linux hält das für einen anderen Ordner."""
         one, two = (unicodedata.normalize(form, "Büro") for form in ("NFC", "NFD"))
-        (self.home / "platte" / one / "Haus").mkdir(parents=True)
-        config.adopt_vault(self.home, "buero", "Büro", self.home / "platte" / two / "Haus")
-        config.adopt_vault(self.home, "weg", "Weg", self.home / "platte" / "weg")
+        disk = self.home.resolve() / "platte"
+        (disk / one / "Haus").mkdir(parents=True)
+        if (disk / two).exists():
+            self.skipTest("Auf dieser Platte sind beide Schreibweisen derselbe Ordner.")
+        config.adopt_vault(self.home, "buero", "Büro", disk / two / "Haus")
+        config.adopt_vault(self.home, "weg", "Weg", disk / "weg")
         config.find_again(self.home)
-        self.assertEqual([v.path for v in config.load_registry(self.home)], [str(self.home / "platte" / one / "Haus"), str(self.home / "platte" / "weg")])
+        self.assertEqual([v.path for v in config.load_registry(self.home)], [str(disk / one / "Haus"), str(disk / "weg")])
         with self.assertRaisesRegex(ValueError, "schon eingebunden"):
-            config.add_vault(self.home, self.home / "platte" / two / "Haus", "Nochmal")
+            config.add_vault(self.home, disk / two / "Haus", "Nochmal")
 
     def test_folder_belongs_to_someone_else(self):
         with mock.patch("os.access", return_value=False), self.assertRaisesRegex(OSError, "nicht schreiben"):
