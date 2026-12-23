@@ -40,6 +40,7 @@ def _build_parser() -> argparse.ArgumentParser:
     um.add_argument("ziel", help="neuer Ordner für die Kopie")
     um.add_argument("--ordner", action="append", metavar="VON=NACH",
                     help="wo ein Ordner im Container liegt (ohne Angabe: /Volumes=/brains)")
+    um.add_argument("--ohne-sicherungen", action="store_true", help="alte Sicherungsstände bleiben am Mac")
     sv = sub.add_parser("serve", help="Oberfläche über einen lokalen Webserver bereitstellen")
     sv.add_argument("--port", type=int, default=0)
     sv.add_argument("--open", action="store_true", help="im Standardbrowser öffnen")
@@ -98,7 +99,7 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "umzug":
             from . import umzug
-            done = umzug.move(home, args.ziel, args.ordner or umzug.FOLDERS)
+            done = umzug.move(home, args.ziel, args.ordner or umzug.FOLDERS, backups=not args.ohne_sicherungen)
             print(f"Kopie für die NAS angelegt: {args.ziel} ({done['dateien']} Dateien). Die App-Daten hier sind unverändert.")
             for name, path in done["ordner"]:
                 print(f"Im Container: {name} unter {path}")

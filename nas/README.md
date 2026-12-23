@@ -34,6 +34,8 @@ scp -rp ~/Desktop/daten nas.fritz.box:/volume1/the-brain/
 
 Mit kommen Ordnerliste, Einstellungen, Wochenpläne, Läufe, Fragen, Sicherungen und erkannte Texte. Mac, iPhone und iPad koppelst du neu. Liegen deine Brains nicht unter `/Volumes`, sagt der Befehl, was fehlt, zum Beispiel `--ordner /Users/ich/Notizen=/brains/Notizen`.
 
+In alten Sicherungen steckt auch, was du längst aus deinen Ordnern entfernt hast. Soll das nicht auf die NAS, häng `--ohne-sicherungen` an. Die Stände bleiben dann am Mac.
+
 Die Kopie auf dem Schreibtisch brauchst du danach nicht mehr.
 
 Ohne diesen Schritt fängt die NAS leer an: Leg dann `/volume1/the-brain/daten` selbst an. Nach dem Koppeln schaltest du unter **Einstellungen → NAS** um und bindest die Ordner in der App neu ein, so wie sie am Mac unter `/Volumes` heißen.

@@ -90,6 +90,17 @@ class CopyTests(MoveBase):
         self.assertNotIn("claude_path", read(self.there, "settings.json"))
         self.assertIn("entry_engine", read(self.there, "settings.json"), "Einträge älterer Versionen kommen unverändert mit")
 
+    def test_old_backups_can_stay_here(self):
+        """In alten Ständen steckt womöglich, was längst aus dem Ordner heraus ist."""
+        done = umzug.move(self.home, self.there, self.rules, backups=False)
+        self.assertTrue((self.home / "sicherungen").is_dir())
+        self.assertFalse((self.there / "sicherungen").exists())
+        self.assertIn("sicherungen", done["hier"])
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {"THEBRAIN_HOME": str(self.home)}), contextlib.redirect_stdout(out):
+            self.assertEqual(__main__.main(["umzug", str(self.base / "zwei"), "--ordner", self.rules[0], "--ohne-sicherungen"]), 0)
+        self.assertRegex(out.getvalue(), "Nicht mitgenommen: .*sicherungen")
+
     def test_nothing_starts_by_itself_until_a_mac_switches_over(self):
         self.move()
         self.assertTrue(pflege.resting(self.there))

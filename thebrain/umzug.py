@@ -1,5 +1,5 @@
 """Umzug auf die NAS: eine Kopie der App-Daten, in der die Ordner so heißen wie im Container.
-Aufruf am Mac: python3 -m thebrain umzug ZIEL [--ordner /Volumes=/brains]
+Aufruf am Mac: python3 -m thebrain umzug ZIEL [--ordner /Volumes=/brains] [--ohne-sicherungen]
 
 Das Original wird nur gelesen. Die Kopie entsteht unter anderem Namen und bekommt ihren richtigen erst, wenn sie ganz da
 ist. Mit kommt, was sich nicht neu gewinnen lässt: Ordnerliste, Einstellungen, Wochenpläne, Läufe, Fragen, Sicherungen und
@@ -37,9 +37,10 @@ def table(rules) -> list:
     return out
 
 
-def move(home, goal, rules=FOLDERS) -> dict:
+def move(home, goal, rules=FOLDERS, backups: bool = True) -> dict:
     """Legt die Kopie an. Liefert {"ordner": [(Name, Pfad im Container)], "dateien": Anzahl, "hier": [was hier bleibt]}."""
     home, goal, places = Path(home), Path(goal).expanduser().absolute(), table(rules)
+    take = [name for name in TAKE if backups or name != "sicherungen"]
     vaults = config.load_registry(home)
     if not vaults:
         raise MoveError(f"In {home} ist kein Ordner eingebunden. Es gibt nichts umzuziehen.")
@@ -59,7 +60,7 @@ def move(home, goal, rules=FOLDERS) -> dict:
         raise MoveError(f"{part} ist von einem abgebrochenen Umzug übrig. Lösch den Ordner und versuch es noch einmal.")
     part.mkdir(parents=True, mode=0o700)
     try:
-        count = sum(_copy(home / name, part / name) for name in TAKE if (home / name).exists())
+        count = sum(_copy(home / name, part / name) for name in take if (home / name).exists())
         _change(part / "vaults.json", lambda data: [item.update(path=paths[item["id"]]) for item in data["vaults"]])
         _change(part / "settings.json", lambda data: [data.pop(key, None) for key in OF_THE_MAC])
         # Eine Sitzung von Claude gibt es nur auf dem Rechner, auf dem sie lief. Ohne sie steht die alte Frage im Auftrag.
@@ -72,7 +73,7 @@ def move(home, goal, rules=FOLDERS) -> dict:
         shutil.rmtree(part, ignore_errors=True)
         raise
     return {"ordner": [(v.name, paths[v.id]) for v in vaults], "dateien": count,
-            "hier": sorted(p.name for p in home.iterdir() if p.name not in TAKE and not p.name.startswith("."))}
+            "hier": sorted(p.name for p in home.iterdir() if p.name not in take and not p.name.startswith("."))}
 
 
 def _copy(source: Path, goal: Path) -> int:
