@@ -346,6 +346,26 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertTrue(out["straight"] and out["inside"])
         self.assertEqual(out["hidden"], [1, 0])
 
+    def test_every_ship_is_there_and_stays_clear_of_the_station(self):
+        """Alle Schiffe liegen fein und grob in der Datei, kein Dreieck zeigt ins Leere, und keine Runde führt durch die Ringe."""
+        folder = json.dumps(str(WEB / "sternenbasis"))
+        out = self.run_js("schiffe.js", "FLEET, KIND, placed, unfold", f"""await (async () => {{
+          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
+          const read = (name) => readFileSync({folder} + '/' + name), head = JSON.parse(read('schiffe.json')), raw = gunzipSync(read('schiffe.bin.gz'));
+          const data = new Uint8Array(raw).buffer, wide = unfold(head, new Uint16Array(data, head.points * 12, head.indices)), m = placed([1, 2, 3], [0, 0, 1], 0, 230);
+          const within = Object.values(head.modelle).every((s) => {{ for (let i = s.start; i < s.start + s.count; i++) if (wide[i] < s.first || wide[i] >= s.first + s.points) return false; return true; }});
+          return {{ bytes: [raw.length, head.points * 12 + head.indices * 2], within, names: Object.keys(KIND).sort(),
+            coarse: Object.keys(KIND).every((name) => head.modelle[name].count > 3 * head.modelle[name + '-grob'].count && head.modelle[name].duesen.length > 0),
+            known: FLEET.every((ship) => KIND[ship.model]), place: [...m].map((v) => Math.round(v * 1000) / 1000),
+            low: Math.min(...FLEET.slice(0, 2).flatMap((ship) => Array.from({{ length: 300 }}, (_, t) => Math.hypot(ship.at(t)[12], ship.at(t)[14])))) }};
+        }})()""")
+        self.assertEqual(out["bytes"][0], out["bytes"][1])
+        self.assertTrue(out["within"], "ein Dreieck zeigt auf einen Punkt eines anderen Schiffs")
+        self.assertEqual(out["names"], ["beiboot", "drohne", "eilbote", "fachschiff", "faehre", "fernschiff", "frachter"])
+        self.assertTrue(out["coarse"] and out["known"])
+        self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
+        self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
+
     def test_the_shadow_map_covers_the_station(self):
         out = self.run_js("optik.js", "SHADOW, shadowView", """(() => {
           const view = shadowView([0.6, 0.64, 0.48], SHADOW.middle, SHADOW.reach), at = (p) => [0, 1, 2].map((r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r]);

@@ -2,6 +2,7 @@
 // steht in stationsbau.js, den Ablauf je Bild bestimmt raum.js.
 // Die Bilder und Modelle dazu erzeugen die Programme in werkzeuge/sternenbasis.
 import { createParts, hiddenBy, unpackParts } from './bauteile.js';
+import { createShips } from './schiffe.js';
 import { STATION_SHADERS } from './stationshader.js';
 
 const PATH = '/static/sternenbasis/';
@@ -14,14 +15,14 @@ const LOOKS = {
   dark: {
     scene: 'nacht', day: 0,
     key: [1.27, 1.34, 1.46], sky: [0.085, 0.10, 0.135], ground: [0.16, 0.25, 0.38], sun: [2.7, 2.15, 1.55],
-    crown: [0.42, 0.445, 0.48], craft: [0.42, 0.445, 0.48], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.11,
+    crown: [0.42, 0.445, 0.48], craft: [0.35, 0.37, 0.40], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.11,
     planet: { half: 42, left: 20, up: -50, sunTurn: 75, sun: 62, bakedTurn: -62, high: 0.03, gain: 0.85 },
     nebula: 0.105, shade: [0.50, 0.45, 0.80, 0.21], shadeColor: [0.004, 0.006, 0.010], stars: true, body: [1, 1],
   },
   light: { // über den Wolken
     scene: 'tag', day: 1,
     key: [1.62, 1.57, 1.47], sky: [0.34, 0.42, 0.55], ground: [0.40, 0.42, 0.45], sun: [0.9, 0.83, 0.70],
-    crown: [0.50, 0.515, 0.535], craft: [0.36, 0.375, 0.395], deep: [0.30, 0.32, 0.35], line: [0.05, 0.30, 0.55], tint: 0.08,
+    crown: [0.50, 0.515, 0.535], craft: [0.33, 0.345, 0.365], deep: [0.30, 0.32, 0.35], line: [0.05, 0.30, 0.55], tint: 0.08,
     planet: { half: 97, left: 0, up: -89.99, sunTurn: -64, sun: 123, bakedTurn: 118, high: 83 * DEGREE, gain: 1 },
     nebula: 0, shade: [0.42, 0.20, 0.34, 0.20], shadeColor: [0.86, 0.90, 0.93], stars: false, body: [0.42, 0.22],
   },
@@ -47,36 +48,6 @@ function orbit({ left, up, sunTurn, sun, bakedTurn }) {
     sun: plus(times(at, Math.cos(sun * DEGREE)), e, Math.sin(sun * DEGREE)) };
 }
 
-/** Lage eines Schiffs als Matrix: Ort, Richtung des Bugs, Neigung zur Seite, Größe */
-function placed(at, ahead, size, bank = 0) {
-  const z = unit(ahead), x0 = unit(cross([0, 1, 0], z)), y0 = cross(z, x0), c = Math.cos(bank), s = Math.sin(bank);
-  const x = plus(times(x0, c), y0, s), y = plus(times(y0, c), x0, -s);
-  return new Float32Array([...times(x, size), 0, ...times(y, size), 0, ...times(z, size), 0, ...at, 1]);
-}
-
-const berth = (number, out, size) => { // festgemacht an einer der zwölf Andockstellen am Ring, Bug zum Tor
-  const a = (number * 30 + 7.5) * DEGREE, way = [Math.sin(a), 0, Math.cos(a)];
-  return placed(times(way, 1.10 + 0.125 + out), times(way, -1), size);
-};
-/** Runde um die Station. Zeit in Sekunden, start in Runden. */
-const round = ({ radius, high, tilt = 0, turn = 0, seconds, start, size, center = [0, 0, 0] }) => {
-  const at = (t) => {
-    const a = (t / seconds + start) * Math.PI * 2;
-    return plus(center, [Math.sin(a) * radius, high + tilt * Math.sin(a + turn), Math.cos(a) * radius]);
-  };
-  return (time) => placed(at(time), plus(at(time + 0.05 * Math.abs(seconds)), at(time), -1), size, seconds > 0 ? 0.16 : -0.16);
-};
-const FLEET = [ // Modell, Lage zur Zeit t, Kacheln der Außenhaut je Maß, Anteil heller Fenster
-  { model: 'kreuzer', at: round({ radius: 1.62, high: 0.66, tilt: 0.12, turn: 1.6, seconds: 300, start: 0.49, size: 0.46 }), tiles: 1.1, lit: 0.72 },
-  { model: 'kreuzer', at: ((m) => () => m)(berth(4, 0.125, 0.30)), tiles: 0.9, lit: 0.6 },
-  { model: 'frachter', at: ((m) => () => m)(berth(9, 0.135, 0.27)), tiles: 0.8, lit: 0.5 },
-  { model: 'frachter', at: round({ radius: 2.7, high: 0.72, tilt: 0.22, turn: 1, seconds: -420, start: 0.92, size: 0.26 }), tiles: 0.8, lit: 0.5 },
-  { model: 'faehre', at: round({ radius: 0.86, high: 0.17, tilt: 0.03, seconds: 58, start: 0.20, size: 0.040 }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 1.42, high: 0.16, tilt: 0.24, turn: 2.2, seconds: 74, start: 0.05, size: 0.042 }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 0.48, high: 0.42, tilt: 0.12, turn: 0.7, seconds: -52, start: 0.42, size: 0.038 }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 0.80, high: -0.26, tilt: 0.06, turn: 4, seconds: -66, start: 0.30, size: 0.040 }), tiles: 0.35, lit: 0.8 },
-];
-
 // --- Laden ---------------------------------------------------------------------------------------------------------------
 const loaded = new Map();
 const once = (name, load) => {
@@ -94,8 +65,8 @@ const image = (name) => once(name, async () => {
   const half = matchMedia('(pointer: coarse)').matches && HALF[name], size = half ? { resizeWidth: half[0], resizeHeight: half[1], resizeQuality: 'high' } : {};
   return createImageBitmap(await (await fetched(`${name}.webp`)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...size });
 });
-const models = () => once('modelle', async () => {
-  const [head, data] = await Promise.all([fetched('modelle.json').then((r) => r.json()), fetched('modelle.bin.gz').then((r) => r.arrayBuffer())]);
+const ships = () => once('schiffe', async () => {
+  const [head, data] = await Promise.all([fetched('schiffe.json').then((r) => r.json()), fetched('schiffe.bin.gz').then((r) => r.arrayBuffer())]);
   return { head, data };
 });
 export const loadBuilding = () => once('station', async () => {
@@ -112,8 +83,8 @@ const fittings = (scale) => once('bauteile', async () => {
 /** Alles, was eine Fassung (hell oder dunkel) braucht, aus dem Netz holen. */
 export async function loadStation(theme, scale) {
   const { scene } = LOOKS[theme], names = ['huelle-form', 'huelle-stoff', 'huelle-licht', 'nebel', 'mond', 'ringplanet', `planet-${scene}`, `rand-${scene}`];
-  const [geometry, small, ...images] = await Promise.all([models(), fittings(scale), ...names.map(image)]);
-  return { geometry, small, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
+  const [fleet, small, ...images] = await Promise.all([ships(), fittings(scale), ...names.map(image)]);
+  return { fleet, small, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
 }
 
 // --- Zeichnen ------------------------------------------------------------------------------------------------------------
@@ -139,18 +110,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
   const add = ({ images }) => { for (const [name, picture] of Object.entries(images)) texture(name, picture); };
   add(files);
 
-  const { head, data } = files.geometry, crafts = gl.createVertexArray();
-  gl.bindVertexArray(crafts);
-  buffer(gl.ARRAY_BUFFER, new Uint8Array(data, 0, head.points * 12));
-  for (const [at, size, type, offset] of [[0, 3, gl.SHORT, 0], [1, 2, gl.BYTE, 6], [2, 2, gl.UNSIGNED_BYTE, 8]]) {
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, size, type, true, 12, offset);
-  }
-  const indices = new Uint16Array(data, head.points * 12, head.indices), wide = new Uint32Array(head.indices);
-  for (const m of Object.values(head.modelle)) for (let i = m.start; i < m.start + m.count; i++) wide[i] = indices[i] + m.first;
-  buffer(gl.ELEMENT_ARRAY_BUFFER, wide);
-  gl.bindVertexArray(null);
-
+  const ships = createShips({ gl, buffer }, files.fleet);
   const hull = gl.createVertexArray();
   gl.bindVertexArray(hull);
   buffer(gl.ARRAY_BUFFER, model.vertices);
@@ -263,7 +223,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
     },
 
     /** Alles, was Schatten wirft, aus Sicht des Lichts. shape: setzt die Regler, die die Form ändern */
-    cast(from, v, shape, away) {
+    cast(from, v, shape, away, more) {
       let at = use('castHull');
       gl.uniformMatrix4fv(at.uView, false, from);
       shape(at);
@@ -278,13 +238,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       }
       at = use('castCraft');
       gl.uniformMatrix4fv(at.uView, false, from);
-      gl.bindVertexArray(crafts);
-      for (const craft of FLEET) {
-        const m = head.modelle[craft.model];
-        gl.uniformMatrix4fv(at.uModel, false, craft.at(v.time));
-        gl.uniform1f(at.uSize, m.scale);
-        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, m.start * 4);
-      }
+      ships.cast(at, v, more);
     },
 
     /** Bauteile neu einteilen. regionOf: Platz der Station → Bereich, spots: Orte, an denen eine Seite liegt */
@@ -348,20 +302,22 @@ export function createStation({ gl, program, buffer, random }, files, model) {
       gl.depthMask(true);
     },
 
-    /** Schiffe, mit Tiefe */
-    fleet(v) {
+    /** Schiffe, mit Tiefe. more: Schiffe, die nur in einem Ereignis fliegen (siehe schiffe.js) */
+    fleet(v, more) {
       const at = use('craft');
       light(at, v);
       gl.uniform3fv(at.uCrown, look.craft);
-      gl.enable(gl.DEPTH_TEST);
-      gl.bindVertexArray(crafts);
-      FLEET.forEach((craft, i) => {
-        const m = head.modelle[craft.model], beat = (v.time * 0.8 + i * 0.37) % 1;
-        gl.uniformMatrix4fv(at.uModel, false, craft.at(v.time));
-        numbers(at, { uSize: m.scale, uScale: craft.tiles, uTime: v.time, uLit: craft.lit, uBlink: beat < 0.12 ? 1.6 : 0.25 });
-        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, m.start * 4);
-      });
-      gl.disable(gl.DEPTH_TEST);
+      ships.draw(at, v, more);
+    },
+
+    /** Der Abgasstrahl der Triebwerke, nach dem Himmel */
+    jets(v, more) {
+      const at = use('jet');
+      vectors(at, { uEye: v.eye, uRight: v.right, uUp: v.up });
+      numbers(at, { uTime: v.time, uDay: look.day });
+      gl.uniformMatrix4fv(at.uView, false, v.view);
+      gl.bindVertexArray(empty);
+      ships.jets(at, v, more);
     },
   };
 }

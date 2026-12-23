@@ -2,7 +2,7 @@
 
     python wuerfel.py ZIELORDNER      (braucht bpy, das ist Blender als Python-Paket)
 
-wuerfel.bin.gz   Formen wie in modelle.bin.gz
+wuerfel.bin.gz   Formen wie in modelle.py beschrieben
 wuerfel.json     Verzeichnis der Formen, je Kachel fein und grob, dazu ihre Kantenlänge in Feldern
 Eigener Entwurf. Ein Feld hat die Kantenlänge 1, y zeigt nach außen, der Boden liegt bei 0. Wie das Schiff aus Blöcken
 besteht und welche Kachel wo liegt, entscheidet web/wuerfel.js.

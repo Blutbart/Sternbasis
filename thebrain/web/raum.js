@@ -572,7 +572,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
     if (casts && casts.age && Boolean(frame) === Boolean(casts.own) && form.every((v, i) => Math.abs(v - casts.form[i]) < 0.004)) casts.age = 0;
     else {
       const own = frame && optics.shadows(sight.key, (from) => guest.cast(from), { ...frame, second: true });
-      casts = { own, form, age: 1, main: optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away())) };
+      casts = { own, form, age: 1, main: optics.shadows(sight.key, (from) => station.cast(from, sight, setCast, away(), guest?.ships)) };
     }
     sight.shadow = casts.main;
     return casts.own;
@@ -606,8 +606,9 @@ export function createSpace(canvas, model, { still = false } = {}) {
   }
 
   function surroundings() {
-    station.fleet(sight);
+    station.fleet(sight, guest?.ships);
     station.sky(sight, warp, cam.glass);
+    station.jets(sight, guest?.ships);
   }
 
   /** Undurchsichtig: die Außenhaut, dann der Himmel nur dort, wo noch nichts steht, zuletzt die Punkte. */

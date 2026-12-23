@@ -10,7 +10,7 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `himmel.py` | Nebel, Mond, Ringplanet | etwa 1 Minute |
 | `station.py` | die Ringstation mit den Plätzen für Seiten und Quellen | unter 1 Minute |
 | `bauteile.py` | feine Teile auf der Hülle: Luken, Antennen, Leitungen, Geländer (nach `station.py`) | unter 1 Minute |
-| `modelle.py` | Schiffe | unter 1 Minute |
+| `schiffe.py` | die sieben Schiffe: Fernschiff, Frachter, Fähre, Eilbote, Fachschiff, Beiboot, Drohne | etwa 1 Minute |
 | `wuerfel.py` | die Kacheln des Würfelschiffs | unter 1 Minute |
 
 Aufruf, zum Beispiel aus dem Hauptordner:
@@ -18,6 +18,8 @@ Aufruf, zum Beispiel aus dem Hauptordner:
     python3 -m venv /tmp/basis
     /tmp/basis/bin/pip install numpy scipy numba pillow bpy
     /tmp/basis/bin/python werkzeuge/sternenbasis/huelle.py thebrain/web/sternenbasis
+
+`modelle.py` ist das gemeinsame Werkzeug von `bauteile.py`, `schiffe.py` und `wuerfel.py` und wird nicht selbst aufgerufen. `schiffe.py` nimmt hinter dem Ordner auch einzelne Namen an, dann baut es nur diese zum Ausprobieren.
 
 `planet.py` und `wolken.py` nehmen als zweite Angabe die Kantenlänge in Bildpunkten. 1200 reicht zum Ausprobieren, ausgeliefert werden 4096. Der Zufall ist fest, zweimal gerechnet kommt dasselbe heraus.
 

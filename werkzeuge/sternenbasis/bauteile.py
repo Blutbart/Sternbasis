@@ -3,7 +3,7 @@
 station.py ruft verteilen() und write() auf. Jedes Teil gibt es fein und grob. Auf der Station steht jedes viele hundert Mal:
 Die Grafikkarte bekommt die Form einmal und dazu eine Liste mit Ort, Drehung und Größe.
 
-bauteile.bin.gz   Formen wie in modelle.bin.gz, danach die Liste, Spalte für Spalte: Ort 3 × int16, Normale 2 × int8, Drehung uint8,
+bauteile.bin.gz   Formen wie in modelle.py beschrieben, danach die Liste, Spalte für Spalte: Ort 3 × int16, Normale 2 × int8, Drehung uint8,
                   Größe uint8, freier Himmel uint8, Platz der Station uint16. Die Liste ist nach Teilen sortiert
 bauteile.json     je Teil: Formen fein und grob, Radius, Beginn und Zahl in der Liste
 Maße in Einheiten der Station (1 = etwa 230 m, ein Deck = 0,013). y zeigt von der Außenhaut weg, x läuft mit dem Ring.

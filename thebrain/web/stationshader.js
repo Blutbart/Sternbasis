@@ -95,7 +95,15 @@ vec3 rooms(vec2 at, vec3 ray, vec3 size, float share, vec3 own, float time) {
   vec3 c;
   if (near == t.y) {
     if (ray.y > 0.) c = lamp * (.35 + 2.1 * smoothstep(.10, .06, abs(q.x - .5)) * step(.12, q.z) * step(q.z, .85)); // Decke mit Lichtband
-    else c = lamp * mix(.10, .20, smoothstep(.45, .0, abs(q.x - .5))) * mix(1., .5, q.z);                             // Boden, unter der Lampe heller
+else { // Boden mit Läufer, Tisch und Stühlen, unter der Lampe heller
+      c = lamp * mix(.10, .20, smoothstep(.45, .0, abs(q.x - .5))) * mix(1., .5, q.z);
+      vec2 f = (vec2(q.x, q.z) - vec2(.5, .48)) * size.xz, half_ = size.xz * vec2(.20, .13);
+      float rug = step(abs(q.x - .5), .40) * step(abs(q.z - .48), .34), table = step(abs(f.x), half_.x) * step(abs(f.y), half_.y);
+      float seat = step(length(vec2(abs(f.x) - half_.x * .55, abs(f.y) - half_.y * 1.7)), half_.y * .42);
+      c = mix(c, c * (own * 1.6 + .25), rug * .8);
+      c = mix(c, lamp * (.30 + .12 * kind), table);
+      c = mix(c, lamp * .06, seat);
+    }
   } else if (near == t.z) {
     c = wall * light * (.85 + .25 * step(.5, fract(q.x * 2. + kind)));
     float desk = step(q.y, .34) * step(.12, q.x) * step(q.x, .88);
@@ -270,36 +278,101 @@ in float vOpen;
 in float vStuff;                          // je Dreieck überall gleich
 out vec4 color;
 uniform mat4 uModel;
-uniform vec3 uCrown;
-uniform float uScale, uTime, uBlink, uLit;     // uScale: Kacheln je Maß des Modells
+uniform vec3 uCrown, uPaint, uSecond;     // Hülle, erster und zweiter Lack
+uniform vec3 uRoom;                       // Breite, Höhe und Tiefe eines Raums in m
+uniform float uScale, uTime, uBlink, uLit, uDrive; // uScale: Kacheln je m, uDrive: Schub, 0 bis 1
 ${PLATES}
 ${METAL}
+${ROOMS}
 void main() {
   int stuff = int(vStuff + .5);
   vec3 V = uEye - vWorld;
   float far = length(V);
   V /= far;
-  vec3 own = normalize(vOwnNormal);
-  Plate o = plates(vOwn, dFdx(vOwn), dFdy(vOwn), own, uScale, far);
-  o.normal = normalize(mix(normalize(vNormal), normalize(mat3(uModel) * o.normal), stuff == 0 ? 1. : .25));
+  mat3 turn = mat3(normalize(uModel[0].xyz), normalize(uModel[1].xyz), normalize(uModel[2].xyz));
+  vec3 own = normalize(vOwnNormal), flat_ = normalize(vNormal);
+  Plate o = plates(vOwn, dFdx(vOwn), dFdy(vOwn), own, uScale, far / length(uModel[0].xyz));
+  bool lacquer = stuff == 0 || stuff == 9 || stuff == 12;
+  o.normal = normalize(mix(flat_, normalize(turn * o.normal), lacquer ? 1. : .25));
   if (dot(o.normal, V) < 0.) o.normal = normalize(o.normal - 1.02 * V * dot(o.normal, V));
-  float open = vOpen * mix(1., o.shade, .8), night = 1. - uDay;
-  vec3 base = uCrown * (.55 + .95 * o.stuff.r), glow = vec3(0.);
+  float open = vOpen * mix(1., o.shade, .8), night = 1. - uDay, face = max(dot(flat_, V), 0.), tone = .55 + .95 * o.stuff.r;
+  vec3 base = uCrown * tone, glow = vec3(0.);
   float rough = o.stuff.g;
-  if (stuff == 4) { base = vec3(.075, .08, .09) * (.6 + .8 * o.stuff.r); rough = .5; }
-  if (stuff == 1) { glow = vec3(.10, .42, 1.) * (1.5 + .9 * pow(1. - abs(dot(o.normal, V)), 2.)); base = vec3(.02, .05, .1); }
-  if (stuff == 2) { float f = pow(max(dot(o.normal, V), 0.), 1.5); glow = mix(vec3(.55, .05, .015), vec3(1.6, .62, .26), f) * (.9 + .1 * sin(uTime * 3.)); base = vec3(.08, .01, .005); }
-  if (stuff == 3) { float run = o.lamps.r; glow = vec3(1., .80, .54) * (.20 + 1.1 * step(.35, fract(vOwn.x * 41. + vOwn.z * 57.))) * .9; base = vec3(.15); }
-  if (stuff == 5) { float f = pow(max(dot(o.normal, V), 0.), 2.); glow = mix(vec3(.05, .24, .75), vec3(.55, .85, 1.3), f) * 1.2; base = vec3(.02, .03, .05); }
-  if (stuff == 6) { glow = vec3(1.5, .40, .13); base = vec3(.05); }
-  if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * uBlink;
-  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, normalize(vNormal)), 1.) + lamp(vWorld, o.normal, base);
-  if (stuff == 0) {
-    vec3 room = mix(vec3(1., .72, .42), vec3(.72, .87, 1.), step(.6, fract(o.lamps.g * 7.13)));
-    glow += room * o.lamps.r * (1. - smoothstep(uLit - .03, uLit + .03, o.lamps.g)) * mix(.13, 1.7, night);
+  if (stuff == 9) { base = uPaint * tone; rough = max(.38, rough - .06); }
+  else if (stuff == 12) { base = uSecond * tone; rough = max(.38, rough - .06); }
+  else if (stuff == 4) { base = vec3(.060, .064, .072) * (.6 + .8 * o.stuff.r); rough = .52; }
+  else if (stuff == 10) { base = vec3(.46, .48, .51) * (.7 + .6 * o.stuff.r); rough = .32; }
+  else if (stuff == 11) { base = mix(vec3(.045), vec3(.62, .36, .05), step(.5, fract((vOwn.x + vOwn.z + vOwn.y) * uScale * 7.))) * tone; rough = .5; }
+  else if (stuff == 1) { glow = mix(vec3(.02, .09, .42), vec3(1.7, 2.2, 3.), pow(1. - vOpen, 5.)) * (.05 + 1.4 * uDrive); base = vec3(.02, .03, .05); }
+  else if (stuff == 13) { glow = vec3(.14, .36, .95) * (.02 + .75 * uDrive) * (.5 + .5 * vOpen); base = vec3(.05, .05, .06); rough = .4; }
+  else if (stuff == 3) { glow = vec3(1., .62, .34) * mix(.5, 1.25, night); base = vec3(.10); }
+  else if (stuff == 5) { // Auge der Drohne: Pupille, Blende, Ringe
+    float r = length(vOwn.xy) / .34, a = atan(vOwn.y, vOwn.x), soft = fwidth(r) * 1.5;
+    float iris = smoothstep(.30 - soft, .30 + soft, r) * (1. - smoothstep(.72 - soft, .72 + soft, r));
+    glow = vec3(.06, .34, 1.) * iris * (.45 + .55 * sin(a * 24. + sin(uTime * .7) * 2.) * sin(a * 24.)) * 1.1 + vec3(.9, 1.4, 2.) * exp(-r * r * 60.) * 1.4
+      + vec3(.10, .40, 1.) * (1. - smoothstep(0., .05 + soft, abs(r - .84))) * .8;
+    base = vec3(.01, .014, .022); rough = .14;
   }
-  glow *= mix(.75, 1., night);
+  else if (stuff == 14) { // dunkles Glas, unten glimmen die Anzeigen
+    vec2 grid = vOwn.xy * 9. + vOwn.z * 5., spot = abs(fract(grid) - .5);
+    glow = vec3(1., .66, .40) * .035 * smoothstep(.7, .0, own.y) + mix(vec3(.2, .7, 1.), vec3(1., .5, .2), step(.6, chance(floor(grid)))) * step(max(spot.x, spot.y), .22) * step(.80, chance(floor(grid) + 3.)) * .30 * smoothstep(.75, .35, own.y);
+    base = vec3(.010, .013, .018); rough = .14;
+  }
+  else if (stuff == 7) { glow = vec3(1.7, 1.75, 1.9) * uBlink; }
+  if (stuff == 8) {
+    vec3 up = normalize(vec3(0., 1., 0.) - own * own.y + vec3(0., 0., 1e-4)), across = cross(up, own), sight = V * turn;
+    vec3 inside = rooms(vec2(dot(vOwn, across), vOwn.y), vec3(-dot(sight, across), -dot(sight, up), dot(sight, own)), uRoom, uLit, uPaint, uTime);
+    glow = inside * mix(1.3, .35, uDay);
+    base = vec3(.012); rough = .14;
+  }
+  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, flat_), 1.) + lamp(vWorld, o.normal, base);
   color = vec4(light + glow, clamp(max(max(glow.r, glow.g), glow.b) * 1.4, 0., 1.));
+}`;
+
+// --- Abgasstrahl der Triebwerke ----------------------------------------------------------------------------------------------
+// Je Triebwerk ein Streifen längs der Achse, der sich zum Betrachter dreht, und ein Schein quer zum Blick
+const JET_VERTEX = `${HEAD}
+uniform mat4 uView, uModel;
+uniform vec4 uJet;                       // Ort und Radius in m
+uniform vec3 uEye, uRight, uUp;
+uniform float uDrive;
+out vec2 vAt;
+out float vHalo;
+void main() {
+  int k = gl_VertexID % 6;
+  vec2 q = vec2(k == 1 || k == 2 || k == 4 ? 1. : 0., k == 2 || k == 4 || k == 5 ? 1. : -1.);
+  bool halo = gl_VertexID > 5;
+  vHalo = halo ? 1. : 0.;
+  float unit = length(uModel[2].xyz), r = uJet.w * unit;
+  vec3 at = (uModel * vec4(uJet.xyz, 1.)).xyz, back = -uModel[2].xyz / unit;
+  if (halo) {
+    vAt = vec2(q.x * 2. - 1., q.y);
+    at += back * r * 1.9 + (uRight * vAt.x + uUp * vAt.y) * r * 3.2;
+  } else {
+    vAt = q;
+    vec3 side = cross(back, uEye - at);
+    side /= max(length(side), 1e-6);
+    at += back * r * (1.3 + q.x * (3. + 10. * uDrive)) + side * q.y * r * 1.15;
+  }
+  gl_Position = uView * vec4(at, 1.);
+}`;
+const JET_FRAGMENT = `${HEAD}
+in vec2 vAt;
+in float vHalo;                          // im ganzen Dreieck gleich
+out vec4 color;
+uniform float uDrive, uTime, uDay, uAlong;   // uAlong: Blick längs der Achse, dann verschwindet der Streifen
+void main() {
+  vec3 c;
+  if (vHalo > .5) {
+    float d = dot(vAt, vAt);
+    c = vec3(.10, .32, 1.) * pow(max(0., 1. - d), 3.) * .10;
+  } else {
+    float s = clamp(vAt.x, 0., 1.), wide = mix(.80, .26, sqrt(s)), t = vAt.y / wide, flick = 1. + .08 * sin(uTime * 47. + s * 9.) + .05 * sin(uTime * 83.);
+    float body = exp(-t * t * 2.6) * pow(1. - s, 2.2), core = exp(-t * t * 14.) * pow(1. - s, 4.);
+    core *= 1. + .5 * cos(s * 46.) * exp(-s * 5.);
+    c = (vec3(.10, .34, 1.) * body * .55 + vec3(.75, 1.05, 1.5) * core * .9) * flick * smoothstep(0., .05, s) * uAlong;
+  }
+  color = vec4(c * uDrive * mix(1., .55, uDay), 0.);
 }`;
 
 // --- Bauteile auf der Hülle ------------------------------------------------------------------------------------------------
@@ -533,6 +606,7 @@ void main() {
 export const STATION_SHADERS = {
   hull: [HULL_VERTEX, HULL_FRAGMENT],
   craft: [CRAFT_VERTEX, CRAFT_FRAGMENT],
+  jet: [JET_VERTEX, JET_FRAGMENT],
   part: [PART_VERTEX, PART_FRAGMENT],
   castPart: [CAST_PART_VERTEX, CAST_FRAGMENT],
   castHull: [CAST_HULL_VERTEX, CAST_FRAGMENT],
