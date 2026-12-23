@@ -120,6 +120,25 @@ class ContentCheckTests(unittest.TestCase):
 
 
 class ChangeTextTests(unittest.TestCase):
+    def test_shield_gives_every_topic_its_rule(self):
+        """Vorlage: Regel 1 bis 12 an ihrem Platz, die eigenen für Privates kommen dazu."""
+        text = vorlagen.agents("Zuhause", "Haus.", AREAS, "privat")
+        out = rules.shield(text, rules.parse(text)["rules"])
+        self.assertEqual([f["rule"] for f in out["fields"]], list(range(12)))
+        self.assertTrue(all(f["there"] for f in out["fields"]))
+        self.assertEqual(out["extra"], [12, 13])
+
+    def test_shield_finds_rules_with_other_words_and_numbers(self):
+        doc = rules.parse(ALT)["rules"]
+        out = rules.shield(ALT, doc)
+        gone = [t["nr"] for t in rules.missing_topics(ALT)]
+        self.assertTrue(gone)
+        self.assertEqual([i for i, f in enumerate(out["fields"], 1) if not f["there"]], gone)
+        self.assertTrue(all(f["rule"] is None for f in out["fields"] if not f["there"]))
+        named = {i: doc[f["rule"]]["nr"] for i, f in enumerate(out["fields"], 1) if f["rule"] is not None}
+        self.assertEqual((named[1], named[3], named[10], named[11], named[12]), ("1", "3a", "6", "7", "12"))
+        self.assertEqual([doc[i]["nr"] for i in out["extra"]], ["2"])
+
     def test_change_one_rule(self):
         text = rules.change_rule(ALT, 16, "2. **Kurz antworten und die Fundstelle nennen.**", "Antworte in einem Satz.")
         self.assertIn("\n2. Antworte in einem Satz.\n3. ", text)

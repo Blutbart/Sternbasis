@@ -5,26 +5,28 @@ import { app, go, inBrain, isBrain, isDevice } from './zustand.js';
 
 /** Alle Ereignisse. load liefert den Ablauf, next den Ort, an dem es danach weitergeht */
 export const EVENTS = [
-  { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(),
+  { id: 'wuerfel', name: 'Das Würfelschiff', about: 'Ein ungebetener Gast greift an. Zwölf Schildfelder halten ihn ab, jedes ist eine deiner Regeln.', load: async () => (await import('./angriff.js')).loadAttack(await rulesOf()),
     next: ['Deine Regeln ansehen', '#/regeln'] },
 ];
 
 const BACK = 2.6; // Sekunden nach dem Loslassen, bis die Kamera auf ihren Weg zurückkehrt
 let playing = null;
 
-/** Regeln des Brains mit Nummer. Fehlen sie, gelten die Überschriften aus dem Ablauf. */
+/** Die Regeln des Brains, verteilt auf die zwölf Grundregeln. null: Es gibt noch keine oder der Ordner ist nicht erreichbar, dann zeigt der Schild die Grundregeln */
 async function rulesOf() {
-  const { TITLES } = await import('./angriff.js'), list = TITLES.map((title, i) => ({ nr: i + 1, title, text: '' }));
-  if (isDevice() || !isBrain()) return list;
+  if (isDevice() || !isBrain()) return null;
   try {
-    for (const { nr, text } of (await get(inBrain('rules'))).rules) {
-      const own = list[Number(nr) - 1], [, title, rest] = text.replaceAll('`', '').match(/^\*\*(.+?)\*\*\s*([\s\S]*)$/) ?? [null, '', text];
-      if (own) Object.assign(own, { title: title || own.title, text: rest });
-    }
+    const { file, rules, shield } = await get(inBrain('rules'));
+    if (!file) return null;
+    const card = (i, title = '') => {
+      const text = rules[i].text.replaceAll('`', ''), [, head, rest] = text.match(/^\*\*(.+?)\*\*\s*([\s\S]*)$/) ?? [null, title || text.split(/(?<=[.!?:])\s/)[0], text];
+      return { nr: rules[i].nr, title: head, text: rest.replaceAll('**', '') };
+    };
+    const fields = shield.fields.map(({ title, there, rule }) => ({ there, ...(there && rule !== null ? card(rule, title) : { nr: '', title, text: there ? 'Das steht bei dir verteilt in der Regeldatei.' : '' }) }));
+    return { fields, extra: shield.extra.map((i) => card(i)) };
   } catch {
-    // Ordner gerade nicht erreichbar: Dann zeigt der Schild die zwölf Grundregeln
+    return null;
   }
-  return list;
 }
 
 /** Spielt ein Ereignis. Der Rückgabewert beendet es (für den Wechsel des Orts). */
@@ -35,15 +37,15 @@ export async function playEvent(id, { alive = () => true } = {}) {
     notify('Die Ereignisse brauchen das Bild der Station. Umschalten kannst du oben rechts im Menü.');
     return null;
   }
-  const [story, rules] = await Promise.all([event.load(), rulesOf()]);
+  const story = await event.load();
   if (!alive() || app.stage !== stage) return null;
   playing?.end();
-  const player = createPlayer(event, story, rules, stage);
+  const player = createPlayer(event, story, stage);
   playing = player;
   return { leave: player.end };
 }
 
-function createPlayer(event, story, rules, stage) {
+function createPlayer(event, story, stage) {
   let t = 0, more = 0, paused = false, done = false, ended = false, open = 0, waited = false; // Sekunde, Zeit beim Umsehen, angeklickte Regel, Halt schon gewesen
   let shift = { az: 0, el: 0, zoom: 1 }, rest = BACK; // eigener Blick und Sekunden seit der letzten Berührung
 
@@ -120,11 +122,11 @@ function createPlayer(event, story, rules, stage) {
   }
 
   function label(project) {
-    const number = open || story.attack(t), rule = rules[number - 1];
-    if (!rule) { tag.hidden = true; return; }
+    const number = open || story.attack(t);
+    if (!number) { tag.hidden = true; return; }
     if (tag.dataset.nr !== `${number}${open ? 'auf' : ''}`) {
       tag.dataset.nr = `${number}${open ? 'auf' : ''}`;
-      show(tag, h('span', `Regel ${number}`), h('b', rule.title), open && rule.text ? h('p', rule.text) : null);
+      show(tag, story.cards(number, open).map((rule) => h('div', rule.nr ? h('span', `Regel ${rule.nr}`) : null, h('b', rule.title), open && rule.text ? h('p', rule.text) : null)));
     }
     tag.hidden = false;
     const q = project(story.spot(number)), wide = tag.offsetWidth, high = tag.offsetHeight, x = q.w > 0 ? q.x * innerWidth : innerWidth / 2, y = q.w > 0 ? q.y * innerHeight : innerHeight * 0.3;

@@ -101,7 +101,7 @@ export function createParts({ gl, buffer }, head, data, parts) {
     },
 
     /** Auswählen, was zu sehen ist. v: Blick aus raum.js, zoom: Bildpunkte je Maß im Abstand 1 */
-    choose({ eye, view: m, height, tan }, coarse = 1) {
+    choose({ eye, view: m, fine: height, tan }, coarse = 1) {
       const zoom = height / 2 / tan, edge = NEAR_SIZE * coarse, least = LEAST * coarse;
       let at = 0;
       runs = [];

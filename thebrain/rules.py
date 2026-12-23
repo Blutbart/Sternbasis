@@ -132,6 +132,32 @@ def missing_topics(text: str) -> list:
     return [{"nr": nr, "title": vorlagen.RULES[nr][1]} for nr, rx in TOPICS.items() if not re.search(rx, low)]
 
 
+def shield(text: str, rules: list) -> dict:
+    """Welche Regel deckt welche der zwölf Grundregeln ab? Für das Ereignis „Das Würfelschiff“ (web/angriff.js).
+
+    fields: je Grundregel {title, there, rule}. rule ist die Stelle in rules oder None, wenn sie nur im übrigen Text
+    vorkommt. extra: Stellen der Regeln, die zu keiner Grundregel gehören. Jede Regel zählt nur einmal, solange
+    es geht; sonst steht sie in mehreren Feldern."""
+    low = [r["text"].casefold() for r in rules]
+    gone = {t["nr"] for t in missing_topics(text)}
+    fits = {nr: [i for i, t in enumerate(low) if re.search(rx, t)] for nr, rx in TOPICS.items()}
+    found = {}
+    same = (lambda nr, i: vorlagen.RULES[nr][1].casefold() in low[i],            # gleiche Überschrift
+            lambda nr, i: rules[i]["nr"] == str(nr) and i in fits[nr],           # gleiche Nummer und das Thema passt
+            lambda nr, i: i in fits[nr])
+    for test in same:
+        for nr in TOPICS:
+            if nr not in found and nr not in gone:
+                hit = next((i for i in range(len(rules)) if i not in found.values() and test(nr, i)), None)
+                if hit is not None:
+                    found[nr] = hit
+    for nr, hits in fits.items():
+        if nr not in found and nr not in gone and hits:
+            found[nr] = hits[0]
+    return {"fields": [{"title": vorlagen.RULES[nr][1], "there": nr not in gone, "rule": found.get(nr)} for nr in TOPICS],
+            "extra": [i for i in range(len(rules)) if i not in found.values()]}
+
+
 def contradictions(doc: dict) -> list:
     """[{id, a, b, why, fix}]: a verbietet, was b verlangt. fix: Die App kennt eine passende Änderung."""
     out = []
@@ -333,7 +359,7 @@ def check(root, rel: str, brains: list) -> dict:
     if path:
         add("laenge", count <= LINES_MAX, lines=count, limit=LINES_MAX)
     rules = [{**r, "old": "\n".join(lines[r["line"] - 1:r["end"]])} for r in doc["rules"]]
-    return {"file": path, "lines": count, "rules": rules, "checks": checks, **about(text)}
+    return {"file": path, "lines": count, "rules": rules, "checks": checks, "shield": shield(text, rules), **about(text)}
 
 
 def _signpost(d: _Draft, brains: list, vault_name: str) -> None:

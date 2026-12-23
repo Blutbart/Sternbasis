@@ -354,12 +354,13 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
 
     def test_thirty_pictures_a_second_are_enough(self):
         """Im Stromsparmodus zeichnet Safari höchstens so oft. Das Bild bleibt dabei scharf."""
-        out = self.window(self.REST + """const slow = (each) => { for (let i = 0; i < 300 && next; i++) { const run = next; next = null; time += each; run(time); } return $('#buehne').width; };
+        out = self.window(self.REST + """const slow = (each) => { for (let i = 0; i < 300 && next; i++) { const run = next; next = null; time += each; run(time); } return [$('#buehne').width, card.scene]; };
           TheBrain.go('#/alle');
           await quiet();
           return [slow(1000 / 30), slow(1000 / 12)];""", stage=True)
-        self.assertEqual(out[0], 1300)
-        self.assertLess(out[1], 1000, "ist der Rechner wirklich zu langsam, sinkt die Auflösung")
+        self.assertEqual(out[0], [1300, 1300])
+        self.assertEqual(out[1][0], 1300, "das fertige Bild behält seine Größe")
+        self.assertLess(out[1][1], 1000, "ist der Rechner wirklich zu langsam, wird die Szene gröber gezeichnet")
 
     def test_only_the_left_button_chooses(self):
         out = self.window("""const canvas = $('#buehne');
@@ -388,7 +389,7 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
           const canvas = $('#buehne');
           for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new Event(type, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 640, clientY: 380 }));
           film(1);
-          seen.push(/^Regel \\d+/.test(text('#ereignis .feld')), $('#ereignis .feld').hidden);
+          seen.push(text('#ereignis .feld'), $('#ereignis .feld').hidden);
           key('Escape');
           film(0.1);
           seen.push($('#ereignis .feld').hidden, location.hash);
@@ -404,7 +405,8 @@ const film = (seconds) => { for (let i = 0; i < seconds * 60 && next; i++) { con
         self.assertEqual(out[5], "Das Schiff")
         self.assertIn("Klick ein Feld an", out[6])
         self.assertEqual(out[7:9], [False, True])
-        self.assertEqual(out[9:11], [True, False])
+        self.assertTrue(out[9].startswith("Hier fehlt eine Regel"), "die Regeldatei dieses Brains ist leer")
+        self.assertFalse(out[10])
         self.assertEqual(out[11:13], [True, "#/ereignis/wuerfel"], "Esc schließt erst die Karte")
         self.assertEqual(out[13:15], ["Abzug", False])
         self.assertEqual(out[15:], ["#/", False, True])

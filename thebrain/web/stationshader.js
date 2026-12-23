@@ -53,6 +53,9 @@ vec3 lamp(vec3 p, vec3 n, vec3 base) {
   return (base + .03) * uLampColor * uLamp.w * (max(dot(n, l) / sqrt(d), 0.) + .06) / (d + .02);
 }
 vec3 metal(vec3 base, float rough, vec3 N, vec3 V, float open, float lit, float dim) {
+  // Wo sich die Oberfläche innerhalb eines Bildpunkts stark dreht, wird der Glanz breiter statt zu flimmern
+  vec3 across = dFdx(N), down = dFdy(N);
+  rough = min(1., sqrt(sqrt(pow(rough, 4.) + min(.5 * (dot(across, across) + dot(down, down)), .20))));
   float ndv = clamp(dot(N, V), .02, 1.), k = rough * rough * .5, a2 = max(pow(rough, 4.), .002);
   vec3 light = base * mix(uSky, uGround, smoothstep(-.35, .95, dot(N, uPlanet))) * open;
   vec3 f0 = mix(vec3(.05), base, .30);
@@ -478,13 +481,13 @@ void main() {
   vec2 p = a.xy / a.w * uPixels, q = b.xy / b.w * uPixels, d = q - p;
   float l = length(d);
   d = l > .01 ? d / l : vec2(1., 0.);
-  float r = uSize * (.62 + .75 * sqrt(aStar.w)), reach = r + 1.;
+  float fair = uSize * (.62 + .75 * sqrt(aStar.w)), r = max(fair, .58), reach = r + 1.; // kleiner als das Raster geht nicht, dafür blasser
   vec2 at = (end < 0. ? p : q) + d * end * reach + vec2(-d.y, d.x) * side * reach;
   vAt = vec2(end < 0. ? -reach : l + reach, side * reach) / r;
   vLong = l / r;
   vec3 tone = mix(vec3(1., .72, .50), vec3(1.), smoothstep(0., .5, aTone.x));
   tone = mix(tone, vec3(.62, .77, 1.), smoothstep(.5, 1., aTone.x));
-  vColor = tone * aStar.w * (1. + .12 * sin(uTime * (1. + 2. * aTone.y) + aTone.y * 40.)) / (1. + .28 * vLong);
+  vColor = tone * aStar.w * (1. + .12 * sin(uTime * (1. + 2. * aTone.y) + aTone.y * 40.)) / (1. + .28 * vLong) * (fair * fair) / (r * r);
   gl_Position = vec4(at / uPixels, 1., 1.);
 }`;
 

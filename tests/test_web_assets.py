@@ -410,6 +410,28 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
             self.assertLessEqual(end, after[0])
             self.assertLess(size / (end - start), 19.5, f"zu schnell weg: Text ab Sekunde {start}")
 
+    def test_the_shield_follows_the_own_rules(self):
+        """Fehlende Regeln sind Löcher, eigene kommen dazu, und die Texte versprechen nichts, was nicht dasteht."""
+        out = self.run_js("angriff.js", "fitRules, stateAt, TITLES, PANE_OF, HOLD", """(() => {
+          const full = TITLES.map((title, i) => ({ nr: String(i + 1), title, text: 'Archiv, Original, ungeprüft', there: true })), lack = (...gone) => full.map((f, i) => ({ ...f, there: !gone.includes(i + 1) }));
+          const own = { nr: '13', title: 'Hier steht nur Privates.', text: '' }, at = (fit, from) => fit.lines.find((l) => l[0] === from)[2];
+          const same = fitRules(full), holes = fitRules(lack(3, 9)), more = fitRules(full, [own, own]), none = fitRules(lack(...full.map((_, i) => i + 1)), [own]), plain = fitRules(full.map((f) => ({ ...f, text: 'Anders.' })));
+          const panes = stateAt(HOLD, 0, holes.holes).panes, all = [same, holes, more, none, plain, fitRules(lack(11), [own]), ...full.map((_, i) => fitRules(lack(...full.slice(0, i + 1).map((f) => Number(f.nr)))))];
+          return { same: [same.holes, same.first(11).nr, same.cards.map((c) => c.length)], holes: holes.holes, open: [...PANE_OF].map((p, i) => panes[p] ? 0 : i + 1).filter(Boolean),
+            says: [at(holes, 24.4), at(holes, 38.6), at(more, 24.4), at(plain, 38.6)], more: [more.first(11).nr, more.cards[10].length, more.cards[0].length, more.first(9).nr], none: [none.holes.length, none.cards.every((c) => c.length === 1), none.first(11).title],
+            hit: [stateAt(39, 0, [9]).sparks.length, stateAt(39).sparks.length > 0], fast: all.flatMap((f) => f.lines.filter(([a, b, text]) => text.length / (b - a) >= 19.5)) };
+        })()""")
+        self.assertEqual(out["same"], [[], "11", [1] * 12])
+        self.assertEqual((out["holes"], out["open"]), ([3, 9], [3, 9]))
+        self.assertIn("Zehn von zwölf Feldern", out["says"][0])
+        self.assertIn("fehlt dir eine Regel", out["says"][1])
+        self.assertIn("zwei eigene", out["says"][2])
+        self.assertNotIn("Archiv", out["says"][3])
+        self.assertEqual(out["more"], ["13", 2, 2, "9"])
+        self.assertEqual(out["none"], [12, True, "Hier fehlt eine Regel"])
+        self.assertEqual(out["hit"], [0, True], "durch ein Loch geht der Strahl ohne Einschlag")
+        self.assertEqual(out["fast"], [])
+
     def test_dates_read_like_speech(self):
         out = self.run_js("basis.js", "ago, today, dayOf, longDate, moment, lasting, plural, listed, bytes", """{
           ago: [0, 1, 5, 13, 14, 59, 60, 364, 365, 547, 548, 1100].map((n) => ago(today() - n)),

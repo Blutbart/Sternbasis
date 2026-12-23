@@ -203,7 +203,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   const FIELD = cam.field;
   const coarse = matchMedia('(pointer: coarse)').matches ? 1.7 : 1; // iPhone und iPad: feine Teile erst aus der Nähe
   let gpu = null, scene = null, theme = 'dark', time = 0, stiffness = 3.4, view = null, eye = [0, 0, 5];
-  let width = 0, height = 0, target = null;
+  let width = 0, height = 0, target = null; // Größe der Szene. Die Leinwand kann feiner sein, siehe optik.js
   let hover = -1, focus = -1, travel = [-1, 0, 1], travelSpeed = 0, preview = null;
   const regionState = new Float32Array(REGIONS).fill(1), regionFill = new Float32Array(REGIONS).fill(1), fillGoal = new Float32Array(REGIONS).fill(1);
   const colors = new Float32Array(COLORS * 4), regions = new Float32Array(REGIONS * 4);
@@ -375,11 +375,15 @@ export function createSpace(canvas, model, { still = false } = {}) {
     gpu.light = Object.fromEntries(['core', 'source', 'raw', 'neutral'].map((k) => [k, linear(c[k])]));
   }
 
-  // --- Größe der Leinwand in Bildpunkten
-  function resize(w, h) {
-    if (w === width && h === height && target) return;
-    width = canvas.width = w;
-    height = canvas.height = h;
+  // --- Größe der Leinwand in Bildpunkten. share: So fein wird die Szene gezeichnet (1 = wie die Leinwand)
+  function resize(wide, high, share = 1) {
+    const w = Math.max(2, Math.round(wide * share)), h = Math.max(2, Math.round(high * share));
+    if (w === width && h === height && canvas.width === wide && canvas.height === high && target) return;
+    if (canvas.width !== wide) canvas.width = wide;
+    if (canvas.height !== high) canvas.height = high;
+    if (w === width && h === height && target) return void optics.resize(w, h, wide, high);
+    width = w;
+    height = h;
     if (target) {
       gl.deleteFramebuffer(target.draw);
       gl.deleteFramebuffer(target.read);
@@ -390,7 +394,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       if (target.veil) for (const free of ['deleteTexture', 'deleteFramebuffer']) gl[free](target.veil[free === 'deleteTexture' ? 'image' : 'draw']);
     }
     target = framebuffers(gpu.format) ?? framebuffers((gpu.format = gl.RGBA8));
-    optics.resize(width, height);
+    optics.resize(w, h, wide, high);
   }
 
   /** Bild mit Kantenglättung und Tiefe, dazu die Textur fürs fertige Bild. null, wenn die Karte das Format nicht kann. */
@@ -491,9 +495,12 @@ export function createSpace(canvas, model, { still = false } = {}) {
     eye = eyeOf(cam);
     const turned = lookAt(eye, [cam.tx, cam.ty, cam.tz]), tan = Math.tan(cam.field / 2);
     view = multiply(perspective(cam.field, width / height, 0.05, 30, cam.sx, cam.sy), turned);
+    // Gezeichnet wird mit einem winzigen Versatz, der in jedem Bild ein anderer ist (optik.js). Beschriftung und Maus rechnen ohne ihn.
+    const jitter = optics.jitter(), shift = [cam.sx + (2 * jitter[0]) / width, cam.sy + (2 * jitter[1]) / height];
     // Das Hauptlicht kommt immer von links oben, egal wohin man die Station dreht
     const s = Math.sin(lightFrom ?? cam.az), k = Math.cos(lightFrom ?? cam.az), axis = (r) => [turned[r], turned[4 + r], turned[8 + r]];
-    sight = { eye, view, width, height, time, tan, aspect: width / height, shift: [cam.sx, cam.sy], pixel: (2 * tan) / height,
+    sight = { eye, view: multiply(perspective(cam.field, width / height, 0.05, 30, ...shift), turned), shift, steady: view, steadyShift: [cam.sx, cam.sy], jitter, turn: optics.turn,
+      width, height, fine: canvas.height, time, tan, aspect: width / height, pixel: (2 * tan) / height,
       right: axis(0), up: axis(1), back: axis(2), key: unit([-0.8 * k + 0.3 * s, 0.86, 0.8 * s + 0.3 * k]) };
   }
 
@@ -526,11 +533,11 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   function setFibres() {
     const at = use('fibre');
-    gl.uniformMatrix4fv(at.uView, false, view);
+    gl.uniformMatrix4fv(at.uView, false, sight.view);
     gl.uniform2f(at.uPixels, width / 2, height / 2);
     gl.uniform4fv(at.uColors, colors);
     gl.uniform3fv(at.uTravel, travel);
-    for (const [name, value] of [['uWidth', Math.max(0.55, height / 1500)], ['uDistance', cam.dist], ['uTime', time],
+    for (const [name, value] of [['uWidth', Math.max(0.55 * height / canvas.height, height / 1500)], ['uDistance', cam.dist], ['uTime', time],
       ['uLight', theme === 'light' ? 1 : 0], ['uFlow', cam.flow], ['uCrowd', cam.crowd]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, linkState.texture);
@@ -547,12 +554,12 @@ export function createSpace(canvas, model, { still = false } = {}) {
 
   function points(alpha) {
     const at = use('point');
-    gl.uniformMatrix4fv(at.uView, false, view);
+    gl.uniformMatrix4fv(at.uView, false, sight.view);
     gl.uniform2f(at.uPixels, width / 2, height / 2);
     gl.uniform3fv(at.uEye, eye);
     gl.uniform4fv(at.uColors, colors);
     for (const [name, value] of [['uZoom', height / 2 / Math.tan(cam.field / 2)], ['uTime', time], ['uAlpha', alpha],
-      ['uMinimum', Math.max(1.2, height / 760)], ['uLight', theme === 'light' ? 1 : 0]]) gl.uniform1f(at[name], value);
+      ['uMinimum', Math.max(1.2 * height / canvas.height, height / 760)], ['uLight', theme === 'light' ? 1 : 0]]) gl.uniform1f(at[name], value);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, pointState.texture);
     gl.uniform1i(at.uState, 0);
@@ -649,9 +656,9 @@ export function createSpace(canvas, model, { still = false } = {}) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, veil().draw);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      guest.over({ ...sight, focus: cam.focus, blur: cam.blur * height, most: optics.most * 2 }, station.look.day, true);
+      guest.over({ ...sight, focus: cam.focus, blur: cam.blur * height, most: Math.max(4, height / 22) }, station.look.day, true);
     }
-    optics.finish({ image: target.image, veil: guest && target.veil.image, depth: target.deep, width, height }, { tan: [sight.tan * sight.aspect, sight.tan],
+    optics.finish({ image: target.image, veil: guest && target.veil.image, shell: guest?.halo, depth: target.deep }, sight, { body: guest?.body,
       focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background });
   }
 

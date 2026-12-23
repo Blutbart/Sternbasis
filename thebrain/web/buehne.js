@@ -4,6 +4,9 @@ import { createSpace, lerp, loadModel, mix } from './raum.js';
 
 const PHONE = 820; // bis zu dieser Breite liegt die Tafel unten
 const REST = 25; // Sekunden nach der letzten Bewegung wird nicht mehr gezeichnet, das schont den Akku
+const STILL = 24; // so viele Bilder fließen im Stillstand noch zusammen, dann ist es in voller Schärfe da
+/** So fein wird die Szene höchstens gezeichnet. Auf feinen Bildschirmen reicht weniger: Den Rest holt optik.js aus den Bildern davor. */
+const finest = () => (devicePixelRatio >= 2 ? 0.75 : 1);
 const TAGS = 18; // so viele Seitennamen stehen höchstens im Bild
 const TURN = Math.PI * 2;
 
@@ -34,7 +37,7 @@ export async function createStage({ open, lost }) {
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
   let wanted = '', arrival = 0, shown = false; // hell oder dunkel, wie zuletzt gewünscht; Rest des Anflugs beim Start (1 bis 0); schon zu sehen
   let actor = null; // spielt gerade ein Ereignis (ereignisse.js), führt es die Kamera
-  let frame = 0, last = 0, quality = 1, slowUntil = 0, sum = 0, frames = 0, jams = [];
+  let frame = 0, still = 0, last = 0, quality = finest(), slowUntil = 0, sum = 0, frames = 0, jams = [];
 
   const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
   const moves = () => motion && !reduced.matches;
@@ -437,8 +440,8 @@ export async function createStage({ open, lost }) {
 
   // --- Bildfolge --------------------------------------------------------------------------------------------------------------------------
   function size(share) {
-    const scale = Math.min(devicePixelRatio || 1, 2) * share;
-    space.resize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)));
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    space.resize(Math.max(2, Math.round(innerWidth * scale)), Math.max(2, Math.round(innerHeight * scale)), share);
   }
 
   function wake() {
@@ -464,9 +467,10 @@ export async function createStage({ open, lost }) {
     if (actor) film(dt);
     else sway(dt);
     const moving = actor ? !actor.still || fingers.size : space.step(dt) || flight || arrival > 0 || fingers.size || working || idle < REST;
-    size(moving ? quality : 1); // im Stillstand ein letztes Bild in voller Schärfe
+    still = moving ? 0 : still + 1;
+    size(quality);
     draw(dt);
-    if (moving) frame = requestAnimationFrame(tick);
+    if (still < STILL) frame = requestAnimationFrame(tick);
   }
 
   /** Ein Ereignis führt die Kamera: Ort, Blick, Schärfe, dazu der eigene Blick des Betrachters (az, el, zoom) */
@@ -502,7 +506,7 @@ export async function createStage({ open, lost }) {
     if (average > 40 && quality > 0.45) {
       quality = jam ? 0.45 : Math.max(0.45, quality * 0.82);
       slowUntil = now + 20000;
-    } else if (average < 19 && quality < 1 && now > slowUntil) quality = Math.min(1, quality * 1.15);
+    } else if (average < 19 && quality < finest() && now > slowUntil) quality = Math.min(finest(), quality * 1.15);
     return true;
   }
 

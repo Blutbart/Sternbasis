@@ -227,7 +227,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(at.uShadow, 7);
     gl.uniformMatrix4fv(at.uShadowView, false, v.shadow.view);
-    gl.uniform2fv(at.uShadowSoft, v.shadow.soft);
+    gl.uniform3f(at.uShadowSoft, ...v.shadow.soft, v.turn);
     gl.uniform4fv(at.uLamp, v.lamp ?? DARK);
     gl.uniform3fv(at.uLampColor, v.lampColor ?? DARK.slice(1));
     gl.uniformMatrix4fv(at.uView, false, v.view);
@@ -327,7 +327,7 @@ export function createStation({ gl, program, buffer, random }, files, model) {
         gl.uniformMatrix4fv(at.uView, false, v.view);
         gl.uniform2f(at.uPixels, v.width / 2, v.height / 2);
         gl.uniform3fv(at.uAhead, times(v.back, -1));
-        numbers(at, { uWarp: warp, uSize: Math.max(0.9, v.height / 1150), uTime: v.time });
+        numbers(at, { uWarp: warp, uSize: Math.max(0.9 * v.height / v.fine, v.height / 1150), uTime: v.time });
         gl.bindVertexArray(starsOf(look.scene, sky, planet));
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, STARS);
       }

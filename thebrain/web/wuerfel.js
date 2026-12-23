@@ -175,7 +175,7 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
   const spot = (tile, high = 0) => { const pose = poses[tile.block]; return world(plus(pose.p, turned(pose.q, plus(tile.p, tile.n, high)))); };
   const guns = tiles.filter((t) => t.shape === 'turbine' && !t.side); // aus den großen Turbinen kommen die Strahlen
 
-  function choose({ eye, view: m, height, tan }, coarse) {
+  function choose({ eye, view: m, fine: height, tan }, coarse) {
     const zoom = height / 2 / tan, scale = Math.hypot(state.matrix[0], state.matrix[1], state.matrix[2]);
     let at = 0;
     runs = [];
@@ -246,6 +246,17 @@ export function createCube({ gl, program, buffer, random }, { head, data }, stat
       poses = blocks.map((b) => poseOf(b, state.time, state.work, state.open));
       poses.forEach(({ p, q }, i) => { place.set(p, i * 8); place.set(q, i * 8 + 4); });
       choose(v, coarse);
+    },
+    /** Halbmesser des Schilds */
+    get halo() { return state.radius || 1; },
+    /** Raum → Würfel von -1 bis 1 um das Schiff und zurück: Damit findet jede Stelle ihren Ort im Bild davor (optik.js) */
+    get body() {
+      if (!seen()) return null;
+      const m = state.matrix, wide = 4.3 * (1 + 0.6 * state.open), q = (m[0] ** 2 + m[1] ** 2 + m[2] ** 2) * wide, into = new Float32Array(16), out = new Float32Array(m);
+      for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) { into[k * 4 + i] = m[i * 4 + k] / q; out[i * 4 + k] = m[i * 4 + k] * wide; }
+      for (let i = 0; i < 3; i++) into[12 + i] = -[0, 1, 2].reduce((sum, k) => sum + into[k * 4 + i] * m[12 + k], 0);
+      into[15] = 1;
+      return { into, out };
     },
     /** Schattenkarte des Schiffs: Mitte und Reichweite im Raum */
     get frame() { return seen() ? { middle: world([0, 0, 0]), reach: state.size * (0.98 + 0.5 * state.open) } : null; },

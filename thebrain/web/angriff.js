@@ -42,20 +42,21 @@ function shipAt(t, more = 0) {
   return { middle: plus(times(TO, near + rush * 60 + gone), UP, -0.12), stretch: 1 + rush * 9 + Math.min(9, gone * 0.8), axes: [[ct, 0, -st], [st * sb, cb, ct * sb], [st * cb, -sb, ct * cb]] };
 }
 
-/** Zustand des ganzen Schauspiels zur Sekunde t. more: Zeit, die beim Umsehen weiterlief */
-export function stateAt(t, more = 0) {
+/** Zustand des ganzen Schauspiels zur Sekunde t. more: Zeit, die beim Umsehen weiterlief. holes: Regeln, die fehlen, dort ist der Schild offen */
+export function stateAt(t, more = 0, holes = []) {
   const { middle, stretch, axes } = shipAt(t, more);
   const own = axes.map((a) => times(plus(a, TO, (a[0] * TO[0] + a[1] * TO[1] + a[2] * TO[2]) * (stretch - 1)), CUBE / 8)); // in Flugrichtung gestreckt
   const show = t < 2.7 || t > LEAVE + 1.1 ? 0 : 1, down = smooth(LEAVE + 1.4, LEAVE + 3.4, t);
   const panes = new Float32Array(12), glow = new Float32Array(12), hits = new Float32Array(16).fill(-1);
-  for (let rule = 1; rule <= 12; rule++) panes[PANE_OF[rule - 1]] = Math.min(1, Math.max(0, (t - START - (rule - 1) * STEP) / GROW)) * (1 - down);
+  for (let rule = 1; rule <= 12; rule++) panes[PANE_OF[rule - 1]] = Math.min(1, Math.max(0, (t - START - (rule - 1) * STEP) / GROW)) * (1 - down) * (holes.includes(rule) ? 0 : 1);
   const fire = [], flares = [], sparks = [];
   ATTACKS.forEach(({ from, rule, n, p: spot }, i) => {
-    const age = t - from;
-    if (age >= HIT) hits.set([...n, age - HIT], i * 4);
+    const age = t - from, open = holes.includes(rule);
+    if (age >= HIT && !open) hits.set([...n, age - HIT], i * 4);
     if (age < 0 || age > 7.5) return;
-    glow[PANE_OF[rule - 1]] = smooth(HIT, HIT + 0.3, age) * (1 - smooth(6.6, 7.5, age));
-    if (age < CHARGE + FIRE + 0.5) fire.push({ i, n, spot, charge: smooth(0.2, CHARGE, age), force: smooth(CHARGE, CHARGE + 0.05, age) * (1 - smooth(CHARGE + FIRE - 0.3, CHARGE + FIRE, age)), head: Math.min(1, Math.max(0, (age - CHARGE) / (HIT - CHARGE))) });
+    if (!open) glow[PANE_OF[rule - 1]] = smooth(HIT, HIT + 0.3, age) * (1 - smooth(6.6, 7.5, age));
+    if (age < CHARGE + FIRE + 0.5) fire.push({ i, n, spot, open, charge: smooth(0.2, CHARGE, age), force: smooth(CHARGE, CHARGE + 0.05, age) * (1 - smooth(CHARGE + FIRE - 0.3, CHARGE + FIRE, age)), head: Math.min(1, Math.max(0, (age - CHARGE) / (HIT - CHARGE))) });
+    if (open) return;
     if (age > HIT && age < HIT + 2.6) sparks.push({ p: spot, n, age: age - HIT, force: 1 });
     if (age > HIT + 0.75 && age < HIT + 3.4) sparks.push({ p: spot, n, age: age - HIT - 0.75, force: 0.8 });
   });
@@ -146,7 +147,7 @@ export const LINES = [ // von, bis, Text
   [8.0, 11.6, 'Er kommt nicht zum Kaffee.'],
   [12.4, 17.8, 'Er will aufräumen. Auf seine Art: Seiten löschen, Originale überschreiben, alles gleich machen.'],
   [18.8, 23.6, 'Schnell ist er, das muss man ihm lassen. Nachfragen gehört nicht zu seinen Stärken.'],
-  [24.4, 29.6, 'Dafür hast du Regeln. Zwölf Stück. Jede ist ein Feld in deinem Schild.'],
+  [24.4, 29.6, 'Dafür hast du Regeln. Zwölf Stück. Jede ist ein Feld in deinem Schild.'], // an die eigenen Regeln angepasst in fitRules
   [30.2, 35.6, 'Claude liest sie zu Beginn jeder Sitzung. Fehlt eine, fehlt ein Feld.'],
   [36.2, 38.0, 'Er will alte Seiten löschen.'], [38.6, 43.2, 'Abgeprallt. Überholtes wandert ins Archiv, gelöscht wird nichts.'],
   [43.5, 45.7, 'Jetzt möchte er dein Passwort notieren.'], [46.0, 50.7, 'Netter Versuch. Aufgeschrieben wird nur, in welchem Original es steht.'],
@@ -156,7 +157,33 @@ export const LINES = [ // von, bis, Text
   [70.3, 73.4, 'Er sieht es ein. Für heute.'],
   [75.6, 81, 'Der Schild geht schlafen, die Regeln bleiben. Lesen und ändern kannst du sie jederzeit.'],
 ];
-export const lineAt = (t) => LINES.find(([from, to]) => t >= from && t < to)?.[2] ?? '';
+export const lineAt = (t, lines = LINES) => lines.find(([from, to]) => t >= from && t < to)?.[2] ?? '';
+
+const COUNT = ['Keines', 'Eines', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Elf', 'Zwölf'];
+const OWN = 11; // Bei diesem Angriff zeigt sich eine Regel, die es nur in diesem Brain gibt
+
+/** Passt Schild und Texte an die Regeln des Brains an. fields: zwölf Grundregeln { title, there, nr, text }, extra: weitere eigene Regeln { nr, title, text }.
+ *  Liefert holes (fehlende Regeln), lines und je Feld die Karten, die dort stehen. */
+export function fitRules(fields, extra = []) {
+  const holes = fields.flatMap((f, i) => (f.there ? [] : [i + 1])), cards = fields.map((f) => [f.there ? { nr: f.nr, title: f.title, text: f.text } : { nr: '', title: 'Hier fehlt eine Regel', text: `„${f.title}“ Unter „Regeln“ kannst du sie ergänzen.` }]);
+  const order = [OWN, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].filter((rule) => !holes.includes(rule)), special = extra.length && order[0] === OWN;
+  if (order.length) extra.forEach((card, i) => cards[order[i % order.length] - 1].push(card));
+  const says = (rule, word) => (fields[rule - 1].text ?? '').toLowerCase().includes(word), change = (from, line) => { lines[lines.findIndex((l) => l[0] === from)][2] = line; };
+  const lines = LINES.map((l) => [...l]), own = fields.some((f) => f.text);
+  if (holes.length) {
+    change(24.4, holes.length === 12 ? 'Dafür gäbe es Regeln. Du hast noch keine. Mutig.' : `Dafür hast du Regeln. ${COUNT[12 - holes.length]} von zwölf Feldern ${holes.length === 11 ? 'steht' : 'stehen'}, der Rest ist Zuversicht.`);
+    change(66.2, 'Sieh dich um. Klick ein Feld an. Oder ein Loch.');
+  } else if (extra.length) change(24.4, `Dafür hast du Regeln. Zwölf Felder, verstärkt durch ${extra.length === 1 ? 'eine eigene' : `${COUNT[extra.length]?.toLowerCase() ?? extra.length} eigene`}.`);
+  if (own && !says(9, 'archiv')) change(38.6, 'Abgeprallt. Gelöscht wird hier nichts.');
+  if (own && !says(10, 'original')) change(46.0, 'Netter Versuch. So etwas wird hier nicht aufgeschrieben.');
+  if (own && !says(11, 'ungeprüft')) change(53.6, 'Ohne Quelle kommt hier nichts durch.');
+  if (special) {
+    change(51.2, 'Und jetzt eine, die nur du hast.');
+    change(53.6, 'Damit hat er nicht gerechnet. Ich schon.');
+  }
+  for (const [rule, from] of [[9, 38.6], [10, 46.0], [11, 53.6], [12, 61.0]]) if (holes.includes(rule)) change(from, 'Glatt durch. Hier fehlt dir eine Regel.');
+  return { holes, lines, cards, first: (rule) => cards[rule - 1][special && rule === OWN ? 1 : 0] };
+}
 
 /** Regel, die gerade angegriffen wird, oder 0 */
 export const attackAt = (t) => ATTACKS.find(({ from }) => t > from + HIT + 0.15 && t < from + 7.2)?.rule ?? 0;
@@ -165,7 +192,7 @@ export const attackAt = (t) => ATTACKS.find(({ from }) => t > from + HIT + 0.15 
 export const paneSpot = (rule) => { const hit = ATTACKS.find((a) => a.rule === rule); return hit ? hit.p : times(PANES[PANE_OF[rule - 1]], RADIUS); };
 
 /** Regel unter dem Zeiger: Der Sehstrahl trifft die Kugel des Schilds. 0 = daneben */
-export function ruleAt(eye, way, t) {
+export function ruleAt(eye, way, t) { // ein Loch zählt mit: Auch dort gibt es etwas zu lesen
   const b = eye[0] * way[0] + eye[1] * way[1] + eye[2] * way[2], c = eye[0] ** 2 + eye[1] ** 2 + eye[2] ** 2 - RADIUS ** 2, d = b * b - c;
   if (d < 0) return 0;
   const far = c > 0 ? -b - Math.sqrt(d) : -b + Math.sqrt(d);
@@ -174,15 +201,15 @@ export function ruleAt(eye, way, t) {
   return stateAt(t).panes[pane] > 0.9 ? RULE_OF[pane] : 0;
 }
 
-/** Lädt das Schiff und liefert, was ereignisse.js zum Abspielen braucht. */
-export async function loadAttack() {
-  const files = await loadCube();
+/** Lädt das Schiff und liefert, was ereignisse.js zum Abspielen braucht. rules: { fields, extra } wie bei fitRules */
+export async function loadAttack(rules) {
+  const files = await loadCube(), { holes, lines, cards, first } = fitRules(rules?.fields ?? TITLES.map((title, i) => ({ nr: i + 1, title, text: '', there: true })), rules?.extra);
   let cube = null, chosen = 0;
   return {
     long: LONG, hold: HOLD, chapters: CHAPTERS, light: Math.atan2(ASIDE[0], ASIDE[2]) + 0.35,
-    camera: cameraAt, line: lineAt, attack: attackAt, spot: paneSpot, pick: ruleAt,
+    camera: cameraAt, line: (t) => lineAt(t, lines), attack: attackAt, cards: (rule, open) => (open ? cards[rule - 1] : [first(rule)]), spot: paneSpot, pick: ruleAt,
     make(tools) {
-      cube = createCube(tools, files, stateAt(0));
+      cube = createCube(tools, files, stateAt(0, 0, holes));
       cube.lamp = () => cube.state.light;
       return cube;
     },
@@ -191,18 +218,18 @@ export async function loadAttack() {
     },
     set(t, more) {
       const { state } = cube;
-      Object.assign(state, stateAt(t, more), { light: { lamp: [0, 0, 0, 0], lampColor: [0, 0, 0] } });
+      Object.assign(state, stateAt(t, more, holes), { light: { lamp: [0, 0, 0, 0], lampColor: [0, 0, 0] } });
       if (chosen) state.glow[PANE_OF[chosen - 1]] = 1;
-      for (const { i, n, spot: p, charge, force, head } of state.fire) {
+      for (const { i, n, spot: p, charge, force, head, open } of state.fire) {
         const from = cube.gun(p, i % 2 && i < 3 ? 1 : 0), flicker = 0.9 + 0.1 * Math.sin((t + more) * 61);
         if (force < 0.5 && head === 0) state.flares.push({ p: from, size: 0.42 * charge, force: 1.5 * charge * flicker, color: [1, 0.36, 0.08], streak: 0.5 * charge, near: 0.05 });
         if (force > 0) {
-          state.beams.push({ from, to: p, force: force * flicker, head, wide: 0.017 });
+          state.beams.push({ from, to: open ? plus(p, unit(plus(p, from, -1)), 3 * head) : p, force: force * flicker, head, wide: 0.017 });
           state.flares.push({ p: from, size: 0.34, force: force * flicker, color: [1, 0.36, 0.08], near: 0.05 });
-          if (head === 1) state.flares.push({ p: plus(p, n, 0.02), size: 0.62, force: 1.2 * force * flicker, color: [1, 0.55, 0.22], streak: 0.7 });
+          if (head === 1 && !open) state.flares.push({ p: plus(p, n, 0.02), size: 0.62, force: 1.2 * force * flicker, color: [1, 0.55, 0.22], streak: 0.7 });
         }
         const age = t - ATTACKS[i].from - HIT;
-        if (age > 0) state.light = { lamp: [...plus(p, n, -0.22), (0.10 * force + 0.16 * Math.exp(-age * 2.5)) * flicker], lampColor: [1, 0.55, 0.28] };
+        if (age > 0 && !open) state.light = { lamp: [...plus(p, n, -0.22), (0.10 * force + 0.16 * Math.exp(-age * 2.5)) * flicker], lampColor: [1, 0.55, 0.28] };
         else state.light = { lamp: [...plus(from, unit(plus(p, from, -1)), 0.12), 0.035 * charge], lampColor: [1, 0.36, 0.08] };
       }
     },

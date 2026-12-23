@@ -402,7 +402,8 @@ export async function beat() {
 function countingCard() {
   const card = { pictures: 0, gone: false };
   const known = { isContextLost: () => card.gone, getShaderParameter: () => !card.gone, getProgramParameter: (_, name) => (name === 'ACTIVE_UNIFORMS' ? 0 : !card.gone), getExtension: () => null,
-    checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE', getUniformLocation: (_, name) => name, getAttribLocation: () => 0, clear: () => { card.pictures++; } };
+    checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE', getUniformLocation: (_, name) => name, getAttribLocation: () => 0, clear: () => { card.pictures++; },
+    renderbufferStorageMultisample: (_, samples, format, width) => { card.scene = width; } };
   card.gl = new Proxy(card, { get: (_, name) => known[name] ?? card[name] ?? (/^[A-Z0-9_]+$/.test(name) ? name : /^create/.test(name) ? () => ({}) : () => null) });
   return card.gl;
 }
