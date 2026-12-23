@@ -109,6 +109,10 @@ class ModuleTests(unittest.TestCase):
                 own = rf"\b(?:const|let|function\*?|class) {word}(?![\w$])|[({{\[,]\s*{word}\s*[,)}}\]=]|^\s*{word}\([^()]*\) \{{$"
                 self.assertTrue(re.search(own, code, re.M), f"{name}: {one} ist nicht importiert")
 
+    def test_no_flat_values_between_the_shaders(self):
+        """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
+        self.assertNotRegex(JS["shader.js"], r"\bflat\b")
+
     def test_every_module_and_export_is_used(self):
         seen, todo = set(), ["app.js"]
         while todo:

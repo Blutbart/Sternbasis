@@ -117,7 +117,7 @@ uniform sampler2D uState;
 uniform vec4 uColors[24];
 out float vAcross, vAlong, vSeed, vMark, vGrown, vNear;
 out vec3 vColor;
-flat out float vLink;
+out float vLink;
 void main() {
   float end = float(gl_VertexID & 1), side = float(gl_VertexID >> 1) * 2. - 1.;
   vec4 p = uView * vec4(aStart.xyz, 1.), q = uView * vec4(aEnd.xyz, 1.);
@@ -147,7 +147,7 @@ void main() {
 const FIBRE_FRAGMENT = `${HEAD}
 in float vAcross, vAlong, vSeed, vMark, vGrown, vNear;
 in vec3 vColor;
-flat in float vLink;
+in float vLink;
 out vec4 color;
 uniform float uTime, uGain, uLight, uFlow, uCrowd; // uCrowd: zarter, wenn sehr viele hervorgehoben sind
 uniform vec3 uTravel;                    // Verbindung, auf der gerade geflogen wird, wie weit, Richtung
