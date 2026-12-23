@@ -5,7 +5,8 @@
 Safari hat denselben Unterbau (WebKit) wie das Fenster der App. Zu sehen ist ein erfundenes Beispiel-Brain, eigene
 Ordner bleiben unberührt. Einmal vorher nötig, im Terminal: sudo safaridriver --enable
 Auf Safaris eigenen Bildern fehlt das 3D-Bild. Darum wird es von der Leinwand gelesen und für die Aufnahme darübergelegt.
-Meldet die Oberfläche einen Fehler, endet das Werkzeug mit 1.
+Das erste Bild, „vergleich“, ist eine schlichte Seite ohne The Brain. Bleibt schon sie leer, taugen die Aufnahmen auf
+diesem Rechner nichts, etwa in einer virtuellen Maschine. Meldet die Oberfläche einen Fehler, endet das Werkzeug mit 1.
 """
 import base64
 import json
@@ -28,6 +29,8 @@ PLACES = {
     "aussehen": "#/einstellungen/aussehen", "geraete": "#/einstellungen/geraete", "hilfe": "#/hilfe",
 }
 DARK = ("gehirn", "seite", "regeln")
+PLAIN = """document.body.innerHTML = `<h1>Vergleich</h1><p>Text auf der Seite</p><button>Knopf</button>
+  <p style="position:fixed;top:40px;right:40px;padding:20px;background:#fc3">Fest</p>`"""
 WATCH = """window.fehler = [];
 addEventListener('error', (e) => fehler.push(`${e.message} (${e.filename}:${e.lineno})`));
 addEventListener('unhandledrejection', (e) => fehler.push(String(e.reason?.stack ?? e.reason)));"""
@@ -115,6 +118,10 @@ class Safari:
 def visit(safari, url, target):
     wide, high = safari.run("return [screen.availWidth, screen.availHeight]")
     safari.call("/window/rect", {"x": 0, "y": 30, "width": min(1360, wide), "height": min(900, high - 10)})
+    safari.call("/url", {"url": "about:blank"})
+    safari.run(PLAIN)
+    time.sleep(1)
+    (target / "vergleich.png").write_bytes(base64.b64decode(safari.call("/screenshot")))
     safari.call("/url", {"url": url})
     safari.run(WATCH)
     safari.wait("return !document.body.classList.contains('laedt')")
@@ -129,6 +136,12 @@ def visit(safari, url, target):
             print(look + name, "|", seen, "|", " ".join(safari.run("return document.querySelector('#tafel').innerText").split())[:90])
             print("    rollt:", safari.run(ROLLS) or "nichts")
     print("3D:", safari.run(STAGE), "|", safari.run(PACE, "async"))
+    # Fällt die Grafikkarte aus, muss nach ein paar Sekunden die Liste dastehen.
+    safari.run("location.hash = '#/'")
+    safari.run("document.querySelector('#buehne').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
+    safari.wait("return document.body.classList.contains('alsliste')")
+    print("Ohne Grafikkarte, 3D:", safari.run(STAGE))
+    safari.picture(target / "liste.png")
     return safari.run("return window.fehler")
 
 

@@ -52,7 +52,7 @@ jobs:
             echo "BILD ENDE"
           done
 
-  # Bilder zum Ansehen, die Tests stehen oben. Ein Fehler hier hält deshalb nichts auf.
+  # Safari und die App auf dem neuesten macOS, mit Bildern zum Ansehen. Die Tests stehen oben, ein Fehler hier hält nichts auf.
   safari:
     runs-on: macos-latest
     timeout-minutes: 15
@@ -64,6 +64,11 @@ jobs:
       - name: Alle Orte in Safari
         continue-on-error: true
         run: python3 werkzeuge/safari.py "$RUNNER_TEMP/bilder"
+      - name: App auf dem neuesten macOS
+        continue-on-error: true
+        run: sh mac/build.sh && sh mac/smoke.sh
+        env:
+          BILDER: ${{ runner.temp }}/bilder
       - name: Bilder bereitstellen
         if: always()
         uses: actions/upload-artifact@v4
