@@ -278,6 +278,48 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         for name in JS:
             self.node("--check", self.web / name)
 
+    def test_every_page_has_its_own_place_on_the_station(self):
+        """Dieselbe Nummer wie auf dem Gehirn, ein anderer Ort. Nachbarn bleiben beieinander, Wege nutzen die Brücken."""
+        from thebrain import layout
+        near = layout.seats().near
+        folder = json.dumps(str(WEB / "sternenbasis"))
+        out = self.run_js("stationsbau.js", "stationRegions, stationShape, unpackStation", f"""await (async () => {{
+          const {{ readFileSync }} = await import('node:fs'), {{ gunzipSync }} = await import('node:zlib');
+          const head = JSON.parse(readFileSync({folder} + '/station.json')), data = new Uint8Array(gunzipSync(readFileSync({folder} + '/station.bin.gz')));
+          const model = unpackStation(head, data.buffer), near = {json.dumps(near)}, far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+          const seats = model.seats.map((s) => s.p), shape = stationShape(model, () => () => 0.5);
+          let closest = 9;
+          seats.forEach((p, i) => {{ for (let j = 0; j < i; j++) closest = Math.min(closest, far(p, seats[j])); }});
+          const steps = near.flatMap((list, i) => list.flatMap((j) => [0, 1].map((half) => far(seats[2 * i + half], seats[2 * j + half])))).sort((a, b) => a - b);
+          const page = (i) => ({{ kind: 'page', ...shape.seat(i) }}), ends = [{{ kind: 'core', p: [0, 0.07, 0], n: [0, 1, 0] }}, {{ kind: 'source', ...shape.source(3) }},
+            {{ kind: 'raw', ...shape.original('a.pdf', 1) }}];
+          let wrong = 0, aside = 0, longest = 0;
+          for (let i = 0; i < 3368; i += 7) {{
+            const a = page(i);
+            for (const b of [page((i * 31 + 5) % 3368), ...ends]) {{
+              const path = shape.route({{ a, b }}, [], a.p, b.p, null, () => 0.5);
+              if (far(path[0], a.p) > 1e-6 || far(path.at(-1), b.p) > 1e-6 || !path.flat().every(Number.isFinite)) wrong++;
+              path.forEach((p, k) => {{
+                if (k) longest = Math.max(longest, far(p, path[k - 1]));
+                const r = Math.hypot(p[0], p[2]), sixth = Math.PI / 3, angle = Math.atan2(p[0], p[2]);
+                if (r > 0.76 && r < 0.98 && Math.abs(p[1]) < 0.05 && Math.abs(angle - Math.round(angle / sixth) * sixth) * r > 0.08) aside++;
+              }});
+            }}
+          }}
+          const region = 'A'.repeat(1684) + 'B'.repeat(1684), kinds = [...new Set(stationRegions(model.slot, region, {{ store: 18, neutral: 19 }}))].sort((a, b) => a - b);
+          return {{ size: [data.length, head.points * 14 + head.indices * 4 + head.places * 12], count: seats.length, last: model.index.reduce((a, b) => Math.max(a, b), 0), points: head.points,
+            closest, middle: steps[steps.length >> 1], wrong, aside, longest, kinds, anchors: shape.anchors(region, 1).length }};
+        }})()""")
+        self.assertEqual(out["size"][0], out["size"][1])
+        self.assertEqual(out["count"], 2 * (len(near) + layout.seats().back))
+        self.assertEqual(out["last"], out["points"] - 1)
+        self.assertGreater(out["closest"], 0.014)
+        self.assertLess(out["middle"], 0.12, "Nachbarn liegen auseinander")
+        self.assertEqual((out["wrong"], out["aside"]), (0, 0))
+        self.assertLess(out["longest"], 0.13)
+        self.assertEqual(out["kinds"], [0, 1, 18, 19])
+        self.assertEqual(out["anchors"], 2)
+
     def test_dates_read_like_speech(self):
         out = self.run_js("basis.js", "ago, today, dayOf, longDate, moment, lasting, plural, listed, bytes", """{
           ago: [0, 1, 5, 13, 14, 59, 60, 364, 365, 547, 548, 1100].map((n) => ago(today() - n)),

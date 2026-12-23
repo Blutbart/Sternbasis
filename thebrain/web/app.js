@@ -60,6 +60,8 @@ function applyLook() {
   $('#namenknopf').setAttribute('aria-pressed', String(names));
   body.classList.toggle('station', skin === 'station');
   $('#skin').setAttribute('aria-pressed', String(skin === 'station'));
+  $('label[for=glas]').textContent = skin === 'station' ? 'Hülle' : 'Rinde';
+  $('#glas').setAttribute('aria-label', `Von der ${skin === 'station' ? 'Hülle' : 'Rinde'} zu den Fasern überblenden`);
   const { stage } = app;
   if (!stage) return;
   stage.setTheme(theme);

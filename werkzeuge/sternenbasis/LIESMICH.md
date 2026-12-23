@@ -8,7 +8,8 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `planet.py` | Planet bei Nacht mit Städten und Wolken, Saum der Lufthülle | etwa 5 Minuten |
 | `wolken.py` | Wolkenmeer für die helle Ansicht | etwa 5 Minuten |
 | `himmel.py` | Nebel, Mond, Ringplanet | etwa 1 Minute |
-| `modelle.py` | Dockring und Schiffe | unter 1 Minute |
+| `station.py` | die Ringstation mit den Plätzen für Seiten und Quellen | unter 1 Minute |
+| `modelle.py` | Schiffe | unter 1 Minute |
 
 Aufruf, zum Beispiel aus dem Hauptordner:
 
@@ -17,5 +18,7 @@ Aufruf, zum Beispiel aus dem Hauptordner:
     /tmp/basis/bin/python werkzeuge/sternenbasis/huelle.py thebrain/web/sternenbasis
 
 `planet.py` und `wolken.py` nehmen als zweite Angabe die Kantenlänge in Bildpunkten. 1200 reicht zum Ausprobieren, ausgeliefert werden 4096. Der Zufall ist fest, zweimal gerechnet kommt dasselbe heraus.
+
+`station.py` liest `thebrain/plaetze.json`: Zu jedem Platz auf dem Gehirn sucht es genau einen auf der Station, möglichst so, dass Nachbarn Nachbarn bleiben. Ändert sich die Zahl der Plätze oder ihre Reihenfolge, muss es neu laufen. Stehen Ringe, Brücken oder Arme danach woanders, gehören dieselben Maße in `thebrain/web/stationsbau.js`, denn dort laufen die Verbindungen hindurch.
 
 Alle Formen sind eigene Entwürfe. Es stecken keine fremden Bilder, Modelle, Zeichen oder Schriften darin.

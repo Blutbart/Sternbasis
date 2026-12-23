@@ -1,10 +1,10 @@
-// Die Ansicht „Sternenbasis“: Das Gehirn wird ein Raumdock im Orbit. Hier stehen Himmel, Dockring, Schiffe und die
-// Werte für die Außenhaut. Seiten, Bereiche und Verbindungen bleiben, wo sie sind (gehirn.js), nur das Bild ist ein anderes.
+// Die Ansicht „Sternenbasis“: Das Gehirn wird eine Ringstation im Orbit. Hier stehen Himmel, Schiffe und die Werte für
+// die Außenhaut. Wo Seiten und Verbindungen auf der Station liegen, steht in stationsbau.js, gezeichnet wird in gehirn.js.
 // Die Bilder und Modelle dazu erzeugen die Programme in werkzeuge/sternenbasis.
 import { STATION_SHADERS } from './stationshader.js';
 
 const PATH = '/static/sternenbasis/';
-const HOME = 1.12; // Blickrichtung der Startansicht (siehe buehne.js): Danach richtet sich, was dort am Himmel steht
+const HOME = 1.34; // Blickrichtung der Startansicht (siehe buehne.js): Danach richtet sich, was dort am Himmel steht
 const DEGREE = Math.PI / 180;
 const STARS = 9000;
 
@@ -12,7 +12,7 @@ const LOOKS = {
   dark: {
     scene: 'nacht', day: 0,
     key: [1.27, 1.34, 1.46], sky: [0.085, 0.10, 0.135], ground: [0.16, 0.25, 0.38], sun: [2.7, 2.15, 1.55],
-    crown: [0.42, 0.445, 0.48], craft: [0.42, 0.445, 0.48], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.14,
+    crown: [0.42, 0.445, 0.48], craft: [0.42, 0.445, 0.48], deep: [0.22, 0.24, 0.275], line: [0.30, 0.72, 1.0], tint: 0.22,
     planet: { half: 42, left: 20, up: -50, sunTurn: 75, sun: 62, bakedTurn: -62, high: 0.03, gain: 0.85 },
     nebula: 0.105, shade: [0.50, 0.45, 0.80, 0.21], shadeColor: [0.004, 0.006, 0.010], stars: true, body: [1, 1],
   },
@@ -52,10 +52,9 @@ function placed(at, ahead, size, bank = 0) {
   return new Float32Array([...times(x, size), 0, ...times(y, size), 0, ...times(z, size), 0, ...at, 1]);
 }
 
-const DOCK = [0, -0.885, -0.2843]; // Mitte des Dockrings
-const berth = (degrees, out, size) => { // festgemacht am Ring, Bug zum Tor
-  const a = degrees * DEGREE, way = [Math.sin(a), 0, Math.cos(a)];
-  return placed(plus(DOCK, way, 0.335 + 0.056 + out), times(way, -1), size);
+const berth = (number, out, size) => { // festgemacht an einer der zwölf Andockstellen am Ring, Bug zum Tor
+  const a = (number * 30 + 7.5) * DEGREE, way = [Math.sin(a), 0, Math.cos(a)];
+  return placed(times(way, 1.10 + 0.125 + out), times(way, -1), size);
 };
 /** Runde um die Station. Zeit in Sekunden, start in Runden. */
 const round = ({ radius, high, tilt = 0, turn = 0, seconds, start, size, center = [0, 0, 0] }) => {
@@ -65,17 +64,15 @@ const round = ({ radius, high, tilt = 0, turn = 0, seconds, start, size, center 
   };
   return (time) => placed(at(time), plus(at(time + 0.05 * Math.abs(seconds)), at(time), -1), size, seconds > 0 ? 0.16 : -0.16);
 };
-const STILL = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const FLEET = [ // Modell, Lage zur Zeit t, Kacheln der Außenhaut je Maß, Anteil heller Fenster
-  { model: 'dock', at: () => STILL, tiles: 3, lit: 0.75 },
-  { model: 'kreuzer', at: round({ radius: 1.24, high: -0.70, tilt: 0.05, seconds: 260, start: 0.045, size: 0.50, center: [0, 0, -0.1] }), tiles: 1.1, lit: 0.72 },
-  { model: 'kreuzer', at: ((m) => () => m)(berth(-22.5, 0.145, 0.34)), tiles: 0.9, lit: 0.6 },
-  { model: 'frachter', at: ((m) => () => m)(berth(157.5, 0.165, 0.32)), tiles: 0.8, lit: 0.5 },
-  { model: 'frachter', at: round({ radius: 2.6, high: 0.62, tilt: 0.25, turn: 1, seconds: -420, start: 0.60, size: 0.26 }), tiles: 0.8, lit: 0.5 },
-  { model: 'faehre', at: round({ radius: 0.62, high: -0.80, tilt: 0.03, seconds: 58, start: 0.20, size: 0.045, center: DOCK.map((v, i) => (i === 1 ? 0 : v)) }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 1.32, high: 0.05, tilt: 0.34, turn: 2.2, seconds: 74, start: 0.05, size: 0.045 }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 1.45, high: 0.30, tilt: -0.30, turn: 0.7, seconds: -88, start: 0.42, size: 0.045 }), tiles: 0.35, lit: 0.8 },
-  { model: 'faehre', at: round({ radius: 0.95, high: -0.62, tilt: 0.10, turn: 4, seconds: -66, start: 0.30, size: 0.045 }), tiles: 0.35, lit: 0.8 },
+  { model: 'kreuzer', at: round({ radius: 1.62, high: 0.66, tilt: 0.12, turn: 1.6, seconds: 300, start: 0.49, size: 0.46 }), tiles: 1.1, lit: 0.72 },
+  { model: 'kreuzer', at: ((m) => () => m)(berth(4, 0.125, 0.30)), tiles: 0.9, lit: 0.6 },
+  { model: 'frachter', at: ((m) => () => m)(berth(9, 0.135, 0.27)), tiles: 0.8, lit: 0.5 },
+  { model: 'frachter', at: round({ radius: 2.7, high: 0.72, tilt: 0.22, turn: 1, seconds: -420, start: 0.92, size: 0.26 }), tiles: 0.8, lit: 0.5 },
+  { model: 'faehre', at: round({ radius: 0.86, high: 0.17, tilt: 0.03, seconds: 58, start: 0.20, size: 0.040 }), tiles: 0.35, lit: 0.8 },
+  { model: 'faehre', at: round({ radius: 1.42, high: 0.16, tilt: 0.24, turn: 2.2, seconds: 74, start: 0.05, size: 0.042 }), tiles: 0.35, lit: 0.8 },
+  { model: 'faehre', at: round({ radius: 0.48, high: 0.42, tilt: 0.12, turn: 0.7, seconds: -52, start: 0.42, size: 0.038 }), tiles: 0.35, lit: 0.8 },
+  { model: 'faehre', at: round({ radius: 0.80, high: -0.26, tilt: 0.06, turn: 4, seconds: -66, start: 0.30, size: 0.040 }), tiles: 0.35, lit: 0.8 },
 ];
 
 // --- Laden ---------------------------------------------------------------------------------------------------------------
@@ -99,17 +96,21 @@ const models = () => once('modelle', async () => {
   const [head, data] = await Promise.all([fetched('modelle.json').then((r) => r.json()), fetched('modelle.bin.gz').then((r) => r.arrayBuffer())]);
   return { head, data };
 });
+const building = () => once('station', async () => {
+  const [head, data] = await Promise.all([fetched('station.json').then((r) => r.json()), fetched('station.bin.gz').then((r) => r.arrayBuffer())]);
+  return { head, data };
+});
 
 /** Alles, was eine Fassung (hell oder dunkel) braucht, aus dem Netz holen. */
 export async function loadStation(theme) {
   const { scene } = LOOKS[theme], names = ['huelle-form', 'huelle-stoff', 'huelle-licht', 'nebel', 'mond', 'ringplanet', `planet-${scene}`, `rand-${scene}`];
-  const [geometry, ...images] = await Promise.all([models(), ...names.map(image)]);
-  return { geometry, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
+  const [station, geometry, ...images] = await Promise.all([building(), models(), ...names.map(image)]);
+  return { building: station, geometry, images: Object.fromEntries(names.map((name, i) => [name, images[i]])) };
 }
 
 // --- Zeichnen ------------------------------------------------------------------------------------------------------------
-/** tools: Helfer aus gehirn.js (gl, program, buffer, random). files: Ergebnis von loadStation. */
-export function createStation({ gl, program, buffer, random }, files) {
+/** tools: Helfer aus gehirn.js (gl, program, buffer, random). files: Ergebnis von loadStation. model: die Station (stationsbau.js) */
+export function createStation({ gl, program, buffer, random }, files, model) {
   const programs = {}, textures = {}, empty = gl.createVertexArray();
   for (const [name, source] of Object.entries(STATION_SHADERS)) programs[name] = program(source);
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -140,6 +141,16 @@ export function createStation({ gl, program, buffer, random }, files) {
   const indices = new Uint16Array(data, head.points * 12, head.indices), wide = new Uint32Array(head.indices);
   for (const m of Object.values(head.modelle)) for (let i = m.start; i < m.start + m.count; i++) wide[i] = indices[i] + m.first;
   buffer(gl.ELEMENT_ARRAY_BUFFER, wide);
+  gl.bindVertexArray(null);
+
+  const hull = gl.createVertexArray();
+  gl.bindVertexArray(hull);
+  buffer(gl.ARRAY_BUFFER, model.vertices);
+  for (const [at, size, type, offset] of [[0, 3, gl.SHORT, 0], [1, 4, gl.BYTE, 8], [2, 2, gl.UNSIGNED_BYTE, 12]]) {
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, size, type, true, 16, offset);
+  }
+  buffer(gl.ELEMENT_ARRAY_BUFFER, model.index);
   gl.bindVertexArray(null);
 
   const skies = {}, stars = {};
@@ -219,6 +230,19 @@ export function createStation({ gl, program, buffer, random }, files) {
       return at;
     },
 
+    /** Die Station selbst. regions: Bereich je Punkt, back: nur die Rückseiten (für den Blick hinein) */
+    draw(at, regions, back) {
+      gl.uniform1i(at.uBack, back ? 1 : 0);
+      gl.bindVertexArray(hull);
+      gl.bindBuffer(gl.ARRAY_BUFFER, regions);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 1, 0);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(back ? gl.FRONT : gl.BACK);
+      gl.drawElements(gl.TRIANGLES, model.index.length, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.CULL_FACE);
+    },
+
     /** Himmel samt Planet, Sternen, Mond und Ringplanet, nur wo noch nichts anderes steht. warp: 0 bis 1 während eines Flugs. Hinter Fasern (glass) wird es ruhiger. */
     sky(v, warp, glass) {
       let at = use('sky');
@@ -262,7 +286,7 @@ export function createStation({ gl, program, buffer, random }, files) {
       gl.depthMask(true);
     },
 
-    /** Dockring und Schiffe, mit Tiefe */
+    /** Schiffe, mit Tiefe */
     fleet(v) {
       const at = use('craft');
       light(at, v);

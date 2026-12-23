@@ -1,11 +1,11 @@
-"""Baut die Schiffe und den Dockring der Sternenbasis. Eigene Entwürfe, keine Vorlage aus Film oder Serie.
+"""Baut die Schiffe der Sternenbasis. Eigene Entwürfe, keine Vorlage aus Film oder Serie.
 
-    python modelle.py ZIELORDNER [Vorschaubild]        (braucht bpy, das ist Blender als Python-Paket)
+    python modelle.py ZIELORDNER      (braucht bpy, das ist Blender als Python-Paket)
 
 modelle.bin.gz   Punkte (Ort 3 × int16, Normale 2 × int8, Schatten uint8, Stoff uint8, 1 Byte frei), danach Dreiecke (uint16)
 modelle.json     je Modell: Beginn und Zahl der Punkte und Dreiecke, Maßstab
 Stoffe: 0 Hülle, 1 Antrieb blau, 2 Kollektor rot, 3 Lichtleiste, 4 dunkles Metall, 5 Sensor vorn, 6 Impulsantrieb, 7 Positionslicht
-Schiffe: z vorn, y oben, Länge etwa 1. Dockring: im Maß des Gehirns.
+Schiffe: z vorn, y oben, Länge etwa 1.
 """
 import gzip
 import json
@@ -185,68 +185,6 @@ def shuttle():
     both(drive)
 
 
-# --- Dockring um den Stamm -----------------------------------------------------------------------------------------------
-AXIS = lambda y: -0.2 - 0.318 * (-0.62 - y)  # Mitte des Stamms in dieser Höhe
-
-
-def dock():
-    y0, r0 = -0.885, 0.335
-    c = (0, y0, AXIS(y0))
-    n = 192
-    # Ring mit Gehwegen, Querschnitt als Vieleck
-    shape = [(0.030, 0.006), (0.024, 0.014), (0.006, 0.019), (-0.018, 0.019), (-0.026, 0.011), (-0.026, -0.011), (-0.018, -0.017), (0.012, -0.017), (0.030, -0.006)]
-    rings([[(c[0] + (r0 + dr) * sin(a), c[1] + dy, c[2] + (r0 + dr) * cos(a)) for dr, dy in shape] for a in np.linspace(0, 2 * pi, n, endpoint=False)],
-          lambda s, k: 3 if k == 8 and s % 12 not in (0, 1, 11) else 0, angle=25, loop=True)
-    inner = [(0.008, 0.007), (-0.008, 0.007), (-0.008, -0.007), (0.008, -0.007)]
-    rings([[(c[0] + (0.205 + dr) * sin(a), c[1] + 0.012 + dy, c[2] + (0.205 + dr) * cos(a)) for dr, dy in inner] for a in np.linspace(0, 2 * pi, 128, endpoint=False)],
-          lambda s, k: 4, angle=25, loop=True)
-    for i in range(8):  # Module rund um den Ring
-        a = 2 * pi * (i + 0.5) / 8
-        turn = Matrix.Rotation(a, 4, "Y")
-        at = lambda r, y: (c[0] + r * sin(a), c[1] + y, c[2] + r * cos(a))
-        box(at(r0 - 0.002, 0.0), (0.085, 0.052, 0.074), 0, 0.007, turn)
-        box(at(r0 - 0.002, 0.031), (0.050, 0.014, 0.046), 0, 0.004, turn)
-        box(at(r0 + 0.040, 0.0), (0.040, 0.026, 0.020), 4, 0.004, turn)
-        box(at(r0 + 0.0515, 0.0), (0.030, 0.016, 0.004), 3, 0.001, turn)
-        ball(at(r0 - 0.002, 0.041), 0.0034, 7, 5)
-        tube(at(r0 - 0.03, -0.026), at(r0 - 0.03, -0.075), 0.0016, 4, 6, 0.0008)
-    for i in range(4):  # Arme zum Turm, als Fachwerk
-        a = 2 * pi * i / 4 + pi / 4 * 0
-        out, up, side = Vector((sin(a), 0, cos(a))), Vector((0, 1, 0)), Vector((cos(a), 0, -sin(a)))
-        o = Vector(c)
-        corner = lambda t, u, s: o + out * (0.085 + (r0 - 0.11) * t) + up * (u * (0.030 - 0.016 * t) + 0.004) + side * (s * (0.024 - 0.008 * t))
-        for u, s in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
-            tube(corner(0, u, s), corner(1, u, s), 0.0034, 0, 6)
-        steps = 7
-        for k in range(steps):
-            p, q = k / steps, (k + 1) / steps
-            for u0, s0, u1, s1 in ((1, 1, 1, -1), (-1, 1, -1, -1), (1, 1, -1, 1), (1, -1, -1, -1)):
-                tube(corner(p, u0, s0), corner(q, u1, s1), 0.0017, 4, 5)
-                tube(corner(q, u0, s0), corner(q, u1, s1), 0.0017, 4, 5)
-        tube(corner(0.0, 0, 0), corner(1.0, 0, 0), 0.009, 0, 10)
-    # Kragen um den Turm
-    axis = Vector((0, 0.953, 0.303))
-    side, front = Vector((1, 0, 0)), Vector((1, 0, 0)).cross(axis)
-    def collar(y, r):
-        m = Vector((0, y, AXIS(y)))
-        return [tuple(m + side * r * cos(t) + front * r * sin(t)) for t in np.linspace(0, 2 * pi, 64, endpoint=False)]
-    for y, r, high in ((-0.80, 0.112, 0.020), (-0.885, 0.112, 0.040), (-0.965, 0.106, 0.016), (-1.03, 0.108, 0.030)):
-        rings([collar(y - high, r - 0.006), collar(y - high * 0.8, r), collar(y + high * 0.8, r), collar(y + high, r - 0.006)][::-1], 0, (False, False), 25)
-        rings([collar(y - 0.002, r + 0.0012), collar(y + 0.002, r + 0.0012)][::-1], 3, (False, False), 25)
-    # Käfig für die Originale: Streben, die nach unten auseinanderlaufen, und zwei Reifen
-    low, wide = -1.235, 0.175
-    top_, base = Vector((0, -1.05, AXIS(-1.05))), Vector((0, low, -0.375))
-    for i in range(12):
-        t = 2 * pi * i / 12
-        a, b = top_ + side * 0.098 * cos(t) + front * 0.098 * sin(t), base + Vector((cos(t) * wide, 0, sin(t) * wide))
-        m = a.lerp(b, 0.5) + Vector((cos(t), 0, sin(t))) * 0.02
-        tube(a, m, 0.0024, 0, 6)
-        tube(m, b, 0.0024, 0, 6)
-    for y, r, z, thick in ((low, wide, -0.375, 0.0052), (-1.142, 0.157, -0.360, 0.0034)):
-        rings([[(sin(a) * (r + thick * cos(t)), y + thick * sin(t), z + cos(a) * (r + thick * cos(t))) for t in np.linspace(0, 2 * pi, 10, endpoint=False)]
-               for a in np.linspace(0, 2 * pi, 96, endpoint=False)], lambda s, k: 3 if thick > 0.005 and k in (0, 9) and s % 8 in (3, 4) else 0, angle=60, loop=True)
-
-
 # --- Ausgabe --------------------------------------------------------------------------------------------------------------------
 def finish(name, scale, reach):
     """Teile verbinden, harte Kanten trennen, Schatten aus der Umgebung rechnen."""
@@ -326,55 +264,9 @@ def write(target, models):
     (target / "modelle.json").write_text(json.dumps(dict(points=at_p, indices=at_t, modelle=head)), encoding="utf-8")
 
 
-def preview(path, models):
-    """Schnelles Bild zur Kontrolle, mit Blenders eigener Darstellung."""
-    scene = bpy.context.scene
-    for o in list(bpy.data.objects):
-        bpy.data.objects.remove(o)
-    tint = {0: (0.62, 0.65, 0.7), 1: (0.1, 0.4, 1), 2: (1, 0.15, 0.05), 3: (1, 0.9, 0.7), 4: (0.12, 0.13, 0.15), 5: (0.2, 0.6, 1), 6: (1, 0.35, 0.1), 7: (1, 1, 1)}
-    mats = []
-    for k in range(8):
-        mat = bpy.data.materials.new(f"m{k}")
-        mat.use_nodes = True
-        b = mat.node_tree.nodes["Principled BSDF"]
-        b.inputs["Base Color"].default_value = (*tint[k], 1)
-        b.inputs["Roughness"].default_value = 0.4
-        if k in (1, 2, 3, 5, 6, 7):
-            b.inputs["Emission Color"].default_value = (*tint[k], 1)
-            b.inputs["Emission Strength"].default_value = 1.5
-        mats.append(mat)
-    for i, m in enumerate(models):
-        mesh = bpy.data.meshes.new(m["name"])
-        size = 1 / (1.0 if m["name"] != "dock" else 0.8)
-        off = np.array([(i % 2) * 1.05, (i // 2) * -0.75, 0]) + (np.array([0, 1.0, 0.3]) * size if m["name"] == "dock" else 0)
-        turn = np.array(Matrix.Rotation(0.5, 3, "X") @ Matrix.Rotation(-0.75, 3, "Y"))
-        core = m["p"] * size + (np.array([0, 1.0, 0.3]) * size if m["name"] == "dock" else 0)
-        off = np.array([(i % 2) * 1.05, (i // 2) * -0.75, 0])
-        mesh.from_pydata((core @ turn.T + off).tolist(), [], m["t"].tolist())
-        for mat in mats:
-            mesh.materials.append(mat)
-        mesh.polygons.foreach_set("material_index", m["k"][m["t"][:, 0]])
-        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
-        mesh.normals_split_custom_set_from_vertices((m["n"] @ turn.T).tolist())
-        scene.collection.objects.link(bpy.data.objects.new(m["name"], mesh))
-    cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
-    cam.data.type, cam.data.ortho_scale, cam.location = "ORTHO", 2.2, (0.52, -0.35, 5)
-    sun = bpy.data.objects.new("s", bpy.data.lights.new("s", "SUN"))
-    sun.data.energy, sun.rotation_euler = 4, (-0.8, -0.6, 0)
-    for o in (cam, sun):
-        scene.collection.objects.link(o)
-    scene.camera, scene.render.engine, scene.cycles.samples = cam, "CYCLES", 24
-    scene.world = bpy.data.worlds.new("w")
-    scene.world.color = (0.05, 0.06, 0.08)
-    scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 1600, 1100, str(path)
-    bpy.ops.render.render(write_still=True)
-
-
 if __name__ == "__main__":
     target, models = Path(sys.argv[1]), []
-    for name, build, scale, reach in (("kreuzer", cruiser, 0.8, 0.16), ("frachter", freighter, 0.6, 0.14), ("faehre", shuttle, 0.6, 0.25), ("dock", dock, 1.4, 0.12)):
+    for name, build, scale, reach in (("kreuzer", cruiser, 0.8, 0.16), ("frachter", freighter, 0.6, 0.14), ("faehre", shuttle, 0.6, 0.25)):
         build()
         models.append(finish(name, scale, reach))
     write(target, models)
-    if len(sys.argv) > 2:
-        preview(Path(sys.argv[2]).resolve(), models)

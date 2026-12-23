@@ -378,7 +378,7 @@ const shown = () => $('#skin').getAttribute('aria-pressed');
           press('Als Sternenbasis zeigen');
           await until(async () => await saved() === 'station');
           await quiet();
-          seen.push(shown(), loaded('planet-tag'), loaded('planet-nacht'));
+          seen.push(shown(), text('label[for=glas]'), loaded('planet-tag'), loaded('planet-nacht'));
           press('Hell oder dunkel');
           await until(() => loaded('planet-nacht') === 1);
           await quiet();
@@ -386,8 +386,8 @@ const shown = () => $('#skin').getAttribute('aria-pressed');
           press('Als Sternenbasis zeigen');
           await until(async () => await saved() === 'gehirn');
           await quiet();
-          return [...seen, shown(), text('#meldung')];""", stage=True)
-        self.assertEqual(out[:-1], ["false", "true", 1, 0, 1, "", True, "false"])
+          return [...seen, shown(), text('label[for=glas]'), text('#meldung')];""", stage=True)
+        self.assertEqual(out[:-1], ["false", "true", "Hülle", 1, 0, 1, "", True, "false", "Rinde"])
         self.assertFalse(out[-1])
 
     def test_without_its_pictures_the_brain_stays(self):

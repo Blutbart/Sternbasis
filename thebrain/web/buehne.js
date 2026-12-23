@@ -2,10 +2,6 @@
 import { $, clamp, h, plural, show, svgNode, today } from './basis.js';
 import { createBrain, lerp, loadModel, mix } from './gehirn.js';
 
-const HOME = { az: 1.12, el: 0.2, at: [0, -0.1, -0.02], zoom: 1 };
-const RULES = { az: 0.62, el: 0.16, at: [0, -0.08, 0], zoom: 1 };
-const CARE = { az: 1.9, el: 0.24, at: [0, -0.1, 0], zoom: 1 };
-const NEW = { az: 0.95, el: 0.3, at: [0, -0.06, 0], zoom: 1 };
 const PHONE = 820; // bis zu dieser Breite liegt die Tafel unten
 const REST = 25; // Sekunden nach der letzten Bewegung wird nicht mehr gezeichnet, das schont den Akku
 const TAGS = 18; // so viele Seitennamen stehen höchstens im Bild
@@ -31,7 +27,8 @@ export async function createStage({ open, lost }) {
   show(tagBox, tags);
 
   let scene = null, kind = 'home', data = null; // was gerade gezeigt wird
-  let view = HOME, zoom = 1, base = 4, middle = HOME.az, idle = 0; // Kamera: Ziel, eigener Zoom, Ruhezeit
+  const stand = (name) => brain.shape.views[name]; // Blick auf das Gehirn oder die Station: home, rules, care, new
+  let view = stand('home'), zoom = 1, base = 4, middle = view.az, idle = 0; // Kamera: Ziel, eigener Zoom, Ruhezeit
   let shownTags = [], pointer = null, flight = null; // Schilder, Punkt unter dem Zeiger, Flug entlang einer Faser
   let ownGlass = 0, withNames = true, motion = true, working = false, day = null;
   let labels = [], sides = null; // Namen am Rand und ihre Verteilung auf links und rechts
@@ -50,12 +47,12 @@ export async function createStage({ open, lost }) {
     if (phone()) return wide ? { x0: 14, x1: w - 14, y0: 84, y1: high * 0.4 - 6, tall: 1.95 } : { x0: 14, x1: w - 14, y0: 100, y1: high - 168, tall: 2.5 };
     if (wide) return { x0: 36, x1: w - panel.offsetWidth - 36, y0: 70, y1: high - 34, tall: 1.95 };
     const edge = withNames ? 236 : 72;
-    return { x0: edge, x1: w - edge, y0: 70, y1: high - 34, tall: 2.12 };
+    return { x0: edge, x1: w - edge, y0: 70, y1: high - 34 - (day === null ? 0 : brain.shape.foot ?? 0), tall: 2.12 };
   }
 
   function aim(next = view, now = false) {
-    view = { ...HOME, ...next };
-    const r = room(), pixels = Math.max(40, Math.min((r.x1 - r.x0) / 2.28, (r.y1 - r.y0) / r.tall));
+    view = { ...stand('home'), ...next };
+    const r = room(), pixels = Math.max(40, Math.min((r.x1 - r.x0) / brain.shape.wide, (r.y1 - r.y0) / (r.tall * brain.shape.tall)));
     base = innerHeight / (2 * Math.tan(brain.field / 2) * pixels);
     middle = nearest(view.az, cam.az);
     Object.assign(goal, {
@@ -104,7 +101,7 @@ export async function createStage({ open, lost }) {
   const inside = (test) => new Set(scene.links.flatMap((link, i) => (i < scene.inner && test(link) ? [i] : [])));
 
   const PLANS = {
-    home: () => ({ view: HOME, glass: ownGlass }),
+    home: () => ({ view: stand('home'), glass: ownGlass }),
     area(index) {
       const area = scene.areas[index], [anchor] = area?.anchors ?? [];
       if (!anchor) return PLANS.home();
@@ -114,22 +111,22 @@ export async function createStage({ open, lost }) {
     page(point) {
       const near = scene.near[point.gid].filter(({ point: p }) => p.kind !== 'core' || point.kind === 'core');
       const others = near.map(({ point: p }) => p), lit = marks(others, 0.86).set(point.gid, 1);
-      const from = point.kind === 'core' ? RULES : point.kind === 'raw' ? { ...towards(point.n), at: scaled(point.p, 0.06) } : { ...towards(point.n), at: scaled(point.p, 0.28), zoom: 1.08 };
-      return { view: from, glass: point.kind === 'raw' ? 0.5 : 0.9, marks: lit, rest: 0.05, links: new Set(near.map(({ number }) => number)),
+      const way = point.kind === 'core' ? stand('rules') : point.kind === 'raw' ? { ...towards(point.n), at: scaled(point.p, 0.06) } : { ...towards(point.look), at: scaled(point.p, 0.28), zoom: 1.08 };
+      return { view: way, glass: point.kind === 'raw' ? 0.5 : 0.9, marks: lit, rest: 0.05, links: new Set(near.map(({ number }) => number)),
         tags: [point, ...byDegree(others, TAGS - 1)] };
     },
     /** Eine Auswahl von Seiten: Treffer der Suche, gelesene oder gepflegte Seiten. also: dürfen schwächer mitleuchten,
      *  front: dieser Seite wendet sich das Gehirn zu */
     points({ points, also = [], front = null, glass = 0.55, rest = 0.06 }) {
-      const from = front?.kind === 'page' ? { ...towards(front.n), at: scaled(front.p, 0.18) } : { ...HOME, el: 0.24 };
-      if (!points) return { view: from, glass };
+      const way = front?.kind === 'page' ? { ...towards(front.look), at: scaled(front.p, 0.18) } : { ...stand('home'), el: 0.24 };
+      if (!points) return { view: way, glass };
       const lit = new Map([...marks(also, 0.5), ...marks(points, 1)]);
-      return { view: from, glass, marks: lit, rest, links: new Set(), tags: points.slice(0, 12) };
+      return { view: way, glass, marks: lit, rest, links: new Set(), tags: points.slice(0, 12) };
     },
-    rules: () => ({ view: RULES, glass: 0.94, marks: marks(scene.core, 0.72), rest: 0.12,
+    rules: () => ({ view: stand('rules'), glass: 0.94, marks: marks(scene.core, 0.72), rest: 0.12,
       links: inside((l) => l.a.kind === 'core' && l.b.kind === 'core'), tags: scene.core }),
-    care: (points) => ({ ...(points?.length ? PLANS.points({ points, rest: 0.3 }) : {}), view: CARE, glass: Math.max(ownGlass, working ? 0.45 : 0.25) }),
-    new: () => ({ view: NEW, glass: 0 }),
+    care: (points) => ({ ...(points?.length ? PLANS.points({ points, rest: 0.3 }) : {}), view: stand('care'), glass: Math.max(ownGlass, working ? 0.45 : 0.25) }),
+    new: () => ({ view: stand('new'), glass: 0 }),
   };
 
   /** Zeigt einen Ausschnitt. name: Eintrag in PLANS, wohin: Bereich (Nummer), Punkt oder { points } */
@@ -172,7 +169,7 @@ export async function createStage({ open, lost }) {
     const near = scene.near[from.gid].find(({ point }) => point === to), path = near && scene.links[near.number].path;
     if (!path || !moves()) return;
     const forward = scene.links[near.number].a === from;
-    flight = { path: forward ? path : [...path].reverse(), time: 0, long: 1.5, az: cam.az, el: cam.el, to: { ...HOME, ...target }, dist: goal.dist };
+    flight = { path: forward ? path : [...path].reverse(), time: 0, long: 1.5, az: cam.az, el: cam.el, to: { ...stand('home'), ...target }, dist: goal.dist };
     brain.travel(near.number, forward, flight.long);
     brain.stiffness = 7.5;
   }
@@ -214,9 +211,9 @@ export async function createStage({ open, lost }) {
       .map((area) => entry(area.name, areaText(area), `#/bereich/${encodeURIComponent(area.key)}`, area.anchors, area.index));
     if (scene.sources.length) {
       labels.push(entry('Quellen', plural(scene.sources.length, 'Auszug', 'Auszüge'), '#/quellen',
-        [1, -1].map((side) => ({ p: [side * 0.4, -0.47, -0.6], n: [side * 0.6, -0.1, -0.8] }))));
+        brain.shape.sources));
     }
-    if (scene.originals.length) labels.push(entry('Originale', plural(scene.originalCount, 'Datei', 'Dateien'), '#/originale', [{ p: [0, -1.05, -0.33], n: null }]));
+    if (scene.originals.length) labels.push(entry('Originale', plural(scene.originalCount, 'Datei', 'Dateien'), '#/originale', brain.shape.originals));
   }
 
   function areaText(area) {
@@ -507,8 +504,10 @@ export async function createStage({ open, lost }) {
   /** Zeigt den Stand dieses Tages. Mit dem Wissen wachsen auch die Windungen. null = heute.
    *  fresh: Seiten, die gerade dazugekommen sind, sie bekommen ein Schild. */
   function setDay(next, fresh = []) {
+    const bar = (day === null) !== (next === null); // die Zeitleiste kommt oder geht
     day = next;
     if (!scene) return;
+    if (bar && brain.shape.foot) aim();
     if (kind === 'home') shownTags = fresh;
     const counts = brain.setDay(day), all = scene.areas.reduce((n, area) => n + area.pages.length, 0);
     goal.fold = day === null || !all ? 1 : 0.2 + 0.8 * Math.sqrt(counts.reduce((a, b) => a + b, 0) / all);
@@ -529,7 +528,7 @@ export async function createStage({ open, lost }) {
       if (day !== null) setDay(day);
       if (!first) return;
       first = false;
-      aim(HOME, true);
+      aim(stand('home'), true);
       if (moves()) Object.assign(cam, { fold: 0, fade: 0, dist: goal.dist * 1.22, az: goal.az - 0.75, el: 0.42 });
       wake();
     },
@@ -590,6 +589,10 @@ export async function createStage({ open, lost }) {
         if (other && scene && moves()) {
           cam.fade = 0;
           arrival = name === 'station' ? 1 : 0;
+        }
+        if (other && scene) { // auf der neuen Form sitzt alles woanders
+          makeLabels();
+          look(kind, data);
         }
       } catch (error) {
         await brain.setSkin('gehirn');
