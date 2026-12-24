@@ -55,6 +55,10 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(struct.unpack(">II", data[16:24]), (1024, 1024))
         self.assertIn('cp "$HERE/icon.png" "$ICONWORK/icon.png"', read("build.sh"))
         self.assertFalse((MAC / "icon.swift").exists())
+        self.assertEqual(data[25], 6, "ringsum durchsichtig, sonst steht im Dock ein Kasten")
+        small = (MAC.parent / "thebrain/web/symbol.png").read_bytes()
+        self.assertEqual(struct.unpack(">II", small[16:24]), (180, 180))
+        self.assertEqual(small[25], 2, "ohne Durchsicht: Das iPhone füllt sie sonst schwarz")
 
     # --- Papierkorb ----------------------------------------------------------------------------------------------
     def test_trash_never_asks_the_finder(self):

@@ -1,6 +1,6 @@
 # Bilder und Modelle der Sternenbasis
 
-Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die App braucht sie nicht, sie lädt nur die fertigen Dateien. Ausgeführt werden sie nur, wenn sich am Aussehen etwas ändern soll.
+Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt, dazu das App-Symbol. Die App braucht sie nicht, sie lädt nur die fertigen Dateien. Ausgeführt werden sie nur, wenn sich am Aussehen etwas ändern soll.
 
 | Programm | Ergebnis | Dauer |
 |---|---|---|
@@ -13,6 +13,7 @@ Diese Programme erzeugen alles, was in `thebrain/web/sternenbasis/` liegt. Die A
 | `schiffe.py` | die sieben Schiffe: Fernschiff, Frachter, Fähre, Eilbote, Fachschiff, Beiboot, Drohne, dazu das Lager im Frachtgitter, die Kiste der Drohnen und der Bootshafen | etwa 2 Minuten |
 | `lotse.py` | die Stücke des Lotsen, des kleinen Würfels, der durch die Reise führt. `schiffe.py` baut sie mit | wird mitgebaut |
 | `wuerfel.py` | die Kacheln des Würfelschiffs | unter 1 Minute |
+| `symbol.py` | das App-Symbol: `mac/icon.png` und `thebrain/web/symbol.png` (nach `station.py`) | etwa 3 Minuten |
 
 Aufruf, zum Beispiel aus dem Hauptordner:
 
