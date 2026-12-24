@@ -45,7 +45,7 @@ class SettingsTests(ApiBase):
 
         def fetch(url):
             asked.append(url)
-            return {"tag_name": "v99.0.0", "html_url": "https://github.com/Blutbart/The-Brain-2.0/releases/tag/v99.0.0"}
+            return {"tag_name": "v99.0.0", "html_url": "https://github.com/Blutbart/Sternbasis/releases/tag/v99.0.0"}
         self.services.update_fetch = fetch
         self.assertEqual(self.get("/api/update")["version"], "99.0.0")
         self.get("/api/update")

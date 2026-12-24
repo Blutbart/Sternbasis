@@ -36,7 +36,7 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 
 ## Installation
 
-1. Download `Sternbasis-<version>.zip` from [Releases](https://github.com/Blutbart/The-Brain-2.0/releases).
+1. Download `Sternbasis-<version>.zip` from [Releases](https://github.com/Blutbart/Sternbasis/releases).
 2. Unpack it with a double-click and drag **Sternbasis** into **Applications**.
 3. Open the app. It is not notarized by Apple, so macOS asks the first time:
    - **macOS 15 and later:** close the warning. Open *System Settings → Privacy & Security*, scroll down and click **Open Anyway** next to "Sternbasis".

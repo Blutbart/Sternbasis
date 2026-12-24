@@ -34,7 +34,7 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 
 ## Installieren
 
-1. Lade unter [Releases](https://github.com/Blutbart/The-Brain-2.0/releases) die Datei `Sternbasis-<Version>.zip`.
+1. Lade unter [Releases](https://github.com/Blutbart/Sternbasis/releases) die Datei `Sternbasis-<Version>.zip`.
 2. Entpacke sie mit einem Doppelklick und zieh **Sternbasis** in den Ordner **Programme**.
 3. Öffne die App. Sie ist nicht von Apple beglaubigt, deshalb fragt macOS beim ersten Mal nach:
    - **macOS 15 und neuer:** Schließ den Hinweis. Öffne *Systemeinstellungen → Datenschutz & Sicherheit*, scroll nach unten und klick bei „Sternbasis“ auf **Trotzdem öffnen**.

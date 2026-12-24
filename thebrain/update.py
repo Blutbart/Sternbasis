@@ -10,8 +10,8 @@ import re
 import tempfile
 from pathlib import Path
 
-API_URL = "https://api.github.com/repos/Blutbart/The-Brain-2.0/releases/latest"
-RELEASES_PAGE = "https://github.com/Blutbart/The-Brain-2.0/releases"
+API_URL = "https://api.github.com/repos/Blutbart/Sternbasis/releases/latest"
+RELEASES_PAGE = "https://github.com/Blutbart/Sternbasis/releases"
 INTERVAL = 24 * 60 * 60
 TIMEOUT = 10
 _VERSION = re.compile(r"^v?(\d{1,4})(?:\.(\d{1,4}))?(?:\.(\d{1,4}))?$")

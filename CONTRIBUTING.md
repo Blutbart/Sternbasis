@@ -26,8 +26,8 @@ Danke, dass du Sternbasis besser machen willst! *English version below.*
 ## Entwickeln
 
 ```
-git clone https://github.com/Blutbart/The-Brain-2.0.git
-cd The-Brain-2.0
+git clone https://github.com/Blutbart/Sternbasis.git
+cd Sternbasis
 python3 -m unittest discover -s tests -v   # Tests
 python3 werkzeuge/beispiel.py ~/Beispiel    # erfundenes Brain zum Ausprobieren
 python3 -m thebrain vault add ~/Beispiel

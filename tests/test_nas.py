@@ -238,7 +238,7 @@ class FileTests(unittest.TestCase):
     def test_guide_and_template_name_this_version(self):
         self.assertIn(f"\nVERSION={__version__}\n", (NAS / "env.beispiel").read_text(encoding="utf-8"))
         guide = (NAS / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"The-Brain-2\.0/v([\d.]+)/", guide)), {__version__})
+        self.assertEqual(set(re.findall(r"Sternbasis/v([\d.]+)/", guide)), {__version__})
         self.assertIn(f"Sternbasis {__version__} läuft", guide)
         for name in re.findall(r"^\| (`[^|]+`) \|", guide, re.M):
             for key in re.findall(r"`(\w+)`", name):

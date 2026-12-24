@@ -15,8 +15,8 @@ App-Daten und Papierkorb liegen **neben** deinen Brains, nicht darin. Sie gehör
 ```
 mkdir -p /volume1/the-brain/papierkorb
 cd /volume1/the-brain
-curl -fLO https://raw.githubusercontent.com/Blutbart/The-Brain-2.0/v1.2.0/nas/compose.yml
-curl -fLO https://raw.githubusercontent.com/Blutbart/The-Brain-2.0/v1.2.0/nas/env.beispiel
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.2.0/nas/compose.yml
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.2.0/nas/env.beispiel
 cp env.beispiel .env && chmod 600 .env
 id -u; id -g
 ```

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from thebrain import update
 
-REL = {"tag_name": "v0.6.0", "html_url": "https://github.com/Blutbart/The-Brain-2.0/releases/tag/v0.6.0"}
+REL = {"tag_name": "v0.6.0", "html_url": "https://github.com/Blutbart/Sternbasis/releases/tag/v0.6.0"}
 
 
 class Fetch:
@@ -62,7 +62,7 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(r["available"])
         self.assertEqual(r["skipped"], "0.6.0")
         # eine noch neuere Version wird wieder gemeldet
-        f.data = {"tag_name": "v0.7.0", "html_url": "https://github.com/Blutbart/The-Brain-2.0/releases/tag/v0.7.0"}
+        f.data = {"tag_name": "v0.7.0", "html_url": "https://github.com/Blutbart/Sternbasis/releases/tag/v0.7.0"}
         r = update.check(self.home, "0.5.0", f, lambda: 1000.0 + 90000)
         self.assertEqual((r["available"], r["version"]), (True, "0.7.0"))
 
@@ -82,5 +82,5 @@ class UpdateTests(unittest.TestCase):
         r = update.check(self.home, "0.5.0", f, lambda: 1000.0)
         self.assertTrue(r["available"])
         self.assertEqual(r["url"], update.RELEASES_PAGE)
-        self.assertTrue(update.RELEASES_PAGE.startswith("https://github.com/Blutbart/The-Brain-2.0/releases"))
-        self.assertTrue(update.API_URL.startswith("https://api.github.com/repos/Blutbart/The-Brain-2.0/"))
+        self.assertTrue(update.RELEASES_PAGE.startswith("https://github.com/Blutbart/Sternbasis/releases"))
+        self.assertTrue(update.API_URL.startswith("https://api.github.com/repos/Blutbart/Sternbasis/"))
