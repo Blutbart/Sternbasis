@@ -76,9 +76,9 @@ export function loadBoats(scene, shape, stock) {
     { whole: 0.3, keys: [ // am Tor, das Boot nimmt die Abschrift auf
       [0, local(1.40, -0.11, 0.055), local(1.255, 0, 0), null, 0.012, 0.56], [5, local(1.36, -0.10, 0.045), local(1.25, 0, 0.002), null, 0.014, 0.54]] },
     { whole: 0.4, keys: [
-      [5, local(1.72, 0.34, 0.30), local(1.15, 0, 0.02), null, 0.006, 0.56], [11.6, local(1.62, 0.18, 0.24), local(1.18, 0, 0.02), null, 0.007, 0.56]] },
+      [5, local(1.72, 0.34, 0.30), local(1.19, 0.01, 0.01), null, 0.006, 0.42], [11.6, local(1.62, 0.18, 0.24), local(1.21, 0, 0.01), null, 0.007, 0.42]] },
     { whole: 0.3, keys: [ // es legt ab
-      [11.6, local(1.33, 0.16, 0.03), local(1.262, 0, 0), null, 0.012, 0.56], [14.2, local(1.37, 0.15, 0.025), local(1.325, 0, 0.002), null, 0.012, 0.56], [17.4, local(1.44, 0.19, 0.05), local(1.49, 0.055, 0.047), null, 0.011, 0.58]] },
+      [11.6, local(1.33, 0.16, 0.03), local(1.262, 0, 0), null, 0.012, 0.56], [14.2, local(1.35, 0.13, 0.045), local(1.325, 0, 0.002), null, 0.010, 0.50], [15.9, local(1.36, 0.115, 0.115), local(1.40, 0.026, 0.020), null, 0.010, 0.44], [17.4, local(1.41, 0.17, 0.10), local(1.49, 0.055, 0.047), null, 0.010, 0.48]] },
     { boat: true, keys: [ // hinterher (in m, gemessen am Boot)
       [17.4, [9, 5, -19], [0, 0, 8], null, 0.0030, 0.72], [21, [-6, 4, -17], [0, 0, 12], null, 0.0026, 0.72], [24.4, [-10, 3, 5], [0, 0, 1], null, 0.0032, 0.66]] },
     { harbour: true, whole: 0.7, keys: [ // im Hafen (in m, gemessen am Hafen)
@@ -88,7 +88,7 @@ export function loadBoats(scene, shape, stock) {
     { boat: true, keys: [ // es kommt zurück, der Hafen bleibt hinter ihm
       [45.0, [-8, 3, -20], [0, 0, 3], null, 0.0030, 0.66], [47.4, [-11, 4, 8], [0, 0, 0], null, 0.0034, 0.64], [50.4, [-6, 2.5, 18], [0, 0, 0], null, 0.0030, 0.64]] },
     { whole: 0.4, keys: [ // und macht fest
-      [50.4, local(1.40, 0.24, 0.10), local(1.42, 0.03, 0.03), null, 0.010, 0.58], [54.2, local(1.46, 0.21, 0.15), local(1.24, 0, 0.01), null, 0.009, 0.58], [ALL, local(1.54, 0.16, 0.26), local(1.14, 0, 0.03), null, 0.007, 0.58]] },
+      [50.4, local(1.40, 0.24, 0.10), local(1.42, 0.03, 0.03), null, 0.010, 0.58], [54.2, local(1.46, 0.21, 0.15), local(1.25, 0, 0.01), null, 0.009, 0.46], [ALL, local(1.54, 0.16, 0.26), local(1.19, 0, 0.02), null, 0.007, 0.46]] },
     { harbour: true, whole: 0.7, keys: [
       [ALL, [44, 16, 66], [0, -1, 0], null, 0.0020, 0.62], [END, [16, 20, 76], [0, -2, 0], null, 0.0018, 0.62]] },
     { harbour: true, whole: 0.3, keys: [ // zuletzt der Blick zurück zur Station

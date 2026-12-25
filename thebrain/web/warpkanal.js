@@ -85,7 +85,7 @@ export function loadChannels(servers, shape) {
   const local = (out, aside, y) => plus(plus(times(hero.out, out), hero.side, aside), UP, y);
   const shots = [
     { keys: [ // am Ring, vor uns nur Leere
-      [0, local(0.66, -0.52, 0.30), local(1.18, 0.02, 0.0), null, 0.010, 0.62], [5, local(0.70, -0.40, 0.27), local(1.24, 0.02, 0.03), null, 0.010, 0.60], [9.6, local(0.76, -0.27, 0.23), local(1.9, 0.03, 0.12), null, 0.006, 0.54]] },
+      [0, local(0.66, -0.52, 0.30), local(1.18, 0.02, 0.0), null, 0.005, 0.62], [5, local(0.70, -0.40, 0.27), local(1.24, 0.02, 0.03), null, 0.004, 0.60], [9.6, local(0.76, -0.27, 0.23), local(1.9, 0.03, 0.12), null, 0.006, 0.54]] },
     { ship: true, keys: [ // im Kanal, dicht hinter ihm (in m, gemessen am Schiff)
       [9.6, [9, 7, -46], [0, 1, 20], 0.17, 0.0022, 0.95], [15.0, [-9, 6, -30], [0, 0, 18], 0.13, 0.0026, 0.90]] },
     { ship: true, keys: [ // vor ihm, der Bug kommt näher
@@ -138,7 +138,7 @@ export function loadChannels(servers, shape) {
     if (first && t < 50) {
       out.hero = { matrix: inside(t) ? first : flight(hero, t), wide: 22 };
       out.frame = { middle: [...first].slice(12, 15), reach: 0.12 };
-      out.lamp = [...(inside(t) ? plus([...first].slice(12, 15), hero.axis, 0.10) : hero.mouth), inside(t) ? 0.022 : 0.05 * Math.max(0, opened(0, t))];
+      out.lamp = [...(inside(t) ? plus([...first].slice(12, 15), hero.axis, 0.10) : hero.mouth), inside(t) ? 0.012 : 0.05 * Math.max(0, opened(0, t))];
       out.lampColor = times(hero.color, 0.9);
     }
     for (const [edge, age] of [[1, t - DOCKED], [-1, t - DOCKED - 0.4]]) if (age > 0 && age < 1.4) out.sparks.push({ p: plus(times(hero.out, 1.236), UP, 0.012 * edge), n: hero.out, age: age * 1.6, force: 0.08 });

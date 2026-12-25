@@ -212,14 +212,15 @@ void main() {
   float sky = space(vAt), reach = size / ${CALM}, wide = .5;
   if (sky < .01 || size < .05) return;
   vec4 edge = vec4(0.);                  // das Weltall ist scharf, aber der weiche Rand von allem anderen liegt davor
-  for (int i = 0; i < 20; i++) {
-    float a = float(i) * 2.39996 + 1., at = reach * sqrt((float(i) + .5) / 20.);
+  for (int i = 0; i < 32; i++) {
+    float a = float(i) * 2.39996 + 1., at = reach * sqrt((float(i) + .5) / 32.);
     vec4 s = texture(uImage, vAt + vec2(cos(a), sin(a)) * px * at);
     float c = abs(s.a), m = smoothstep(at - .7, at + .7, c) * smoothstep(size * 1.2, size * 1.8, c);
     edge += vec4(s.rgb, 1.) * m; wide = max(wide, c * step(.01, m));
   }
-  float rim = clamp(edge.a / 20. * 1.9 * reach * reach / (wide * wide), 0., 1.) * sky;
-  if (rim > color.a) color = vec4(edge.rgb / edge.a, rim);
+  float rim = clamp(edge.a / 32. * 1.9 * reach * reach / (wide * wide), 0., 1.) * sky;
+  // Schon fertig gemischt: Das fertige Bild nimmt hier alles aus der Unschärfe, auch wo der Rand fast ausgelaufen ist. Sonst franst er aus
+  if (rim > color.a) color = vec4(mix(color.rgb, edge.rgb / edge.a, rim), smoothstep(0., .12, rim) * .45);
 }`;
 
 // Dritter Schritt: die Lücken zwischen den Messpunkten glätten
@@ -254,8 +255,8 @@ void main() {
   if (uBlur > .01) {
     vec4 soft = texture(uSoft, vAt);
     float size = abs(circle(own.a)) * 2.;
-    c = mix(c, soft.rgb, max(smoothstep(.7, 2.2, size), smoothstep(.0, .55, soft.a)));
-    hide = smoothstep(.1, .9, soft.a) * (1. - space(vAt));  // was unscharf davor steht, verdeckt es
+    c = mix(c, soft.rgb, max(smoothstep(.7, 2.2, size), smoothstep(.0, .42, soft.a)));
+    hide = smoothstep(.5, .9, soft.a) * (1. - space(vAt));  // was unscharf davor steht, verdeckt es. Der weiche Rand vor dem Weltall bleibt unter .5
   }
   vec4 veil = texture(uVeil, vAt) * (1. - hide);
   c = c * (1. - clamp(veil.a, 0., 1.)) + veil.rgb;

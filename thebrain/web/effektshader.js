@@ -271,7 +271,7 @@ void main() {
   light += (vec3(.03, .24, .38) * smoothstep(.30, .75, flame) + vec3(.40, .80, 1.) * strand * .55 + vec3(.55, .85, 1.) * thread * .35) * rim * rim;
   light += vec3(.60, .95, 1.10) * edge * smoothstep(.25, .75, flame) * .8;
   light += mix(vec3(.10, .55, .75), vec3(1.1, 1.25, 1.35), clamp(ripple, 0., 1.)) * ripple * .62 + vec3(.9, 1.1, 1.25) * uCross.w * exp(-hit * hit * 60.) * .8;
-  light = mix(vec3(1.5, 1.9, 2.1) * (.5 + flame), light, smoothstep(.15, .95, uOpen));
+  light = mix((vec3(.16, .52, .66) * (.35 + 1.3 * flame) + vec3(.9, 1.2, 1.3) * (strand * (.3 + .7 * b) + .8 * exp(-b * b * 9.))) * (1. - .45 * rim) + light * .3, light, smoothstep(.10, .85, uOpen));
   color = vec4(light * mix(1., 1.25, uDay), 1.);
 }`;
 
@@ -380,8 +380,8 @@ void main() {
   float outer = shell < .5 ? 1. : 0., fade = pow(max(1. - s, 0.), mix(3.2, .25, in_)) * mix(smoothstep(.02, .02 + .10 * shell, z), 1., outer), frayed = mix(smoothstep(0., .25 + 1.1 * thin * thin, z / uForm.x), 1., in_), rim = outer * exp(-z / (uForm.x * .5)) * (1. - in_);
   fade *= smoothstep(0., .25, uForm.z) * smoothstep(.01, .05 + .04 * in_, far);
   float veil = broad * broad, glow = pow(noise(vec3(q * 1.1 + 4., z * .5 + uTime * 1.2)), 2.);
-  vec3 tone = mix(uColor, vec3(uColor.z * .55, uColor.x * .8, uColor.z), glow * .8), pale = mix(uColor, vec3(1.1), .6), deep = uColor * uColor * .20 + uColor * .035;
-  vec3 light = deep * (.25 + 1.1 * veil) * mix(1.3, 1., in_) + tone * thin * mix(.62, .34, in_) + pale * hair * (.18 + 1.1 * thin) * mix(.55, .42, in_);
+  vec3 tone = mix(uColor, vec3(uColor.z * .55, uColor.x * .8, uColor.z), glow * .8), pale = mix(uColor, vec3(1.1), .6), deep = (uColor * uColor * .20 + uColor * .035) * mix(1., .5, in_);
+  vec3 light = deep * (.25 + 1.1 * veil) * mix(.75, 1., in_) + tone * thin * mix(.58, .29, in_) + pale * hair * (.18 + 1.1 * thin) * mix(.95, .42, in_);
   light *= mix(limb, 1. - .12 * shell, in_);
   light += mix(pale, vec3(1.5, .95, .45), step(.86, h)) * comet * 1.5 * mix(smoothstep(.02, .3, edge), 1., in_) + tone * rim * thin * .9;
   light = mix(light, pow(max(light, 0.), vec3(1.75)) * 1.25, in_);  // innen dunkler Grund und helle Streifen

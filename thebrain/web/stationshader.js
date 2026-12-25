@@ -212,7 +212,10 @@ void main() {
       rough = mix(.14, .45, frame);
       bump = N;
     }
-    if (stuff == 1) { base = vec3(.02, .05, .1); glow = uLine * (1.1 + .25 * sin(uTime * 1.7 + q.y * 30.)) + .25; }
+    if (stuff == 1) { // Leuchtband: Röhren hinter Lamellen, in der Ferne gehen sie ineinander über
+      float x = q.x * 105., slat = mix(smoothstep(.10, .24, abs(fract(x) - .5)), .74, smoothstep(.25, .8, fwidth(x)));
+      base = vec3(.02, .05, .1); glow = (uLine * (.80 + .16 * sin(uTime * 1.7 + q.y * 30.)) + .10) * (.18 + .82 * slat);
+    }
     if (stuff == 7) glow = vec3(1.7, 1.75, 1.9) * (.35 + 1.3 * step(.86, fract(uTime * .55 + r * 3.1)));
     light = metal(base, rough, bump, V, open * o.shade, shadowed(vWorld, N), 1. - .55 * uSleep) + lamp(vWorld, bump, base);
     if (stuff == 0) {
@@ -283,6 +286,7 @@ out vec4 color;
 uniform mat4 uModel;
 uniform vec3 uCrown, uPaint, uSecond;     // Hülle, erster und zweiter Lack
 uniform vec3 uRoom;                       // Breite, Höhe und Tiefe eines Raums in m
+uniform vec2 uBoxes;                      // von wo bis wo (längs, in m) Frachtbehälter stehen
 uniform float uScale, uTime, uBlink, uLit, uDrive, uGloss; // uScale: Kacheln je m, uDrive: Schub, 0 bis 1, uGloss: Klarlack
 ${PLATES}
 ${METAL}
@@ -307,7 +311,16 @@ void main() {
   vec3 own = normalize(vOwnNormal), flat_ = normalize(vNormal);
   Plate o = plates(vOwn, dFdx(vOwn), dFdy(vOwn), own, uScale, far / length(uModel[0].xyz));
   bool lacquer = stuff == 0 || stuff == 9 || stuff == 12;
-  o.normal = normalize(mix(flat_, normalize(turn * o.normal), lacquer ? 1. : .25));
+  bool boxed = (lacquer || stuff == 4 && abs(vOwn.y) > 2.3) && vOwn.z > uBoxes.x && vOwn.z < uBoxes.y;
+  if (boxed) { // Behälter: glattes Blech mit senkrechten Sicken statt der Platten einer Schiffshülle
+    vec3 along = normalize(cross(vec3(0., 1., 0.), own) + 1e-5);
+    float x = dot(vOwn, along) / .36, u = fract(x), seen = (1. - smoothstep(.12, .45, fwidth(x))) * step(abs(own.y), .5);
+    float slope = smoothstep(.06, .14, u) - smoothstep(.24, .32, u) - smoothstep(.56, .64, u) + smoothstep(.74, .82, u);
+    o.stuff = mix(vec3(.46, .50, 0.), o.stuff, vec3(.30, .30, 1.));
+    o.normal = normalize(mix(own, o.normal, .22) + along * slope * .60 * seen);
+    o.shade = mix(1., o.shade, .35) * (1. - .30 * seen * smoothstep(.20, .32, u) * (1. - smoothstep(.56, .68, u)));
+  }
+  o.normal = normalize(mix(flat_, normalize(turn * o.normal), lacquer || boxed ? 1. : .25));
   if (dot(o.normal, V) < 0.) o.normal = normalize(o.normal - 1.02 * V * dot(o.normal, V));
   float open = vOpen * mix(1., o.shade, .8), night = 1. - uDay, face = max(dot(flat_, V), 0.), tone = .74 + .56 * o.stuff.r; // gepflegter Lack: weniger Flecken als auf der Station
   vec3 base = uCrown * tone, glow = vec3(0.);
@@ -317,8 +330,8 @@ void main() {
   else if (stuff == 4) { base = vec3(.060, .064, .072) * (.6 + .8 * o.stuff.r); rough = .52; }
   else if (stuff == 10) { base = vec3(.46, .48, .51) * (.7 + .6 * o.stuff.r); rough = .32; }
   else if (stuff == 11) { base = mix(vec3(.045), vec3(.62, .36, .05), step(.5, fract((vOwn.x + vOwn.z + vOwn.y) * uScale * 7.))) * tone; rough = .5; }
-  else if (stuff == 1) { glow = mix(vec3(.02, .09, .42), vec3(1.7, 2.2, 3.), pow(1. - vOpen, 5.)) * (.05 + 1.4 * uDrive); base = vec3(.02, .03, .05); }
-  else if (stuff == 13) { glow = vec3(.14, .36, .95) * (.02 + .75 * uDrive) * (.5 + .5 * vOpen); base = vec3(.05, .05, .06); rough = .4; }
+  else if (stuff == 1) { glow = mix(vec3(.02, .09, .42), vec3(1.7, 2.2, 3.), pow(1. - vOpen, 3.)) * (.05 + 1.4 * uDrive); base = vec3(.02, .03, .05); }
+  else if (stuff == 13) { glow = vec3(.14, .36, .95) * (.02 + .62 * uDrive) * pow(1. - .92 * vOpen, 1.6); base = vec3(.05, .05, .06); rough = .4; }
   else if (stuff == 3) { glow = vec3(1., .62, .34) * mix(.5, 1.25, night); base = vec3(.10); }
   else if (stuff == 5) { // Auge der Drohne: Pupille, Blende, Ringe
     float r = length(vOwn.xy) / .34, a = atan(vOwn.y, vOwn.x), soft = fwidth(r) * 1.5;
@@ -588,7 +601,7 @@ void main() {
   vec3 light = decode(textureGrad(uNebula, around, g, h).rgb) * uNebulaGain;
   // Sonne: kleine Scheibe, enger Schein
   float s = acos(clamp(dot(d, uSun), -1., 1.));
-  light += vec3(1., .93, .82) * (6. * (1. - smoothstep(.0115, .0125, s)) + .16 * exp(-s * 34.) + .035 * exp(-s * 9.));
+  light += vec3(1., .93, .82) * (3.4 * (1. - smoothstep(.0085, .0140, s)) * (1. - .35 * min(s / .0125, 1.)) + .55 * exp(-s * 120.) + .16 * exp(-s * 34.) + .035 * exp(-s * 9.));
   // Planet
   vec3 q = vec3(dot(d, uPlanetX), dot(d, uPlanetY), dot(d, uPlanet));
   float angle = acos(clamp(q.z, -1., 1.)), side = max(length(q.xy), 1e-5), pixel = fwidth(angle);

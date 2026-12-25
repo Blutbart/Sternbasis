@@ -23,7 +23,7 @@ const LOOKS = {
     scene: 'tag', day: 1,
     key: [1.62, 1.57, 1.47], sky: [0.34, 0.42, 0.55], ground: [0.40, 0.42, 0.45], sun: [0.9, 0.83, 0.70],
     crown: [0.50, 0.515, 0.535], craft: [0.33, 0.345, 0.365], deep: [0.30, 0.32, 0.35], line: [0.05, 0.30, 0.55], tint: 0.08,
-    planet: { half: 97, left: 0, up: -89.99, sunTurn: -64, sun: 123, bakedTurn: 118, high: 83 * DEGREE, gain: 1 },
+    planet: { half: 97, left: 0, up: -89.99, sunTurn: -64, sun: 123, bakedTurn: 118, high: 83 * DEGREE, gain: 0.78 },
     nebula: 0, shade: [0.42, 0.20, 0.34, 0.20], shadeColor: [0.86, 0.90, 0.93], stars: false, body: [0.42, 0.22],
   },
 };

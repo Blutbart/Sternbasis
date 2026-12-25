@@ -671,7 +671,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
       for (const off of [gl.DEPTH_TEST, gl.BLEND]) gl.disable(off); // sonst fällt das fertige Bild durch die Tiefenprüfung
     }
     optics.finish({ image: target.image, veil: guest && target.veil.image, shell: guest?.halo, depth: target.deep }, sight, { body: guest?.body,
-      focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background, clear: sight.bare ? (station.look.day ? 0.45 : 1) : 0 });
+      focus: cam.focus, blur: cam.blur, corner: 1 - cam.glass, fade: cam.fade, fadeColor: station.background, clear: sight.bare ? (station.look.day ? 0.45 : 1) : station.look.day ? 0.3 : 0.55 });
   }
 
   // --- Bilder laden
