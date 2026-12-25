@@ -159,7 +159,7 @@ export async function createStage({ open, lost }) {
   function sharpen() {
     const spot = flight ? flight.spot : kind === 'page' ? data.p : kind === 'area' ? scene.areas[data]?.anchors[0]?.p : leads ? view.spot : null;
     goal.focus = spot ? Math.hypot(...space.eyeOf(cam).map((v, i) => v - spot[i])) : Math.max(0.45, cam.dist - 0.95); // ohne Ziel: auf das, was vorn liegt
-    goal.blur = leads ? 0.0055 * smooth(4.6, 1.6, goal.focus) : flight ? 0.004 + 0.007 * flight.high : 0.0045 * smooth(3.4, 1.7, cam.dist);
+    goal.blur = leads ? 0.0055 * smooth(4.6, 1.6, goal.focus) : flight ? 0.004 + 0.007 * flight.high : 0; // wer sich frei umsieht, sieht alles scharf, auch die Schiffe an den Toren
   }
 
   // --- Was gezeigt wird -----------------------------------------------------------------------------------------------------

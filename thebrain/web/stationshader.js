@@ -283,10 +283,21 @@ out vec4 color;
 uniform mat4 uModel;
 uniform vec3 uCrown, uPaint, uSecond;     // Hülle, erster und zweiter Lack
 uniform vec3 uRoom;                       // Breite, Höhe und Tiefe eines Raums in m
-uniform float uScale, uTime, uBlink, uLit, uDrive; // uScale: Kacheln je m, uDrive: Schub, 0 bis 1
+uniform float uScale, uTime, uBlink, uLit, uDrive, uGloss; // uScale: Kacheln je m, uDrive: Schub, 0 bis 1, uGloss: Klarlack
 ${PLATES}
 ${METAL}
 ${ROOMS}
+// Was der Klarlack spiegelt: Hauptlicht als weiche Fläche mit einem langen Streifen daneben, der helle Saum des Planeten, Himmel und Boden.
+// soft: wie weit sich die Richtung innerhalb eines Bildpunkts dreht, dann werden die Ränder breiter statt zu flimmern
+vec3 mirrored(vec3 R, float soft, float lit) {
+  float key = dot(R, uKey), low = dot(R, uPlanet) - uEdge, w = .02 + 1.5 * soft;
+  vec3 across = normalize(cross(uKey, vec3(0., 1., 0.))), toSun = normalize(uSun - uPlanet * dot(uSun, uPlanet));
+  float strip = (1. - smoothstep(.035, .035 + w, abs(dot(R, normalize(cross(across, uKey))) - .34))) * smoothstep(.15, .75, key);
+  vec3 c = mix(uSky * .7, uGround * 1.5, smoothstep(-w, w, low));
+  c += uSunColor * (.35 + 2.2 * pow(max(0., .5 + .5 * dot(normalize(R - uPlanet * dot(R, uPlanet) + 1e-4), toSun)), 4.)) * exp(-abs(low) / (.03 + w)) * .03 / (.03 + .6 * w);
+  c += uSunColor * smoothstep(.985 - w, .99, dot(R, uSun)) * 9. * .02 / (.02 + w);
+  return c + uKeyColor * lit * (smoothstep(.90 - w, .93 + w, key) * 5.5 + strip * 2.6);
+}
 void main() {
   int stuff = int(vStuff + .5);
   vec3 V = uEye - vWorld;
@@ -298,7 +309,7 @@ void main() {
   bool lacquer = stuff == 0 || stuff == 9 || stuff == 12;
   o.normal = normalize(mix(flat_, normalize(turn * o.normal), lacquer ? 1. : .25));
   if (dot(o.normal, V) < 0.) o.normal = normalize(o.normal - 1.02 * V * dot(o.normal, V));
-  float open = vOpen * mix(1., o.shade, .8), night = 1. - uDay, face = max(dot(flat_, V), 0.), tone = .55 + .95 * o.stuff.r;
+  float open = vOpen * mix(1., o.shade, .8), night = 1. - uDay, face = max(dot(flat_, V), 0.), tone = .74 + .56 * o.stuff.r; // gepflegter Lack: weniger Flecken als auf der Station
   vec3 base = uCrown * tone, glow = vec3(0.);
   float rough = o.stuff.g;
   if (stuff == 9) { base = uPaint * tone; rough = max(.38, rough - .06); }
@@ -337,7 +348,13 @@ void main() {
     glow = inside * mix(1.3, .35, uDay);
     base = vec3(.012); rough = .14;
   }
-  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, shadowed(vWorld, flat_), 1.) + lamp(vWorld, o.normal, base);
+  float lit = shadowed(vWorld, flat_);
+  vec3 light = metal(base, clamp(rough, .14, .9), o.normal, V, open, lit, 1.) + lamp(vWorld, o.normal, base);
+  if (lacquer || stuff == 10) { // Klarlack: eine glatte Schicht darüber, in der sich die Umgebung scharf spiegelt
+    vec3 coat = normalize(mix(flat_, o.normal, .16));
+    float veil = .095 + .905 * pow(1. - clamp(dot(coat, V), 0., 1.), 5.);
+    light = light * (1. - .5 * veil) * mix(1., .88, uGloss) + mirrored(reflect(-V, coat), length(fwidth(coat)) + .05 * o.stuff.g, lit) * veil * (.25 + .75 * open) * mix(1., .55, o.stuff.g) * uGloss;
+  }
   color = vec4(light + glow, clamp(max(max(glow.r, glow.g), glow.b) * 1.4, 0., 1.));
 }`;
 

@@ -90,7 +90,7 @@
     <div><dt>Schiffe und Himmel</dt><dd>Reiner Schmuck, auch Polarlichter und Gewitter auf der Nachtseite. Sie stehen für nichts in deinem Brain und lassen sich nicht anklicken. Nur wenn sich wirklich etwas tut, bekommt die Station <a href="#m-szenen">Besuch</a>.</dd></div>
   </dl>
   <h3>Bewegen</h3>
-  <p>Ziehen dreht, Scrollen holt heran. Ein Klick auf eine Leuchte öffnet die Seite, ein Klick auf einen Abschnitt den Bereich. Kommst du nah heran, stellt die Kamera auf diese Stelle scharf, und dahinter wird es weich. Folgst du einem Verweis, fliegt sie an seiner Leitung entlang. Nach kurzer Ruhe wird nicht mehr gezeichnet, das schont den Akku.</p>
+  <p>Ziehen dreht, Scrollen holt heran. Ein Klick auf eine Leuchte öffnet die Seite, ein Klick auf einen Abschnitt den Bereich. Siehst du dich frei um, ist alles scharf. Öffnest du eine Seite oder einen Bereich, stellt die Kamera auf diese Stelle scharf, und weit dahinter wird es weich. Folgst du einem Verweis, fliegt sie an seiner Leitung entlang. Nach kurzer Ruhe wird nicht mehr gezeichnet, das schont den Akku.</p>
   <h3>Namen und Liste</h3>
   <p>Das Auge oben rechts blendet die Namen deiner Bereiche aus. Das ist praktisch, wenn jemand mitschaut. In schmalen Fenstern steht es im Menü als „Namen anzeigen“. Öffnest du eine Seite, sind ihr Name und die ihrer Nachbarn wieder zu sehen.</p>
   <p>Statt der Station kannst du oben rechts im Menü auch eine Liste wählen. Sie erscheint von selbst, wenn ein Gerät das 3D-Bild nicht zeigen kann oder damit nicht nachkommt.</p>
@@ -281,12 +281,13 @@
 <section class="m-sec" id="m-nas">
   <h2>Sternbasis auf der NAS</h2>
   <p>Hast du eine NAS mit Docker, kann Sternbasis dort dauerhaft laufen. iPhone, iPad und der Wochenlauf brauchen dann keinen eingeschalteten Mac mehr. Fenster und Bedienung am Mac bleiben gleich: Die App reicht alles verschlüsselt an die NAS weiter.</p>
+  <p><strong>Ordner auf der NAS genügen nicht.</strong> Liegen deine Notizen auf einem Netzlaufwerk, arbeitet Sternbasis trotzdem auf dem Mac, bis du ihn mit dem Container auf der NAS koppelst. Wo sie gerade arbeitet, steht unter <span data-ort="#/einstellungen/nas">Einstellungen, NAS</span> ganz oben.</p>
   <h3>Einrichten</h3>
   <p>Die Anleitung mit allen Befehlen liegt im Quellcode unter <code>nas/README.md</code>. Der Weg in Kürze:</p>
   <ol>
     <li>Am Mac legt ein Befehl eine Kopie deiner App-Daten für die NAS an. Das Original bleibt, wie es ist.</li>
     <li>Auf der NAS trägst du in eine Datei ein, wo deine Ordner liegen, und startest den Container.</li>
-    <li>Er gibt dir auf Wunsch eine Zeile zum Koppeln. Die fügst du unter <span data-ort="#/einstellungen/nas">Einstellungen, NAS</span> ein. Ab dann arbeitet Sternbasis dort.</li>
+    <li>Der Container gibt dir eine Zeile zum Koppeln. Den Befehl dafür zeigt dir die App zum Kopieren, die Zeile fügst du unter <span data-ort="#/einstellungen/nas">Einstellungen, NAS</span> ein. Ab dann arbeitet Sternbasis auf der NAS.</li>
     <li>iPhone und iPad koppelst du neu, denn ihre Adresse ändert sich.</li>
   </ol>
   <p>Die Mac-App nimmt nur genau diese NAS an, zu erkennen am Fingerabdruck ihres Zertifikats. Ohne Kopplung zeigt die NAS niemandem etwas.</p>

@@ -1,4 +1,5 @@
 // Programme für alles, was in den Ereignissen leuchtet: Strahlen, Funken, Lichtblitze, Leuchtspuren, Wurmloch, Kanal (GLSL).
+import { DEPTH_OF_FIELD } from './optik.js';
 import { HEAD } from './shader.js';
 
 export const NOISE = `
@@ -11,10 +12,10 @@ float noise(vec3 p) {
 float cloud(vec3 p) { return .5 * noise(p) + .27 * noise(p * 2.1 + 7.) + .15 * noise(p * 4.3 + 3.) + .08 * noise(p * 8.7); }`;
 
 // Die Kamera sieht unscharf, was nicht in ihrer Schärfe liegt. Licht vor der Szene rechnet das selbst: Breite des Zerstreuungskreises im Raum
-export const LENS = `
+export const LENS = `${DEPTH_OF_FIELD}
 uniform vec3 uLens;                      // Entfernung der Schärfe, Blende in Bildpunkten, größter Kreis
 uniform float uPixel;
-float spread(float z) { return min(uLens.y * abs(z - uLens.x) / z, uLens.z) * uPixel * z; }`;
+float spread(float z) { return min(uLens.y * abs(unsharp(z, uLens.x)) / z, uLens.z) * uPixel * z; }`;
 
 // --- Strahl, Funken, Lichtblitz ----------------------------------------------------------------------------------------------
 const BEAM_VERTEX = `${HEAD}
@@ -230,16 +231,22 @@ vec3 beyond(vec3 d, float fine) {        // der andere Himmel: eine Galaxie von 
   float turn = acos(clamp(dot(d, k), -1., 1.)), high = dot(d, g), wide = .10 + .16 * exp(-turn * 2.4);
   vec3 q = d * 3.2 + vec3(uTime * .006, 0., 0.);
   float mist = cloud(q + 1.6 * cloud(q * .7 + 5.)), dust = cloud(d * 9. + 11.), band = exp(-high * high / (wide * wide));
-  float lane = smoothstep(.40, .66, dust + .35 * exp(-high * high / (.0016 + .02 * turn * turn)) - .05);
+  // Fasern und Staubfäden bis hinab zum Bildpunkt; was kleiner wäre, bleibt weg, sonst flimmert es
+  float grain = smoothstep(.022, .006, fine), hair = noise(d * 46. + 3. * mist), silk = noise(d * 19. + 2.5 * dust + 40.);
+  mist = clamp(mist + ((silk - .5) * .16 + (hair - .5) * .12 * grain), 0., 1.);
+  dust += (silk - .5) * .12 + (hair - .5) * .16 * grain;
+  float vein = pow(1. - abs(2. * noise(d * 11. + 2.2 * mist + 60.) - 1.), 9.) * (.35 + .65 * hair);
+  float lane = smoothstep(.43, .60, dust + .35 * exp(-high * high / (.0016 + .02 * turn * turn)) - .05);
   vec3 light = vec3(.004, .010, .022) + vec3(.02, .16, .22) * pow(mist, 3.) * 1.5;
   light += mix(vec3(.10, .34, .46), vec3(1., .66, .36), exp(-turn * 2.2)) * band * (.25 + .9 * mist) * (1. - .82 * lane) * 1.25;
   light += (vec3(1.5, 1.1, .70) * exp(-turn * turn * 70.) + vec3(.62, .33, .15) * exp(-turn * 5.) * (.5 + .9 * mist)) * (1. - .80 * lane * band);
-  light += vec3(.75, .12, .22) * pow(cloud(d * 5. + 31.), 5.) * band * 5.;
-  for (int i = 0; i < 2; i++) {          // Sterne, zum Rand hin gehen sie ineinander über
-    float size = i == 0 ? 34. : 78.;
+  light += vec3(.75, .12, .22) * pow(cloud(d * 5. + 31.), 5.) * band * (3.6 + 2.8 * hair);
+  light += vec3(.10, .42, .52) * vein * mist * (.30 + .5 * band);
+  for (int i = 0; i < 3; i++) {          // Sterne, zum Rand hin gehen sie ineinander über
+    float size = i == 0 ? 34. : i == 1 ? 78. : 150.;
     vec3 p = d * size, c = floor(p);
     float h = hash(c + float(i) * 17.), there = step(.90 - .10 * band, h), r = length(fract(p) - .5 - .3 * (vec3(hash(c + 1.), hash(c + 2.), hash(c + 3.)) - .5));
-    float soft = max(.055, fine * size * .8);
+    float soft = max(.030, fine * size * .55);
     light += mix(vec3(.6, .8, 1.3), vec3(1.4, 1., .7), hash(c + 5.)) * there * exp(-r * r / (soft * soft)) * min(1., .0060 / (soft * soft)) * (.5 + 5. * pow(hash(c + 9.), 5.));
   }
   return light;
@@ -253,7 +260,7 @@ void main() {
   ripple *= uCross.w;
   float bend = 1.15 * b + .50 * b * b * b / (1.035 - b) + ripple * .22;
   vec3 d = D * cos(bend) - aside * sin(bend);
-  vec3 light = beyond(d, fwidth(bend) + length(fwidth(D))) * mix(1., .72, b * b);
+  vec3 light = beyond(d, .7 * fwidth(bend) + .7 * length(fwidth(D))) * mix(1., .72, b * b);
   // Haut: Strudel am Rand, dünne helle Kante, Wellen, wo ein Schiff durchtritt
   vec3 x = normalize(cross(uAxis, vec3(.1, 1., .2))), y = cross(uAxis, x);
   float a = atan(dot(aside, y), dot(aside, x)), run = 2.6 * b * b - uTime * .22;
@@ -296,7 +303,11 @@ void main() {
   else if (b2 < 1.) discard;
   if (to <= from) discard;
   vec3 axis = normalize(uAxis + vec3(.22, .42, -.16)), x = normalize(cross(axis, vec3(.3, 1., .1))), y = cross(axis, x);
-  const int STEPS = 13;
+  // Das Gas liegt in einer flachen Scheibe. Nur in ihr werden Stellen genommen, so stehen sie dicht, und die Schlieren bleiben scharf
+  float slope = dot(d, axis), above = dot(o, axis), steep = max(abs(slope), 1e-4), middle = -above * sign(slope) / steep;
+  from = max(from, middle - .48 / steep); to = min(to, middle + .48 / steep);
+  if (to <= from) discard;
+  const int STEPS = 15;
   float pace = (to - from) / float(STEPS), start = fract(uTurn + 52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
   vec3 sum = vec3(0.);
   float clear = 1.;
@@ -307,7 +318,9 @@ void main() {
     if (disc < .004) continue;
     float a = 2.6 * log(max(r, .3)) - uTime * .16, ca = cos(a), sa = sin(a);
     vec3 q = vec3(px * ca - py * sa, px * sa + py * ca, h * 2.4);
-    float n = cloud(q * 2.3 + vec3(0., 0., uTime * .07)), fine = cloud(q * vec3(8., 8., 4.) + 9.), dens = disc * pow(clamp(n * 1.45 + (fine - .5) * 1.1 - .30, 0., 1.), 2.2) * 6.5;
+    vec2 wind = q.xy / max(r, .3);      // gleich entlang einer Windung: daraus werden Fäden, die dem Strudel folgen
+    float thread = pow(1. - abs(2. * noise(vec3(wind * 17., r * 2.2 - uTime * .10)) - 1.), 3.) * .6 + pow(1. - abs(2. * noise(vec3(wind * 43., r * 3.1 + 7.)) - 1.), 3.) * .4;
+    float n = cloud(q * 2.3 + vec3(0., 0., uTime * .07)), fine = cloud(q * vec3(8., 8., 4.) + 9.), dens = disc * pow(clamp(n * 1.45 + (fine - .5) * 1.1 - .34, 0., 1.), 2.4) * (3.6 + 7.5 * thread);
     vec3 tone = mix(vec3(.55, 1.15, 1.35), vec3(.06, .34, .62), smoothstep(1.02, 1.45, r));
     tone = mix(tone, vec3(.62, .20, .24), smoothstep(1.35, 2.2, r + (fine - .5) * .8) * .85);
     float take = 1. - exp(-dens * pace * 1.5);

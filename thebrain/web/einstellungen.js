@@ -365,7 +365,7 @@ async function devices(box, { alive }) {
 
   function draw() {
     show(box, h('p', wording('Dein Mac', 'Deine NAS'), ' stellt das Brain im Heimnetz bereit. Auf dem iPhone oder iPad öffnest du es in Safari: ansehen, lesen, suchen, fragen und Zeitreise. Ändern geht dort nicht.'),
-      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), wording('Nur gekoppelte Geräte kommen hinein. Der Mac muss an sein und Sternbasis laufen.', 'Nur gekoppelte Geräte kommen hinein. Dein Mac darf dabei aus sein.')),
+      tick('Zugang für iPhone und iPad', state.an, (on) => turn(on), wording('Nur gekoppelte Geräte kommen hinein. Sie sind mit diesem Mac verbunden, er muss an sein und Sternbasis laufen. Schaltest du später auf eine NAS um, koppelst du sie neu.', 'Nur gekoppelte Geräte kommen hinein. Dein Mac darf dabei aus sein, denn sie sind mit der NAS verbunden.')),
       state.fehler && h('p.hinweis', state.fehler),
       state.laeuft && (code ? codeView() : picking === 'neu' ? newDevice() : h('div.reihe', button('Gerät koppeln', pick('neu')))),
       state.geraete.length > 0 && [h('h2', 'Gekoppelte Geräte'), h('ul.funde', state.geraete.map((d) => [h('li', h('span', d.name, h('small', `${seenBy(d)}, zuletzt da ${moment(d.zuletzt || d.seit)}`)),
@@ -384,6 +384,8 @@ async function devices(box, { alive }) {
 }
 
 // --- NAS -------------------------------------------------------------------------------------------------------------------------------
+const PAIR = 'docker exec the-brain python3 -m thebrain koppeln';
+
 async function nas(box, { alive }) {
   const state = await get('/api/nas');
   if (!alive()) return {};
@@ -408,12 +410,16 @@ async function nas(box, { alive }) {
       notify('Gekoppelt. Auf der NAS ist noch kein Ordner eingetragen. Zieh zuerst die App-Daten um, oder schalte um und binde die Ordner danach neu ein.');
       return nas(box, { alive });
     };
-    return h('div', h('label.feld', h('span', 'Zeile aus dem Container'), line, h('small', 'Die Zeile gibt dir auf der NAS der Befehl „koppeln“. Sie gilt einmal und zehn Minuten.')),
+    return h('div', h('p', 'Gib auf der NAS diesen Befehl ein und kopier die Zeile, die er ausgibt, hierher:'), h('pre', h('code', PAIR)), h('div.reihe', button('Befehl kopieren', () => copy(PAIR), { kind: 'still' })),
+      h('label.feld', h('span', 'Zeile aus dem Container'), line, h('small', 'Sie beginnt mit „brain-nas:“, gilt einmal und zehn Minuten.')),
     h('div.reihe', button('Koppeln', pair)));
   }
 
   const intro = h('p', 'Sternbasis kann dauerhaft auf deiner NAS laufen. Dann gehen iPhone, iPad und der Wochenlauf auch, wenn der Mac aus ist. Wie du die NAS einrichtest, steht in der ', h('a', { href: '#/hilfe/nas' }, 'Hilfe'), '.');
-  if (!state.gekoppelt) show(box, intro, h('h2', 'Diesen Mac koppeln'), pairing());
+  if (!state.gekoppelt) {
+    show(box, h('ul.pruef', h('li.offen', icon('open'), h('div', h('b', 'Gerade arbeitet Sternbasis auf diesem Mac'), h('p.leise', 'Dieser Mac ist noch nicht mit der NAS gekoppelt. Dass deine Ordner auf der NAS liegen, reicht dafür nicht.')))),
+      intro, h('h2', 'Diesen Mac koppeln'), pairing(), h('p.leise', 'iPhone und iPad koppelst du nach dem Umschalten neu.'));
+  }
   else if (!state.an) {
     show(box, intro, h('p', `Dieser Mac ist mit der NAS unter ${state.host} gekoppelt, arbeitet aber selbst.`),
       h('div.reihe', button('Auf die NAS umschalten', () => turn(true))), h('details', h('summary', 'Neu koppeln'), pairing()));

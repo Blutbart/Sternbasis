@@ -369,6 +369,19 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual(out["place"], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1])
         self.assertGreater(out["low"], 1.4, "das Fernschiff kommt dem Ring zu nah")
 
+    def test_the_wormhole_and_the_ships_lie_within_the_focus(self):
+        """Scharf ist ein Bereich, nicht eine einzelne Entfernung: Das ganze Wurmloch und der Frachter daneben passen hinein."""
+        out = self.run_js("wurmloch.js", "GATE, SIZE, loadArrival, shipAt", """await (async () => {
+          const { DEPTH_OF_FIELD } = await import('./optik.js'), [low, high] = [...DEPTH_OF_FIELD.matchAll(/focus \\* ([\\d.]+)/g)].map((m) => Number(m[1]));
+          const story = loadArrival(null, { seat: () => ({ p: [1, 0, 0], n: [1, 0, 0] }), look: (p, n) => n }), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+          const near = [14, 16, 18, 20].map((t) => { const c = story.camera(t, false, 1); return (far(c.eye, GATE) - SIZE) / (c.focus * low); });
+          const ship = [22, 24, 26].map((t) => { const c = story.camera(t, false, 1), m = shipAt(t); return far(c.eye, [m[12], m[13], m[14]]) / (c.focus * high); });
+          return { low, high, near, ship };
+        })()""")
+        self.assertTrue(out["low"] < 1 < out["high"])
+        self.assertGreater(min(out["near"]), 0.98, "die Vorderseite der Kugel verschwimmt")
+        self.assertLess(max(out["ship"]), 1.0, "die Mitte des Frachters verschwimmt")
+
     def test_the_shadow_map_covers_the_station(self):
         out = self.run_js("optik.js", "SHADOW, shadowView", """(() => {
           const view = shadowView([0.6, 0.64, 0.48], SHADOW.middle, SHADOW.reach), at = (p) => [0, 1, 2].map((r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r]);

@@ -112,6 +112,7 @@ export function createShips({ gl, buffer }, { head, data }) {
         gl.uniform1f(at.uSize, m.scale);
         gl.uniform1f(at.uScale, kind.tiles);
         gl.uniform1f(at.uLit, kind.lit);
+        gl.uniform1f(at.uGloss, kind.gloss ?? 1);
         gl.uniform1f(at.uBlink, beat < 0.12 ? 1.6 : 0.25);
         gl.uniform1f(at.uDrive, ship.glow ?? thrust(ship, v.time));
         room.set(kind.room);

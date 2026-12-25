@@ -75,9 +75,15 @@ void main() {
   color = vec4(sum / all, own.g, 0., 1.);
 }`;
 
+// Scharf ist nicht nur eine Entfernung, sondern ein Bereich darum: Eine ganze Kugel oder ein Schiff von vorn bis hinten bleibt klar,
+// erst davor und dahinter verschwimmt das Bild. Ergebnis: Abstand zu diesem Bereich, davor unter 0
+export const DEPTH_OF_FIELD = `
+float unsharp(float z, float focus) { return z - clamp(z, focus * .68, focus * 1.34); }`;
+
 // Zusammenfließen: Wo stand jede Stelle im Bild davor? Von dort kommt die Vorgeschichte, aber nur in den Farben, die es ringsum gerade gibt.
 // Sonst zögen bewegte Dinge Schlieren. Alpha trägt die Weite des Zerstreuungskreises (0,5 = scharf, darunter vor der Schärfe).
 const MERGE_FRAGMENT = `${HEAD}
+${DEPTH_OF_FIELD}
 in vec2 vAt;
 out vec4 color;
 uniform sampler2D uImage, uDepth, uCorners, uPast;
@@ -109,7 +115,7 @@ void main() {
     // Deckung der Szene: 0 = feste Oberfläche, 1 = Licht, Himmel oder ein Punkt darüber. Nur Oberflächen dunkeln nach
     if (uCorner > 0.) c.rgb *= mix(1., texture(uCorners, (vec2(t) + .5) / vec2(size)).r, uCorner * (1. - clamp(c.a, 0., 1.)));
     float z = depthOf(d);
-    c = vec4(tame(min(c.rgb, vec3(60.))), uShell > 0. ? c.a : .5 + .5 * clamp(uBlur * (z - uFocus) / z / uMost, -1., 1.) * (d > .999999 ? ${CALM} : 1.)); // das Weltall bleibt fast scharf, sonst wird aus Sternen und Nebel ein grauer Schleier
+    c = vec4(tame(min(c.rgb, vec3(60.))), uShell > 0. ? c.a : .5 + .5 * clamp(uBlur * unsharp(z, uFocus) / z / uMost, -1., 1.) * (d > .999999 ? ${CALM} : 1.)); // das Weltall bleibt fast scharf, sonst wird aus Sternen und Nebel ein grauer Schleier
     vec2 way = (vec2(t) + .5 - at) * uFine;
     float w = exp(-2.29 * dot(way, way));
     sum += c * w; total += w; near = min(near, d);

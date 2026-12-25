@@ -721,6 +721,17 @@ class PairingWindowTests(WindowBase):
           await until(() => told.some((m) => m.cmd === 'restart') || text('#meldung'));
           return [text('#meldung'), text('#tafel'), told.some((m) => m.cmd === 'restart')];""", "#/einstellungen/nas", mac=True)
 
+    def test_says_where_it_works_and_how_to_pair(self):
+        """Liegen die Ordner auf der NAS, sieht das leicht nach gekoppelt aus."""
+        text, copied = self.window("""press('Befehl kopieren');
+          await quiet();
+          return [text('#tafel'), told.filter((m) => m.cmd === 'copy').map((m) => m.text)];""", "#/einstellungen/nas", mac=True)
+        self.assertLess(text.index("Gerade arbeitet Sternbasis auf diesem Mac"), text.index("Diesen Mac koppeln"))
+        self.assertIn("reicht dafür nicht", text)
+        self.assertEqual(copied, ["docker exec the-brain python3 -m thebrain koppeln"])
+        guide = (Path(__file__).parent.parent / "nas" / "README.md").read_text(encoding="utf-8")
+        self.assertIn(copied[0], guide, "App und Anleitung nennen denselben Befehl")
+
     def test_half_a_line(self):
         self.assertIn("nicht die ganze Zeile", self.pairing("brain-nas:192.168.1.5")[0])
 
