@@ -15,8 +15,8 @@ App-Daten und Papierkorb liegen **neben** deinen Brains, nicht darin. Sie gehör
 ```
 mkdir -p /volume1/the-brain/papierkorb
 cd /volume1/the-brain
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.2.1/nas/compose.yml
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.2.1/nas/env.beispiel
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.3.0/nas/compose.yml
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.3.0/nas/env.beispiel
 cp env.beispiel .env && chmod 600 .env
 id -u; id -g
 ```
@@ -65,7 +65,7 @@ docker compose up -d
 docker compose logs
 ```
 
-Dort steht „Sternbasis 1.2.1 läuft“. Beim ersten Mal holt der Container Claude Code von der offiziellen Paketquelle und prüft die Prüfsumme. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
+Dort steht „Sternbasis 1.3.0 läuft“. Beim ersten Mal holt der Container Claude Code von der offiziellen Paketquelle und prüft die Prüfsumme. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
 
 Von allein tut er noch nichts. Der Wochenlauf beginnt erst, wenn ein Mac auf die NAS umgeschaltet hat.
 
@@ -89,7 +89,7 @@ Im Heimnetz ist diese Verbindung nicht verschlüsselt. Unterwegs nimm dein VPN. 
 Erst die Mac-App, dann die NAS, beide auf dieselbe Version. Die App zeigt die fertigen Befehle unter **Einstellungen → App** und danach unter **Einstellungen → NAS**:
 
 ```
-sed -i 's/^VERSION=.*/VERSION=1.2.1/' .env
+sed -i 's/^VERSION=.*/VERSION=1.3.0/' .env
 docker compose pull && docker compose up -d
 ```
 

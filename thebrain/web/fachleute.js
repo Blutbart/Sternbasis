@@ -51,7 +51,7 @@ export function loadExperts(skills, shape) {
     [35.4, 40.0, 'Kommt eine Aufgabe, liest Claude erst nur, was vorne draufsteht.'],
     [40.6, 43.8, match ? 'Passt nicht. Passt auch nicht.' : 'Mal sehen, ob das passt.'],
     [45.0, 50.2, 'Das passt. Erst jetzt liest Claude die ganze Anleitung.'],
-    [51.4, 56.6, said],
+    [51.4, 56.6, said, NUMBERS[own.length] === undefined ? 'Du hast eine ganze Menge Skills. Acht davon liegen gerade hier.' : undefined],
     [57.4, HOLD + 1.2, 'Klick ein Schiff an, dann siehst du, was es kann.'],
     [69.0, 74.2, 'Für die Pflege deiner Seiten braucht Claude keins davon.'],
     [75.0, 81.4, 'Fehlt dir etwas? Schreib den Skill mit Claude zusammen. Dann legt hier bald noch jemand an.'],

@@ -22,7 +22,7 @@ class StateTests(unittest.TestCase):
 
     def test_defaults(self):
         s = state.load(self.home)
-        self.assertEqual(s["appearance"], {"theme": "system", "reading": "medium", "motion": True, "names": True, "sound": False,
+        self.assertEqual(s["appearance"], {"theme": "system", "reading": "medium", "motion": True, "names": True, "sound": False, "voice": False,
                                            "scenes": True, "glass": 0})
         self.assertEqual((s["active_vault"], s["active_brain"], s["view"]), ("", "", "station"))
         self.assertEqual((s["recent"], s["favorites"], s["trash_marks"], s["care_hidden"]), ({}, {}, {}, {}))

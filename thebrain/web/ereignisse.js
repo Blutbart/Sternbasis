@@ -1,6 +1,7 @@
 // Ereignisse abspielen: Kapitel, Texte, Anhalten, Umsehen, Anklicken. Was geschieht, steht je Ereignis in einer eigenen Datei,
 // geladen wird sie erst beim Start.
 import { $, get, h, icon, notify, show } from './basis.js';
+import { createVoice } from './stimme.js';
 import { createSound } from './ton.js';
 import { app, go, inBrain, inVault, isBrain, isDevice, look, pageHref, remember } from './zustand.js';
 
@@ -100,20 +101,20 @@ export async function playEvent(id, { alive = () => true } = {}) {
 function createPlayer(event, legs, first, stage) {
   let story = first, leg = 0, coming = null, turning = false; // was gerade läuft, das wievielte, das nächste (lädt schon), Wechsel läuft
   let t = 0, more = 0, paused = false, done = false, ended = false, open = 0, waited = false; // Sekunde, Zeit beim Umsehen, angeklickte Sache, Halt schon gewesen
-  let sound = look().sound ? createSound() : null, eye = [0, 0, 5];
+  let sound = look().sound ? createSound() : null, voice = null, speed = 1, eye = [0, 0, 5]; // speed: Spricht die Stimme länger, als der Text steht, läuft das Bild so lange langsamer
   let shift = { az: 0, el: 0, zoom: 1 }, rest = BACK; // eigener Blick und Sekunden seit der letzten Berührung
 
   // --- Bedienung ----------------------------------------------------------------------------------------------------------------
   const text = h('p.sagt', { 'aria-live': 'polite' }), tag = h('div.feld', { hidden: true }), knob = (name, label, onclick) => h('button.rund', { type: 'button', 'aria-label': label, title: label, onclick }, icon(name));
   const play = knob('pause', 'Anhalten', () => toggle()), on = h('button.knopf', { type: 'button', hidden: true, onclick: () => carryOn() }, 'Weiter');
   let dots = [];
-  const noise = knob('mute', '', () => hear(!sound));
+  const noise = knob('mute', '', () => hear(!sound)), reader = knob('quiet', '', () => readOut(!voice));
   const row = h('div.kapitelreihe', { role: 'group', 'aria-label': 'Kapitel' }), where = h('p.flug', { hidden: legs.length < 2 }), skip = knob('skip', 'Zum nächsten Flug', () => nextFlight());
   const chapters = () => show(row, dots = story.chapters.map((c) => h('button.kapitel', { type: 'button', 'aria-label': c.name, title: c.name, onclick: () => jump(c.at) }, h('span'))));
   const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => (leg ? turn(0) : jump(0)) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zur Station'));
   const marks = h('div.ringe');
   const box = h('section', { id: 'ereignis', 'aria-label': event.name }, marks, tag, h('div.unten', text, last, where,
-    h('div.steuer', play, row, on, skip, noise, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));
+    h('div.steuer', play, row, on, skip, reader, noise, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));
   document.body.append(box);
   document.body.classList.add('ereignis');
 
@@ -128,6 +129,21 @@ function createPlayer(event, legs, first, stage) {
     stage.wake();
   }
   hear(Boolean(sound), false);
+
+  /** Vorlesen an oder aus, gemerkt für das nächste Mal */
+  function readOut(yes, keep = true) {
+    voice?.end();
+    voice = yes ? createVoice(notify) : null;
+    voice?.begin(story.lines);
+    if (!voice) story.hear?.(null);
+    show(reader, icon(voice ? 'voice' : 'quiet'));
+    reader.title = voice ? 'Vorlesen ausschalten' : 'Vorlesen einschalten';
+    reader.setAttribute('aria-label', reader.title);
+    text.setAttribute('aria-live', voice ? 'off' : 'polite'); // zwei Stimmen auf einmal versteht niemand
+    if (keep) remember({ appearance: { voice: yes } }).catch((error) => notify(error.message));
+    stage.wake();
+  }
+  readOut(look().voice, false);
 
   const holding = () => t >= story.hold && !waited;
   function toggle(to = !paused) {
@@ -147,6 +163,8 @@ function createPlayer(event, legs, first, stage) {
   function jump(to) {
     t = to;
     more = 0;
+    speed = 1;
+    voice?.begin(story.lines);
     done = false;
     waited = to > story.hold;
     shift = { az: 0, el: 0, zoom: 1 };
@@ -266,7 +284,7 @@ function createPlayer(event, legs, first, stage) {
           more += dt;
           if (legs[leg + 1] && !done && !open && more > WAIT && rest > WAIT / 2) carryOn();
         } else {
-          t = Math.min(story.long, t + dt);
+          t = Math.min(story.long, t + dt * speed);
           if (t >= story.long) legs[leg + 1] ? turn(leg + 1) : (done = true);
         }
         if (holding() && !calm && !done) shift.az += rest > BACK ? dt * 0.06 : 0;
@@ -277,6 +295,9 @@ function createPlayer(event, legs, first, stage) {
           shift.zoom **= back;
         }
       }
+      const pace = voice?.follow(t, paused) ?? 1;
+      speed += (pace - speed) * (1 - Math.exp(-dt * 6));
+      if (voice) story.hear?.(voice.level());
       story.set(t, more);
       words();
       const dark = legs.length < 2 ? 1 : (leg ? Math.min(1, t / 0.7) : 1) * (legs[leg + 1] ? Math.min(1, Math.max(0, (story.long - t) / 0.7)) : 1);
@@ -287,7 +308,7 @@ function createPlayer(event, legs, first, stage) {
     drawn(project) {
       rings(project);
       label(project);
-      sound?.follow(story.now(), eye, paused || done);
+      sound?.follow(story.now(), eye, paused || done, voice?.speaks);
     },
     turn(az, el) { shift.az += az; shift.el += el; rest = 0; },
     zoom(by) { shift.zoom = Math.min(2.2, Math.max(0.35, shift.zoom * by)); rest = 0; },
@@ -308,6 +329,7 @@ function createPlayer(event, legs, first, stage) {
       if (ended) return;
       ended = true;
       sound?.end();
+      voice?.end();
       playing = null;
       removeEventListener('keydown', keys, true);
       stage.perform(null);
