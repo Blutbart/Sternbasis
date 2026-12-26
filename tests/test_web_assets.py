@@ -588,13 +588,13 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
           run(6); const all = [...heard];
           t = 0; voice.begin(); heard.length = 0; t = 1; run(1); voice.begin(); t = 2.9; run(0.05); const jumped = [...heard];
           voice.end();
-          return { before, held, after, all, jumped, slowest, level, asked, pace: [paceFor(5, 0), paceFor(5, 2), paceFor(2, 3.85), paceFor(0.1, 9)] };
+          return { before, held, after, all, jumped, slowest, level, asked, pace: [paceFor(5, 0), paceFor(5, 2), paceFor(2, 4.2), paceFor(0.1, 9)] };
         })()""")
         self.assertEqual((out["before"], out["held"]), (0, True))
         self.assertEqual([one[0] for one in out["all"] if one != "still"], ["a.mp3", "a.mp3", "c.mp3"], "angehalten, fortgesetzt, dann der Satz mit eigenem Wortlaut")
         self.assertEqual(out["all"][0], ["a.mp3", 0])
         self.assertGreater(next(one for one in out["all"][1:] if one != "still")[1], 1, "nach der Pause geht es mitten im Satz weiter")
-        self.assertLessEqual(out["after"][0], 3, "der Text steht noch, wenn der Satz zu Ende ist")
+        self.assertLessEqual(out["after"][0], 3.2, "nur der Nachhall klingt länger, als der Text steht")
         self.assertFalse(out["after"][1])
         self.assertEqual(out["jumped"], [["a.mp3", 0], "still"], "für den Rest eines Texts fängt kein Satz mehr an")
         self.assertGreaterEqual(out["slowest"], 0.4)

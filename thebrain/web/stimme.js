@@ -3,7 +3,7 @@
 import { openAudio } from './ton.js';
 
 const LOUD = 0.9, AHEAD = 3; // so viele Sätze liegen schon bereit, bevor sie dran sind
-const SLOWEST = 0.5, BREATH = 0.15; // so langsam darf das Bild höchstens werden, und so viel Luft bleibt nach einem Satz
+const SLOWEST = 0.5, FADING = 0.2; // so langsam darf das Bild höchstens werden, und so viel vom Nachhall darf in die Pause danach klingen
 
 let book = null; // Wortlaut → [Datei, Sekunden]
 const load = () => (book ??= fetch('/static/stimme/stimme.json').then((answer) => {
@@ -19,7 +19,7 @@ export const turnAt = (lines, t) => lines.findIndex(([from, to]) => t >= from &&
 export const wordsOf = ([, , text, aloud = text]) => aloud;
 
 /** Wie schnell das Bild laufen darf, damit ein Satz zu Ende gesprochen ist, bevor sein Text verschwindet. room: Sekunden im Bild, rest: Sekunden der Aufnahme */
-export const paceFor = (room, rest) => (rest <= 0 ? 1 : Math.min(1, Math.max(SLOWEST, room / (rest + BREATH))));
+export const paceFor = (room, rest) => (rest <= FADING ? 1 : Math.min(1, Math.max(SLOWEST, room / (rest - FADING))));
 
 /** Macht die Stimme an. null, wenn der Browser keinen Ton hat. complain(Meldung): falls die Aufnahmen fehlen */
 export function createVoice(complain) {
