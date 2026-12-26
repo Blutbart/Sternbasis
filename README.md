@@ -22,7 +22,7 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 - **Frag dein Brain:** Claude liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
 - **Regeln:** Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet. Die App prüft, ob Claude sie findet und ob sie sich widersprechen.
 - **Wochenlauf:** Claude prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo es nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
-- **Ereignisse:** Sechs Rundflüge erklären, was Regeln, Wochenlauf, Sicherungen, Skills und MCP-Server sind, einzeln oder als große Reise. Im Alltag zeigen kurze Szenen, wenn wirklich etwas geschieht. Beides lässt sich überspringen oder abschalten.
+- **Ereignisse:** Sechs Rundflüge erklären, was Regeln, Wochenlauf, Sicherungen, Skills und MCP-Server sind, einzeln oder als große Reise. Auf Wunsch liest eine ruhige Stimme vor. Im Alltag zeigen kurze Szenen, wenn wirklich etwas geschieht. Beides lässt sich überspringen oder abschalten.
 - **Zeitreise:** Die Station wächst von der ersten Seite bis heute.
 - **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort. Du wählst, welche Brains ein Gerät sieht.
 - **Auf der NAS:** Auf Wunsch läuft der Kern in Docker auf deiner NAS. Dann gehen iPhone, iPad und Wochenlauf ohne laufenden Mac. So geht es: [nas/README.md](nas/README.md).
