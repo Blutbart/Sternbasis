@@ -563,6 +563,59 @@ globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? 
         self.assertEqual((out["off"], out["rest"], out["silent"]), (0, [0] * 5, None))
         self.assertEqual((out["lights"], out["late"], out["sparks"]), ([0, 0, 1, 0, 0, 1], 0, [1, 0, 0, 1]))
 
+    def test_the_voice_follows_the_story(self):
+        """Ein Satz je Zeile, beim Anhalten Pause an derselben Stelle, beim Springen Stille. Das Bild wartet auf das Satzende. Ohne Aufnahme bleibt es still."""
+        out = self.run_js("stimme.js", "createVoice, paceFor", """await (async () => {
+          const node = (more = {}) => ({ gain: { value: 1, setTargetAtTime() {} }, connect: (to) => to, getFloatTimeDomainData: (wave) => wave.fill(0.1), ...more }), heard = [], asked = [];
+          let audio;
+          globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+          globalThis.removeEventListener = () => {};
+          globalThis.AudioContext = class {
+            constructor() { audio = this; this.state = 'running'; this.currentTime = 0; }
+            createGain() { return node(); } createAnalyser() { return node(); }
+            createBufferSource() { const s = node({ start: (_, from) => heard.push([s.buffer.name, +from.toFixed(1)]), stop: () => heard.push('still') }); return s; }
+            decodeAudioData(name) { return Promise.resolve({ name, duration: 3.6 }); }
+            resume() { return Promise.resolve(); } suspend() { return Promise.resolve(); } close() { return Promise.resolve(); }
+          };
+          globalThis.fetch = (path) => { asked.push(path); return Promise.resolve({ ok: true, json: () => Promise.resolve({ Eins: ['a', 4], Laut: ['c', 4] }), arrayBuffer: () => Promise.resolve(path.split('/').at(-1)) }); };
+          const lines = [[1, 3, 'Eins'], [4, 6, 'Zwei'], [7, 9, '99 Skills', 'Laut']], voice = createVoice(() => {}), breath = () => new Promise((done) => setTimeout(done, 5));
+          let t = 0, slowest = 1, last = 0;
+          const run = (seconds, paused = false) => { for (let i = 0; i < seconds * 100; i++) { const pace = voice.follow(t, paused); slowest = Math.min(slowest, pace); if (voice.speaks) last = t; audio.currentTime += 0.01; if (!paused) t += 0.01 * pace; } };
+          voice.begin(lines);
+          audio.state = 'suspended'; run(0.5); const before = heard.length; audio.state = 'running';
+          run(0.1); await breath(); run(0.1); await breath();
+          run(2); const mid = t, level = voice.level(); run(3, true); const held = t === mid; run(2.4); const after = [last, voice.speaks];
+          run(6); const all = [...heard];
+          t = 0; voice.begin(); heard.length = 0; t = 1; run(1); voice.begin(); t = 2.9; run(0.05); const jumped = [...heard];
+          voice.end();
+          return { before, held, after, all, jumped, slowest, level, asked, pace: [paceFor(5, 0), paceFor(5, 2), paceFor(2, 4.2), paceFor(0.1, 9)] };
+        })()""")
+        self.assertEqual((out["before"], out["held"]), (0, True))
+        self.assertEqual([one[0] for one in out["all"] if one != "still"], ["a.mp3", "a.mp3", "c.mp3"], "angehalten, fortgesetzt, dann der Satz mit eigenem Wortlaut")
+        self.assertEqual(out["all"][0], ["a.mp3", 0])
+        self.assertGreater(next(one for one in out["all"][1:] if one != "still")[1], 1, "nach der Pause geht es mitten im Satz weiter")
+        self.assertLessEqual(out["after"][0], 3.2, "nur der Nachhall klingt länger, als der Text steht")
+        self.assertFalse(out["after"][1])
+        self.assertEqual(out["jumped"], [["a.mp3", 0], "still"], "für den Rest eines Texts fängt kein Satz mehr an")
+        self.assertGreaterEqual(out["slowest"], 0.4)
+        self.assertTrue(0 < out["level"] <= 1)
+        self.assertEqual(out["pace"], [1, 1, 0.5, 0.5])
+        self.assertEqual(sorted(out["asked"]), ["/static/stimme/a.mp3", "/static/stimme/c.mp3", "/static/stimme/stimme.json"])
+
+    def test_every_sentence_has_its_recording(self):
+        """Wer einen Text ändert, braucht eine neue Aufnahme (werkzeuge/stimme/LIESMICH.md). Sonst bliebe die Stimme an dieser Stelle stumm."""
+        shutil.copy(WEB.parent.parent / "werkzeuge" / "stimme" / "saetze.mjs", self.web / "saetze.mjs")
+        lines = json.loads(self.node(self.web / "saetze.mjs", self.web, WEB / "sternenbasis"))
+        book, files = json.loads((WEB / "stimme" / "stimme.json").read_text(encoding="utf-8")), {p.stem: p.stat().st_size for p in (WEB / "stimme").glob("*.mp3")}
+        self.assertEqual({line["text"]: line["id"] for line in lines}, {text: name for text, (name, _) in book.items()})
+        self.assertEqual(set(files), {name for name, _ in book.values()})
+        self.assertGreater(min(files.values()), 4000)
+        self.assertLess(sum(files.values()), 10_000_000)
+        for line in lines:
+            length = book[line["text"]][1]
+            self.assertLessEqual(length, 1.8 * line["platz"], f"zu lang für sein Bild: {line['text']}")
+            self.assertGreater(length, len(line["text"]) / 25, f"abgeschnitten: {line['text']}")
+
     def test_every_skill_brings_its_guide(self):
         """Die Fachleute: höchstens acht eigene Skills, beschriebene zuerst, lange Texte gekürzt. Offen ist beim Lesen nur die Anleitung, die passt."""
         out = self.play("""const { loadExperts } = await import('./fachleute.js'), own = (n, desc = 'Kann etwas.') => Array.from({ length: n }, (_, i) => ({ kind: 'skill', name: 'skill-' + i, origin: 'Persönlich', desc: i ? desc : '' }));

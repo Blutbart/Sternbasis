@@ -132,6 +132,8 @@ class AnswerTests(ServerBase):
     def test_model_comes_packed(self):
         r, data = self.c.ask("GET", "/static/sternenbasis/mond.webp")
         self.assertEqual((r.status, r.getheader("Content-Type"), data[8:12]), (200, "image/webp", b"WEBP"))
+        r, data = self.c.ask("GET", f"/static/stimme/{next((server.WEB_DIR / 'stimme').glob('*.mp3')).name}")
+        self.assertEqual((r.status, r.getheader("Content-Type"), r.getheader("Content-Length")), (200, "audio/mpeg", str(len(data))))
         r, data = self.c.ask("GET", "/static/sternenbasis/station.bin.gz")
         self.assertEqual((r.getheader("Content-Encoding"), r.getheader("Content-Type")), ("gzip", "application/octet-stream"))
         self.assertGreater(len(gzip.decompress(data)), len(data))

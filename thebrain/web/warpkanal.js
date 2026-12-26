@@ -72,7 +72,7 @@ export function loadChannels(servers, shape) {
   const own = [...new Map((servers ?? []).map((s) => [s.name.toLowerCase(), s])).values()], list = (own.length ? own : EXAMPLES).slice(0, MOST), lanes = list.map((_, i) => laneOf(GATES[i], i)), [hero] = lanes;
   const count = NUMBERS[own.length] ?? String(own.length), said = !servers ? 'So sieht das mit vier Diensten aus. Jeder bekommt seinen eigenen Kanal.' : !own.length ? 'Noch hast du keine Verbindung. Mit vier Diensten sähe das so aus.'
     : own.length === 1 ? 'Eine Verbindung hast du. Kommen mehr dazu, bekommt jede ihren eigenen Kanal.' : `Du hast ${count} Verbindungen. ${own.length > MOST ? 'Sechs davon siehst du hier.' : 'Jede bekommt ihren eigenen Kanal.'}`;
-  const lines = LINES.map(([from, to, text]) => [from, to, text || said]);
+  const aloud = NUMBERS[own.length] === undefined ? 'Du hast eine ganze Menge Verbindungen. Sechs davon siehst du hier.' : undefined, lines = LINES.map(([from, to, text]) => (text ? [from, to, text] : [from, to, said, aloud]));
 
   // Weg der Frage: vom Kern zum Tor und durch den Kanal hinaus
   let seat = shape.seat(0);

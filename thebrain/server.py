@@ -32,7 +32,8 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
 FILE_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"   # Dateien aus dem Ordner führen nichts aus
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-                ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp"}
+                ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
+                ".mp3": "audio/mpeg"}
 CATCH_UP_EVERY = timedelta(minutes=1)
 START_PLACES = {"eingang": "/#/eingang?klein"}   # wohin die App nach der Anmeldung springen darf
 JSON_MAX = 1024 * 1024

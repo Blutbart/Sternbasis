@@ -83,14 +83,14 @@ export function blink(s, seed = 0) {
   const n = Math.floor(s / 3.4), at = 0.5 + 2.2 * hash(n + seed), d = s - n * 3.4 - at;
   return 1 - smooth(-0.10, 0, d) * (1 - smooth(0.05, 0.22, d));
 }
-/** Beim Reden flackert sein Licht im Takt der Silben */
-const voice = (s) => 0.5 + 0.5 * Math.sin(s * 17 + 2.2 * Math.sin(s * 5.3)) * Math.sin(s * 6.1 + 1.3);
+/** Ohne Stimme flackert sein Licht beim Reden im Takt gedachter Silben (0 bis 1) */
+export const syllables = (s) => 0.5 + 0.5 * Math.sin(s * 17 + 2.2 * Math.sin(s * 5.3)) * Math.sin(s * 6.1 + 1.3);
 
-/** Der Lotse zur Sekunde t. moods: [[Sekunde, Name], …], looks: [[Sekunde, [drehen, nicken, neigen]], …], twists siehe twistAt, talks: Redet er gerade?
+/** Der Lotse zur Sekunde t. moods: [[Sekunde, Name], …], looks: [[Sekunde, [drehen, nicken, neigen]], …], twists siehe twistAt, says: wie laut er gerade redet, 0 bis 1.
  *  Liefert Schiffe und Lichter für den Zustand eines Ereignisses (schauspiel.js). */
-export function pilotAt({ matrix, moods, looks, twists = [], here = 1, talks = false, seed = 0, t, s }) {
+export function pilotAt({ matrix, moods, looks, twists = [], here = 1, says = 0, seed = 0, t, s }) {
   const [open, iris, glow] = between(moods.map(([at, name]) => [at, [MOODS[name].open, MOODS[name].iris, MOODS[name].glow]]), t, TAKES);
-  const slow = between(looks, t, 1.5), quick = between(looks, t, 0.55), says = talks ? voice(s) : 0; // erst schaut das Auge, dann folgt der Würfel
+  const slow = between(looks, t, 1.5), quick = between(looks, t, 0.55); // erst schaut das Auge, dann folgt der Würfel
   const yaw = slow[0] + 0.05 * Math.sin(s * 0.7 + seed), nod = slow[1] + 0.035 * Math.sin(s * 1.1 + seed), lean = slow[2] + 0.03 * Math.sin(s * 0.5);
   const body = both(spin([0, 1, 0], yaw), both(spin([1, 0, 0], nod), spin([0, 0, 1], lean))), k = Math.hypot(matrix[0], matrix[1], matrix[2]);
   const gaze = [0.8 * (quick[0] - slow[0]) + 0.05 * Math.sin(s * 0.43 + seed * 3), -0.8 * (quick[1] - slow[1]) + 0.04 * Math.sin(s * 0.61)].map((v) => Math.min(0.5, Math.max(-0.5, v)));

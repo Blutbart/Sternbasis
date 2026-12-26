@@ -1,6 +1,6 @@
 // Die Reise verbindet alle Ereignisse. Hier stehen Begrüßung, Zwischenstücke und Abschied, geführt vom Lotsen, einem kleinen Würfel (lotse.js).
 import { cross, plus, smooth, times, within } from './film.js';
-import { pilotAt } from './lotse.js';
+import { pilotAt, syllables } from './lotse.js';
 import { createStory } from './schauspiel.js';
 import { placed } from './schiffe.js';
 
@@ -16,10 +16,10 @@ function scene({ long, lines, shots, angle, r, y, size, facing = 0, moods, looks
   const place = (shot, v) => (shot.own ? within(still, v) : v), talking = (t) => lines.some(([from, , text]) => t > from + 0.1 && t < from + 0.4 + text.length * 0.052); // so lange braucht er für den Satz
   return createStory({
     long, hold: long + 1, chapters: [{ at: 0, name: 'Der Lotse' }], lines, shots: sharp, light: angle + 0.25, place, pages,
-    state(t, more) {
+    state(t, more, _, loud) {
       const s = t + more, here = smooth(...comes, t) * (goes ? 1 - smooth(...goes, t) : 1), frame = { middle, reach: 1.6 * size * METER }, light = lamps(t);
       if (here <= 0) return { frame, ...light };
-      const pilot = pilotAt({ matrix: matrix(s), moods, looks, twists, here, talks: talking(t), seed: angle * 7, t, s });
+      const pilot = pilotAt({ matrix: matrix(s), moods, looks, twists, here, says: loud ?? Number(talking(t)) * syllables(s), seed: angle * 7, t, s });
       return { ...pilot, frame, ...light, flares: [...pilot.flares, ...(light.flares ?? [])] };
     },
   });

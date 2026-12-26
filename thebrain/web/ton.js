@@ -1,6 +1,6 @@
 // Leise Geräusche zu den Ereignissen, ab Werk aus. Nichts davon ist aufgenommen: Der Browser rechnet alles aus Rauschen und einfachen Tönen.
 // Was zu hören ist, folgt dem Bild: Triebwerke in der Nähe rauschen, Lichter klingen, wenn sie ankommen.
-const SCALE = [440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5], LOUD = 0.5;
+const SCALE = [440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5], LOUD = 0.5, BEHIND = 0.4;
 const limit = (x) => Math.min(1, Math.max(0, x));
 const farFrom = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -34,11 +34,29 @@ export function newsOf(state, seen) {
   return news.slice(0, 4); // mehr auf einmal wäre nur Lärm
 }
 
-/** Macht den Ton an. null, wenn der Browser keinen hat. */
-export function createSound() {
+/** Ein Anschluss an den Lautsprecher: { audio, close(Sekunden zum Ausklingen) }. null, wenn der Browser keinen Ton hat.
+ *  Ohne Berührung schweigt der Browser, und im Hintergrund soll nichts weiterlaufen. */
+export function openAudio() {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (!Context) return null;
-  const audio = new Context(), seen = new Map(), layers = {}, master = audio.createGain(), press = audio.createDynamicsCompressor(), floor = audio.createBiquadFilter();
+  const audio = new Context(), calls = [[document, 'visibilitychange'], [window, 'pointerdown'], [window, 'keydown']];
+  const care = () => { if (document.hidden) audio.suspend().catch(() => {}); else audio.resume().catch(() => {}); };
+  for (const [at, type] of calls) at.addEventListener(type, care, true);
+  care();
+  return {
+    audio,
+    close(after) {
+      for (const [at, type] of calls) at.removeEventListener(type, care, true);
+      setTimeout(() => audio.close().catch(() => {}), after * 1000);
+    },
+  };
+}
+
+/** Macht den Ton an. null, wenn der Browser keinen hat. */
+export function createSound() {
+  const line = openAudio();
+  if (!line) return null;
+  const { audio } = line, seen = new Map(), layers = {}, master = audio.createGain(), press = audio.createDynamicsCompressor(), floor = audio.createBiquadFilter();
   master.gain.value = 0;
   floor.type = 'highpass'; // ganz tiefes Rumpeln hört niemand, es kostet nur Lautstärke
   floor.frequency.value = 38;
@@ -109,25 +127,19 @@ export function createSound() {
     setTimeout(() => g.disconnect(), 1800);
   }
 
-  // Ohne Berührung schweigt der Browser, und im Hintergrund soll nichts weiterbrummen
-  const care = () => { if (document.hidden) audio.suspend().catch(() => {}); else audio.resume().catch(() => {}); };
-  const calls = [[document, 'visibilitychange'], [window, 'pointerdown'], [window, 'keydown']];
-  for (const [at, type] of calls) at.addEventListener(type, care, true);
-  care();
   return {
-    /** Nach jedem Bild. still: angehalten, dann bleibt nur das Summen */
-    follow(state, eye, still) {
+    /** Nach jedem Bild. still: angehalten, dann bleibt nur das Summen. low: Gerade spricht jemand, dann treten die Geräusche zurück */
+    follow(state, eye, still, low = false) {
       const at = audio.currentTime, mix = mixOf(state, eye);
-      master.gain.setTargetAtTime(still ? LOUD * 0.35 : LOUD, at, 0.5);
+      master.gain.setTargetAtTime(LOUD * (still ? 0.35 : low ? BEHIND : 1), at, low ? 0.15 : 0.5);
       for (const [name, { g, value }] of Object.entries(layers)) g.gain.setTargetAtTime(still ? 0 : value * mix[name], at, 0.25);
       const news = newsOf(state, seen);
       if (!still) news.forEach(once);
     },
     /** Klingt aus und gibt alles frei */
     end() {
-      for (const [at, type] of calls) at.removeEventListener(type, care, true);
       master.gain.setTargetAtTime(0, audio.currentTime, 0.12);
-      setTimeout(() => audio.close().catch(() => {}), 700);
+      line.close(0.7);
     },
   };
 }

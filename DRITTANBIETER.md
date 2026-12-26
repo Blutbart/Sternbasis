@@ -2,6 +2,8 @@
 
 Sternbasis selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Der Quellcode nutzt nur die Python-Standardbibliothek, eigene Oberflächen-Dateien ohne Fremdbibliotheken und die Swift-Hülle mit den Systembibliotheken von macOS. Im Repository liegt kein fremder Code.
 
+Die Stimme des Lotsen (`thebrain/web/stimme/`) ist künstlich. Die Aufnahmen hat das Sprachmodell Qwen3-TTS (Apache License 2.0) erzeugt. Auch die Stimme selbst hat es nach einer Beschreibung entworfen, sie ahmt keinen bestimmten Menschen nach. Das Modell liegt nicht bei und wird von der App nicht gebraucht.
+
 In das fertige App-Paket kommt zusätzlich eine Python-Laufzeit. Sie behält ihre eigenen Lizenzen:
 
 | Baustein | Lizenz | Hinweis |

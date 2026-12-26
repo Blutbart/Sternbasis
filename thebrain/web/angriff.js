@@ -145,12 +145,12 @@ export function fitRules(fields, extra = []) {
   const holes = fields.flatMap((f, i) => (f.there ? [] : [i + 1])), cards = fields.map((f) => [f.there ? { nr: f.nr, title: f.title, text: f.text } : { nr: '', title: 'Hier fehlt eine Regel', text: `„${f.title}“ Unter „Regeln“ kannst du sie ergänzen.` }]);
   const order = [OWN, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].filter((rule) => !holes.includes(rule)), special = extra.length && order[0] === OWN;
   if (order.length) extra.forEach((card, i) => cards[order[i % order.length] - 1].push(card));
-  const says = (rule, word) => (fields[rule - 1].text ?? '').toLowerCase().includes(word), change = (from, line) => { lines[lines.findIndex((l) => l[0] === from)][2] = line; };
+  const says = (rule, word) => (fields[rule - 1].text ?? '').toLowerCase().includes(word), change = (from, ...line) => lines[lines.findIndex((l) => l[0] === from)].splice(2, 2, ...line);
   const lines = LINES.map((l) => [...l]), own = fields.some((f) => f.text);
   if (holes.length) {
     change(24.4, holes.length === 12 ? 'Dafür gäbe es Regeln. Du hast noch keine. Mutig.' : `Dafür hast du Regeln. ${COUNT[12 - holes.length]} von zwölf Feldern ${holes.length === 11 ? 'steht' : 'stehen'}, der Rest ist Zuversicht.`);
     change(66.2, 'Sieh dich um. Klick ein Feld an. Oder ein Loch.');
-  } else if (extra.length) change(24.4, `Dafür hast du Regeln. Zwölf Felder, verstärkt durch ${extra.length === 1 ? 'eine eigene' : `${COUNT[extra.length]?.toLowerCase() ?? extra.length} eigene`}.`);
+  } else if (extra.length) change(24.4, `Dafür hast du Regeln. Zwölf Felder, verstärkt durch ${extra.length === 1 ? 'eine eigene' : `${COUNT[extra.length]?.toLowerCase() ?? extra.length} eigene`}.`, COUNT[extra.length] ? undefined : 'Dafür hast du Regeln. Zwölf Felder, verstärkt durch viele eigene.');
   if (own && !says(9, 'archiv')) change(38.6, 'Abgeprallt. Gelöscht wird hier nichts.');
   if (own && !says(10, 'original')) change(46.0, 'Netter Versuch. So etwas wird hier nicht aufgeschrieben.');
   if (own && !says(11, 'ungeprüft')) change(53.6, 'Ohne Quelle kommt hier nichts durch.');
@@ -183,7 +183,7 @@ export async function loadAttack(rules) {
   const files = await loadCube(), { holes, lines, cards, first } = fitRules(rules?.fields ?? TITLES.map((title, i) => ({ nr: i + 1, title, text: '', there: true })), rules?.extra);
   let cube = null, chosen = 0;
   return {
-    long: LONG, hold: HOLD, chapters: CHAPTERS, light: Math.atan2(ASIDE[0], ASIDE[2]) + 0.35,
+    long: LONG, hold: HOLD, chapters: CHAPTERS, lines, light: Math.atan2(ASIDE[0], ASIDE[2]) + 0.35,
     camera: cameraAt, line: (t) => lineAt(lines, t), attack: attackAt, cards: (rule, open) => (open ? cards[rule - 1] : [first(rule)]).map((card) => ({ ...card, kind: card.nr && `Regel ${card.nr}` })), spot: paneSpot, pick: ruleAt,
     make(tools) {
       cube = createCube(tools, files, stateAt(0, 0, holes));
