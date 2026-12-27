@@ -170,6 +170,7 @@ class PulseTests(ApiBase):
             "started": run["started"], "checking": False, "step": "Ändert wiki/technik/ofen.md",
             "read": ["Haus/wiki/dach"], "changed": ["Haus/wiki/technik/ofen"]}])
         self.assertEqual(pulse["waiting"], [{"vault": "ablage", "brain": "Haus", "count": 1, "grund": ""}])
+        self.assertEqual(pulse["ki"], "claude", "stellt jemand am Mac um, merkt es das iPhone")
         self.assertNotIn("da", pulse, "ob das Programm der KI bereitliegt, geht kein Gerät etwas an")
         self.assertIs(self.get("/api/pulse")["da"], self.get("/api/app")["ki"]["da"])
 

@@ -2,6 +2,7 @@
 import base64
 import dataclasses
 import hashlib
+import http.client
 import io
 import tarfile
 import tempfile
@@ -162,6 +163,16 @@ class KeepingTests(Base):
         self.assertEqual(set(seen[:-1]), {"Der Container konnte es nicht laden: kein Netz. Er versucht es weiter."})
         self.assertEqual([line.split(":")[0] for line in said], ["ERROR", "ERROR", "INFO"])
         self.assertTrue(self.program.ready(self.home))
+
+    def test_an_answer_that_is_none(self):
+        """Das WLAN im Hotel schickt erst seine Anmeldeseite, oder die Verbindung bricht mitten im Paket ab."""
+        def fetch(url, timeout):
+            self.asked.append(url)
+            if len(self.asked) < 3:
+                raise (http.client.BadStatusLine("Bitte anmelden"), http.client.IncompleteRead(b"x", 9))[len(self.asked) - 1]
+            return self.fetch(url, timeout)
+        seen, _ = self.keep(lambda: self.program, fetch, 1 + (60 + 600) // laden.LOOK)
+        self.assertEqual((len(self.asked), seen[-1]), (4, ""))
 
     def test_without_a_network_it_tries_every_minute(self):
         """Am Mac wartet jemand vor dem Bildschirm. Eine Stunde Pause nach einem Zug durch den Tunnel wäre zu lang."""

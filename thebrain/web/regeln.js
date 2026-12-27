@@ -57,7 +57,8 @@ export async function openRules(room, { alive }) {
 
   async function accept() {
     const undo = inVault('undo'), done = await post(inVault('rules/write'), { id: proposal.id });
-    proposal = kept.at = null;
+    proposal = null;
+    Object.assign(kept, { at: null, text: '', old: '' });
     await refresh();
     notify('Übernommen.', ['Rückgängig', async () => {
       const { geblieben } = await post(undo, { backup: done.backup, files: Object.fromEntries(done.files.map((f) => [f.path, f.fp])) });

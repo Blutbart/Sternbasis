@@ -4,7 +4,7 @@ import struct
 import unicodedata
 import unittest
 
-from thebrain import pruefung, sperren
+from thebrain import sperren
 from thebrain.scan import rule_matcher
 
 NFD = lambda text: unicodedata.normalize("NFD", text)
@@ -58,6 +58,12 @@ class WriteTests(unittest.TestCase):
                     "wiki/tafel.canvas", "wiki/.versteckt.md", "wiki/.obsidian/app.json", "wiki/technik/.git/config"):
             self.assertTrue(self.locked(rel), rel)
 
+    def test_no_instructions_in_the_wiki(self):
+        """CLAUDE.local.md läse Claude Code beim nächsten Mal als Anweisung. „claude.md“ kann eine Seite über Claude sein."""
+        for rel in ("wiki/CLAUDE.local.md", "wiki/technik/claude.local.md"):
+            self.assertTrue(self.locked(rel), rel)
+        self.assertFalse(self.locked("wiki/technik/claude.md"))
+
 
 class ReadTests(unittest.TestCase):
     def hidden(self, rel, rules, brain=""):
@@ -75,13 +81,13 @@ class ReadTests(unittest.TestCase):
     def test_the_same_as_everywhere_else(self):
         """Was die App selbst nicht einliest (scan.rule_matcher), ist auch für Claude gesperrt, und umgekehrt."""
         rules = ("Haus/Privat/", "raw/privat/", "/Haus/wiki/geheim.md", "Privat", "Privat/**", "**/Privat/", "Haus/**/Alt/", "raw/*.pdf",
-                 "Priv*/", "Notizen (alt)/", "./Privat/", "*.tmp.md", "/Haus/raw/")
+                 "Priv*/", "privat/", "/haus/WIKI/alt/", "Notizen (alt)/", "./Privat/", "*.tmp.md", "/Haus/raw/")
         paths = ("Privat/a.md", "wiki/Privat/tief/a.md", "raw/privat/a.md", "raw/a.md", "raw/scan.pdf", "raw/tief/scan.pdf", "wiki/geheim.md",
                  "wiki/tief/geheim.md", "wiki/Alt/a.md", "wiki/tief/Alt/a.md", "Notizen (alt)/a.md", "wiki/x.tmp.md", "wiki/start.md")
         for brain in ("Haus", ""):
             for rule in rules:
                 for rel in paths:
-                    inside = rule_matcher([pruefung.key(rule)])(pruefung.key(f"{brain}/{rel}" if brain else rel))
+                    inside = rule_matcher([rule])(f"{brain}/{rel}" if brain else rel)
                     self.assertEqual(self.hidden(rel, [rule], brain), inside, (brain, rule, rel))
 
     def test_what_they_hide(self):
@@ -94,7 +100,7 @@ class ReadTests(unittest.TestCase):
     def test_special_characters(self):
         """Klammern beenden die Regel oder bedeuten eine Auswahl, deshalb steht dort „?“ für ein beliebiges Zeichen."""
         self.assertEqual(sperren.hidden(["Notizen (alt)/", "/a[1]/b#c/", "$x/"], ""),
-                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/a?/b?c/**", "/**/?x/**"])
+                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/a?/b?c/**", f"/a?{sperren._MARK}/b?c/**", "/**/?x/**"])
         self.assertIn("/**/?*.md", sperren.hidden(["[!a]*.md"], ""))
         self.assertTrue(self.hidden("wiki/Notizen (alt)/x.md", ["Notizen (alt)/"]))
 
@@ -105,6 +111,21 @@ class ReadTests(unittest.TestCase):
         for name in ("Entwürfe", NFD("Entwürfe")):
             self.assertTrue(self.hidden(f"wiki/{name}/x.md", ["Entwürfe/"]))
         self.assertEqual(sperren.hidden(["/Küche/wiki/Alt/"], "Küche"), ["/wiki/Alt/**"])
+        self.assertEqual(sperren.hidden(["/küche/wiki/Alt/"], "Küche"), ["/wiki/Alt/**"])
+
+    def test_every_folder_can_have_its_own_spelling(self):
+        """Der obere Ordner kam vom Mac, den unteren hat die NAS angelegt."""
+        for upper in ("Verträge", NFD("Verträge")):
+            for lower in ("Löhne", NFD("Löhne")):
+                self.assertTrue(self.hidden(f"wiki/{upper}/{lower}/x.md", ["Verträge/Löhne/"]))
+
+    def test_one_sign_can_be_two(self):
+        for rule, names, free in (("B?ro/", ("Büro", NFD("Büro"), "Bäro"), "Bistro"), ("B[uü]ro/", ("Buro", NFD("Büro")), "Bistro"),
+                                  ("? Akten/", ("🗂 Akten", "x Akten"), "Akten"), ("Müll/", (NFD("Müll"),), "Modell")):
+            for name in names:
+                self.assertTrue(self.hidden(f"wiki/{name}/x.md", [rule]), (rule, name))
+            self.assertFalse(self.hidden(f"wiki/{free}/x.md", [rule]), (rule, free))
+        self.assertLess(len(sperren.hidden(["?" * 30 + "/"], "")), 5, "sonst wären es Milliarden")
 
 
 if __name__ == "__main__":

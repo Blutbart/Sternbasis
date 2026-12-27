@@ -110,7 +110,9 @@ class AskTests(Base):
                              ("The model does not exist", "model"), ("unexpected status 503: overloaded", "busy"),
                              ("We’re currently experiencing high demand, which may cause temporary errors.", "busy"),
                              ("workspace routing discovery failed", "offline"), ("stream disconnected before completion", "offline"),
-                             ("Your refresh token was revoked. Please log out and sign in again.", "login"), ("etwas anderes", "")):
+                             ("Your refresh token was revoked. Please log out and sign in again.", "login"),
+                             ("Your workspace is out of credits.", "limit"), ("You've reached your spend cap", "limit"),
+                             ("Upgrade to Plus to use Codex with your ChatGPT plan.", "plan"), ("etwas anderes", "")):
             self.assertEqual(codex.explain(text)[0], reason, text)
         on_nas(self)
         self.assertIn("Ist die NAS online?", codex.explain("Connection failed")[1])
@@ -217,6 +219,18 @@ class RunTests(Base):
             self.assertEqual({p.name for p in self.workplaces()}, {"belegt", place.name})
         self.assertEqual(stat.S_IMODE(place.stat().st_mode), 0o700)
         codex._clear(place)
+
+    def test_a_second_core_leaves_the_run_alone(self):
+        """App und Entwicklung laufen manchmal zugleich mit demselben Datenordner. Der zweite Kern räumt nur auf, was niemandem gehört."""
+        place = codex._workplace(self.home)
+        code = f"from thebrain import codex; codex.end_old({str(self.home)!r}); print(codex._workplace({str(self.home)!r}).name)"
+        second = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual({p.name for p in self.workplaces()}, {place.name, second})
+        self.assertFalse((place / werkbank.STOP).exists())
+        self.assertTrue(codex._quiet(self.home / "codex/lauf" / second, codex.KERN), "der zweite Kern ist zu Ende")
+        codex._clear(place)
+        codex._clear(codex._workplace(self.home))
+        self.assertEqual(self.workplaces(), [], "was er liegen ließ, geht beim nächsten Lauf")
 
     def test_after_a_crash_the_old_run_writes_nothing(self):
         """Die App stürzt ab und startet neu. Codex von damals lebt vielleicht noch und denkt gerade nach."""

@@ -216,10 +216,10 @@ def tick(home, clock, launch, opened: datetime, lookup=None, busy=None) -> list:
 def _corrections(root: Path, vault, brain: str) -> tuple:
     """(Text für den Auftrag, {Kennung: Seite}) der offenen Korrekturen in diesem Brain."""
     prefix, lines, ids = f"{brain}/" if brain else "", [], {}
-    there = lambda rel: "" if (root / rel).is_file() else None
-    hidden = rule_matcher([key(r) for r in config.effective_exclude(vault)])
+    there = lambda rel: "" if config.on_disk(root / rel).is_file() else None
+    hidden = rule_matcher(config.effective_exclude(vault))
     for group in comments.list_all(root, vault.comment_dir, "offen", there)["groups"]:
-        if group["missing"] or not group["note"].startswith(prefix) or hidden(key(group["note"])):
+        if group["missing"] or not group["note"].startswith(prefix) or hidden(group["note"]):
             continue        # Aus einer gesperrten Seite kommt auch kein Zitat in den Auftrag.
         for c in group["comments"]:
             if c["id"] in ids or len(ids) >= CORRECTIONS_MAX:

@@ -10,6 +10,7 @@ Neue Fassung eintragen: „npm view @anthropic-ai/claude-code-linux-x64@<Version
 """
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -147,7 +148,7 @@ def keep(home, done: threading.Event, wanted, fetch=urllib.request.urlopen, mach
             try:
                 log.info("%s %s liegt bereit: %s", program.title, program.version, program.load(home, machine, fetch))
                 program.problem, whole, failed = "", program, None
-            except (OSError, tarfile.TarError, KeyError, EOFError) as e:
+            except (OSError, http.client.HTTPException, tarfile.TarError, KeyError, EOFError) as e:
                 who, again_who = ort.wording("Die App", "Der Container"), ort.wording("Sie", "Er")
                 if offline := isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError):
                     program.problem = f"{who} erreicht {urlsplit(program.url).hostname} gerade nicht. {again_who} versucht es jede Minute wieder."

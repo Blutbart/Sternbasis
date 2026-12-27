@@ -142,7 +142,8 @@ _REASONS = (
     ("login", re.compile(r"\b401\b|unauthorized|not logged in|codex login|refresh token|sign in again|log ?in again|token .{0,40}expired", re.I),
      "ChatGPT ist nicht angemeldet, oder die Anmeldung gilt nicht mehr. Unter Einstellungen → KI meldest du dich neu an. Steht dort "
      "noch „Angemeldet“, klick zuerst auf „Abmelden“."),
-    ("limit", re.compile(r"usage limit|rate limit|\b429\b|quota", re.I), "Dein ChatGPT-Kontingent ist gerade aufgebraucht."),
+    ("limit", re.compile(r"usage limit|rate limit|\b429\b|quota|out of credits|spend cap", re.I), "Dein ChatGPT-Kontingent ist gerade aufgebraucht."),
+    ("plan", re.compile(r"to use codex with your chatgpt plan", re.I), "In deinem ChatGPT-Tarif ist Codex nicht enthalten."),
     ("model", re.compile(r"model.{0,120}(?:does not exist|not supported|not available|not found)|model_not_found", re.I),
      "Dieses Modell gibt es mit deinem Konto nicht. Wähl unter Einstellungen → KI ein anderes."),
     ("busy", re.compile(r"overloaded|at capacity|high demand|\b50[0234]\b", re.I), "ChatGPT ist gerade überlastet. Versuch es später noch einmal."),
@@ -161,8 +162,9 @@ def explain(text: str) -> tuple:
 
 
 # --- Arbeitsordner ------------------------------------------------------------------------------------------------------
-_mine: set = set()      # Ordner der Läufe, die gerade offen sind
+_mine: dict = {}        # Ordner der Läufe, die gerade offen sind → ihre Sperre. Stirbt der Kern, gibt das System sie frei.
 _lock = threading.Lock()
+KERN = "kern"           # Datei im Ordner des Laufs. Gesperrt: Sein Kern lebt noch, vielleicht ist es ein zweiter.
 
 
 def _workplace(home) -> Path:
@@ -170,11 +172,11 @@ def _workplace(home) -> Path:
     base = _private(Path(home) / "codex" / "lauf")
     with _lock:
         for old in base.iterdir():      # von einem harten Ende
-            if old.name not in _mine and _quiet(old):
+            if _quiet(old, KERN) and _quiet(old):
                 shutil.rmtree(old, ignore_errors=True)
-        folder = base / secrets.token_hex(8)
-        _mine.add(folder.name)
-    _private(folder)
+        folder = _private(base / secrets.token_hex(8))
+        held = _mine[folder.name] = open(folder / KERN, "w", encoding="utf-8")
+        fcntl.flock(held, fcntl.LOCK_EX)
     (folder / "leer").mkdir()
     return folder
 
@@ -182,7 +184,7 @@ def _workplace(home) -> Path:
 def end_old(home) -> None:
     """Beim Start: Stürzte die App mitten in einem Lauf ab, schreibt ein übrig gebliebenes Codex ab jetzt nichts mehr."""
     with _lock:
-        old = [p for p in (Path(home) / "codex" / "lauf").glob("*") if p.is_dir() and p.name not in _mine]
+        old = [p for p in (Path(home) / "codex" / "lauf").glob("*") if p.is_dir() and _quiet(p, KERN)]
     for folder in old:
         try:
             (folder / werkbank.STOP).touch()
@@ -190,10 +192,10 @@ def end_old(home) -> None:
             pass
 
 
-def _quiet(folder: Path) -> bool:
-    """Arbeitet in diesem Ordner keine Werkbank mehr?"""
+def _quiet(folder: Path, name: str = werkbank.BUSY) -> bool:
+    """Arbeitet in diesem Ordner keine Werkbank mehr? Mit KERN: Ist sein Kern nicht mehr da?"""
     try:
-        with open(folder / werkbank.BUSY, "r+", encoding="utf-8") as f:
+        with open(folder / name, "r+", encoding="utf-8") as f:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except FileNotFoundError:
         return True
@@ -214,7 +216,8 @@ def _clear(folder: Path, wait: float = CLOSE_WAIT) -> None:
     except OSError:
         pass
     with _lock:
-        _mine.discard(folder.name)
+        if held := _mine.pop(folder.name, None):
+            held.close()
 
 
 def _write_json(file: Path, data) -> str:

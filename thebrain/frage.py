@@ -82,7 +82,7 @@ def _folder(vault, brain: str) -> tuple:
     """(Startordner, Pfad davor)."""
     root = Path(vault.path)
     rel = "" if brain in ("", brains.FOLDER) else vw.check_folder(brain, known=True)
-    folder = root / rel if rel else root
+    folder = config.on_disk(root / rel) if rel else root
     if not folder.is_dir():
         raise FileNotFoundError("Den Ordner dieses Brains gibt es gerade nicht.")
     return folder, f"{rel}/" if rel else ""

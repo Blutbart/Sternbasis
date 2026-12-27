@@ -141,7 +141,7 @@ function aiPart(box, { alive }) {
   const point = (good, title, text, extra) => h(good ? 'li' : 'li.offen', icon(good ? 'check' : 'open'), h('div', h('b', title), text && h('p.leise', text), extra && h('div.reihe', extra)));
 
   /** Der gedrückte Knopf ist nach dem Neuzeichnen weg. Dann geht es mit der Tastatur beim nächsten weiter. */
-  const onward = () => status.contains(document.activeElement) || $('.reihe button', status)?.focus({ preventScroll: true });
+  const onward = () => document.activeElement === document.body && $('.reihe button', status)?.focus({ preventScroll: true });
 
   /** Sieht nach, ob Programm und Anmeldung da sind. Lädt noch etwas oder läuft die Anmeldung, schaut es gleich wieder nach. */
   async function check(quiet = false) {
@@ -150,8 +150,14 @@ function aiPart(box, { alive }) {
       seen = null;
       show(status, h('p.leise.arbeitet', 'Einen Moment.'));
     }
-    const wanted = app.info.ki.id, found = await post('/api/ki/check').catch((error) => ({ error: error.message }));
+    const wanted = app.info.ki.id;
+    let lost = false;
+    const found = await post('/api/ki/check').catch((error) => ((lost = true), { error: error.message }));
     if (!alive() || wanted !== app.info.ki.id) return;
+    if (lost && seen) { // eine Anfrage ging verloren: Was dasteht, gilt weiter, gleich noch einmal
+      timer = setTimeout(() => check(true), 2000);
+      return;
+    }
     if (found.id) app.info.ki = { id: found.id, name: found.name, programm: found.programm, da: found.da };
     if (found.laden && !found.laden.da || found.anmelden?.laeuft) timer = setTimeout(() => check(true), 2000);
     const before = seen, inside = status.contains(document.activeElement);

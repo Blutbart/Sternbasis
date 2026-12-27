@@ -10,6 +10,7 @@ export const app = {
   stage: null, // Station oder Liste
   runs: [], // Läufe, die gerade arbeiten
   waiting: [], // Neues, das noch auf das Einarbeiten wartet
+  sending: 0, // so viele Dateien werden gerade abgelegt
 };
 
 export const isDevice = () => Boolean(app.info?.device); // iPhone oder iPad: ansehen und fragen, nichts ändern
@@ -91,7 +92,14 @@ export function draft(place) {
 }
 
 /** Steht irgendwo noch etwas Angefangenes? Es ginge verloren, wenn sich die Seite neu lädt. */
-const unsent = () => [...started.values()].some(({ text, form, answers }) => [text, form?.text, form?.name].some((typed) => typed?.trim()) || answers?.size);
+const unsent = () => app.sending > 0 || typing() || [...started.values()].some(({ text, title, form, answers }) =>
+  [text, title, form?.text, form?.name, form?.purpose, ...form?.areas ?? [], ...answers?.values() ?? []].some((typed) => typed?.trim()));
+
+/** Steht der Fokus in einem Feld, in dem etwas steht? In den Einstellungen wird erst beim Verlassen gespeichert. */
+function typing() {
+  const field = document.activeElement;
+  return Boolean(field?.matches('textarea, input') && !['checkbox', 'radio', 'range'].includes(field.type) && field.value.trim());
+}
 
 // --- Laden -----------------------------------------------------------------------------------------------------------------
 let version; // des Kerns, von dem diese Seite stammt

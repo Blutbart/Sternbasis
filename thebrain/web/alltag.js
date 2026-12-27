@@ -213,17 +213,17 @@ let asked = -Infinity;
 export async function followTools(now = performance.now()) {
   if (isDevice() || !app.vault || now - asked < 300000) return;
   asked = now;
-  const { vault } = app;
+  const { vault } = app, { id } = app.info.ki, seen = id === 'claude' ? 'gesehen' : `gesehen:${id}`; // jede KI hat ihre eigenen
   let list;
   try {
-    list = await get(`/api/skills?v=${encodeURIComponent(vault.id)}`);
+    list = await get(`/api/skills?v=${encodeURIComponent(vault.id)}&ki=${id}`);
   } catch {
     return;
   }
-  const nameOf = (s) => `${s.kind}:${s.name}`, before = app.info.state.tools?.[vault.id], names = ['gesehen', ...new Set(list.map(nameOf))]; // auch ohne Skills steht etwas da: Dann fällt der erste auf
+  const nameOf = (s) => `${s.kind}:${s.name}`, before = app.info.state.tools?.[vault.id], names = [seen, ...new Set(list.map(nameOf))]; // auch ohne Skills steht etwas da: Dann fällt der erste auf
   if (before && names.length === before.length && names.every((n) => before.includes(n))) return;
   remember({ tools: { [vault.id]: names } }).catch((error) => notify(error.message));
-  if (!before || app.vault !== vault) return;
+  if (!before?.includes(seen) || app.vault !== vault) return;
   for (const [kind, scene] of [['skill', 'fachleute'], ['mcp', 'warpkanal']]) {
     const fresh = [...new Map(list.filter((s) => s.kind === kind && !before.includes(nameOf(s))).map((s) => [s.name, s])).values()];
     if (fresh.length) await play(scene, { what: fresh });

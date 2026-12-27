@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.helpers import on_nas
 from thebrain import claude_code, prozess, settings, sperren
 
 SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
@@ -83,6 +84,20 @@ class FindTests(unittest.TestCase):
             self.assertEqual(claude_code.locate(home, which=lambda p: p == path, runner=lambda a, i=None: (0, path)), path)
             self.assertEqual(settings.load(home)["claude_found"], path)
             self.assertEqual(claude_code.locate(home, **nothing), path, "beim nächsten Mal ohne Anmelde-Shell")
+
+    def test_what_is_known_without_a_search(self):
+        """Steht der Weg nur in den Einstellungen, aber dort liegt nichts, fehlt Claude Code. Sonst lädt die Seite endlos neu."""
+        with tempfile.TemporaryDirectory() as d:
+            home, path = Path(d) / "home", make_fake(Path(d))
+            settings._store(home, {"claude_path": "/gibt/es/nicht", "claude_found": path})
+            self.assertEqual(claude_code.known(home), "")
+            settings._store(home, {"claude_path": path})
+            self.assertEqual(claude_code.known(home), path)
+            on_nas(self, THEBRAIN_CLAUDE=f"{d}/kommt-noch")
+            settings._store(home, {"claude_path": "", "claude_found": ""})
+            self.assertEqual(claude_code.known(home), "")
+            settings._store(home, {"claude_found": path})
+            self.assertEqual(claude_code.known(home), path, "die ältere Fassung, bis die neue geladen ist")
 
     def test_version(self):
         with tempfile.TemporaryDirectory() as d:
@@ -208,6 +223,8 @@ class OrderTests(unittest.TestCase):
         order = prozess.Order("bearbeiten", brain="Haus", hidden=("Haus/raw/", "Privat/", "*.pdf"), needs=("Haus/raw/neu.md",))
         self.assertEqual(claude_code._shown(order), ["Privat/", "*.pdf"])
         self.assertEqual(claude_code._shown(prozess.Order(hidden=("raw/",))), ["raw/"])
+        order = prozess.Order(hidden=("Raw/", "Privat/"), needs=("Haus/raw/neu.md",))
+        self.assertEqual(claude_code._shown(order), ["Privat/"], "Claude Code sperrt auch raw, wenn dort Raw steht")
 
 
 class ParseTests(unittest.TestCase):

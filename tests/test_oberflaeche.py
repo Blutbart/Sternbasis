@@ -721,6 +721,89 @@ class AiTests(WindowBase):
               return [...seen, text('#tafel').includes('Codex fehlt')];""", "#/fragen")
         self.assertEqual(out, [True, False, False])
 
+    def test_changed_in_another_window(self):
+        """Am Mac umgestellt: Auch das iPhone nennt beim nächsten Puls die neue KI, selbst wenn dort gerade jemand tippt."""
+        for device in (False, True):
+            settings.save(self.home, {"ki": "claude"})
+            out = self.window("""const said = () => text('#tafel p').split(' ')[0], seen = [said()];
+              const field = type('.fragefeld', 'Wann war');
+              await fetch('/api/settings', { method: 'PUT', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ ki: 'chatgpt' }) });
+              await beat();
+              await until(() => said() === 'ChatGPT');
+              return [...seen, $('.fragefeld') === field, field.value];""", "#/fragen")
+            self.assertEqual(out, ["Claude", True, "Wann war"], device)
+
+    def test_a_lost_request_does_not_lose_the_code(self):
+        settings.save(self.home, {"ki": "chatgpt"})
+        out = self.window(f"""const {{ writeFileSync }} = await import('node:fs'), real = globalThis.fetch;
+          let fail = 0;
+          globalThis.fetch = async (path, ...rest) => {{
+            if (path !== '/api/ki/check' || !fail) return real(path, ...rest);
+            fail -= 1;
+            throw new TypeError('Failed to fetch');
+          }};
+          await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          press('Mit einem Code anmelden');
+          await until(() => $('.code'));
+          fail = 1;
+          await until(() => !fail);
+          await quiet();
+          const seen = [text('.code')];
+          writeFileSync({json.dumps(str(self.confirm))}, '');
+          await until(() => text('.pruef')?.includes('AngemeldetSternbasis'));
+          return seen;""", "#/einstellungen/ki")
+        self.assertEqual(out, ["ABCD-12345"])
+
+    def test_the_cursor_stays_where_someone_types(self):
+        settings._store(self.home, {"claude_path": "/gibt/es/nicht/claude"})
+        out = self.window("""const gate = hold(/POST .*ki.check/);
+          press('Noch einmal suchen');
+          await until(() => gate.seen);
+          const field = type('.teil input[type=text]', '/Users/ich/.lo');
+          gate.release();
+          await quiet();
+          return [document.activeElement === field, field.value];""", "#/einstellungen/ki")
+        self.assertEqual(out, [True, "/Users/ich/.lo"])
+
+    def test_the_hint_goes_when_the_program_is_there(self):
+        """Auf „Neues hineingeben“ blieb „fehlt“ stehen, auch wenn das Programm längst geladen war."""
+        out = self.window(VersionTests.ANSWER + """const has = () => text('#tafel').includes('fehlt auf diesem Mac'), seen = [];
+          for (const da of [false, true]) {
+            change = (info) => ({ ...info, ki: { ...info.ki, da } });
+            await reload();
+            if (!da) await goTo('#/');
+            await goTo('#/eingang');
+            await quiet();
+            seen.push(has());
+          }
+          return seen;""", "#/eingang")
+        self.assertEqual(out, [True, False])
+
+    def test_every_ai_has_its_own_skills(self):
+        """Nach dem Umstellen sind die Skills von ChatGPT nicht „neu“. Erst was danach dazukommt, zeigt die Station."""
+        for folder, name in ((".claude/skills/rechnung", "rechnung"), (".agents/skills/steuer", "steuer")):
+            (self.root / folder).mkdir(parents=True)
+            self.write(folder + "/SKILL.md", f"---\nname: {name}\ndescription: x\n---\n")
+        new = str(self.root / ".agents/skills/neu")
+        out = self.window(f"""const {{ mkdirSync, writeFileSync }} = await import('node:fs'), {{ followTools }} = await import('./alltag.js');
+          const {{ app }} = await import('./zustand.js'), {{ reload }} = await import('./app.js'), seen = [];
+          let later = performance.now();
+          const look = async () => {{
+            await followTools(later += 400000);
+            await quiet();
+            seen.push(app.info.state.tools?.ablage?.[0], Boolean($('#szene')));
+          }};
+          await look();
+          await fetch('/api/settings', {{ method: 'PUT', headers: {{ 'X-TheBrain': '1' }}, body: JSON.stringify({{ ki: 'chatgpt' }}) }});
+          await reload();
+          await look();
+          mkdirSync({json.dumps(new)});
+          writeFileSync({json.dumps(new + "/SKILL.md")}, '---\\nname: neu\\ndescription: x\\n---\\n');
+          followTools(later += 400000);
+          await until(() => $('#szene'));
+          return [...seen, text('#szene').includes('neu')];""", stage=True)
+        self.assertEqual(out, ["gesehen", False, "gesehen:chatgpt", False, True])
+
     def test_every_place_names_the_chosen_one(self):
         """Mit ChatGPT kommt Claude nur noch dort vor, wo es wirklich um Claude geht: in der Auswahl und in der Hilfe."""
         settings.save(self.home, {"ki": "chatgpt"})
@@ -780,6 +863,32 @@ class VersionTests(WindowBase):
           await reload();
           return [loads, $('.fragefeld').value];""", "#/fragen")
         self.assertEqual(out, [0, "Wann war das Dach dran?"])
+
+    def test_every_kind_of_work_is_kept(self):
+        """Überschrift, Zweck, ein Feld der Einstellungen, Dateien unterwegs: Erst danach lädt sich die Seite neu."""
+        many = "$$('#tafel input').find((field) => field.type === 'file')"
+        drop = f"const pick = {many}; pick.files = [new File(['x'], 'r.pdf')];"
+        for place, code, loads in (("#/eingang", "", 1), ("#/eingang", "type('#tafel input[type=text]', 'Heizung');", 0),
+                                   ("#/neu", "type($$('#tafel .eingabe')[1], 'Alles zum Haus');", 0), ("#/neu", "", 1),
+                                   ("#/einstellungen/ordner", "type('#tafel textarea', 'Privat/');", 0),
+                                   ("#/eingang", f"const gate = hold(/PUT .*inbox/); {drop} pick.dispatchEvent(new window.Event('change')); await until(() => gate.seen);", 0),
+                                   ("#/eingang", f"{drop} pick.dispatchEvent(new window.Event('change')); await until(() => text('#tafel').includes('liegt in raw'));", 1)):
+            out = self.window(self.ANSWER + code + "change = other; reload(); await quiet(); await beat(); return loads > 0;", place)
+            self.assertEqual(out, bool(loads), (place, code))
+
+    def test_what_is_done_does_not_hold_it_back(self):
+        out = self.window(self.ANSWER + """press('Neue Regel');
+          type('.regeln textarea', 'Rechnungen bekommen immer Betrag und Datum.');
+          press('Vorher und Nachher zeigen');
+          await quiet();
+          press('Übernehmen');
+          await quiet();
+          await goTo('#/');
+          change = other;
+          reload();
+          await until(() => loads);
+          return loads;""", "#/regeln")
+        self.assertEqual(out, 1)
 
     def test_a_core_that_knows_only_claude(self):
         """Die NAS läuft noch mit 1.3.0: Sie nennt keine KI, nur den Pfad zu Claude Code."""

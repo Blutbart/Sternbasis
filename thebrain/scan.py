@@ -56,8 +56,9 @@ def read_rule(rule: str) -> "tuple | None":
 
 
 def fits(name: str, wanted: str) -> bool:
-    """Ein Ordner darf auch wirklich „Notizen [alt]“ heißen."""
-    return name == wanted or fnmatch.fnmatchcase(name, wanted)
+    """Ein Ordner darf auch wirklich „Notizen [alt]“ heißen. Groß- und Kleinschreibung zählt nicht: Auf dem Mac ist „privat“
+    derselbe Ordner wie „Privat“, und eine Regel, die nur auf der NAS nicht greift, fiele niemandem auf."""
+    return any(n == w or fnmatch.fnmatchcase(n, w) for n, w in ((name, wanted), (name.casefold(), wanted.casefold())))
 
 
 def _along(parts: list, rule: list) -> bool:
@@ -76,14 +77,14 @@ def rule_matcher(rules: Sequence[str]):
     for rule in rules:
         parts, only = isinstance(rule, str) and read_rule(rule) or ([], False)
         if len(parts) == 2 and parts[0] == "**" and not _WILD.search(parts[1]):
-            (folders if only else names).add(parts[1])      # fast alle Einträge sehen so aus, und es gibt sehr viele Dateien
+            (folders if only else names).add(parts[1].casefold())   # fast alle Einträge sehen so aus, und es gibt sehr viele Dateien
         elif parts:
             other.append((parts, only))
 
     def match(rel: str) -> bool:
         parts = _nfc(rel).split("/")
-        dirs = parts[:-1]
-        if not (folders.isdisjoint(dirs) and names.isdisjoint(parts)):
+        dirs, low = parts[:-1], [p.casefold() for p in parts]
+        if not (folders.isdisjoint(low[:-1]) and names.isdisjoint(low)):
             return True
         return any(_along(dirs if only or not parts[-1] else parts, rule) for rule, only in other)
     return match

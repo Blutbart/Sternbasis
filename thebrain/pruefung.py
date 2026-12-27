@@ -13,6 +13,7 @@ import posixpath
 import unicodedata
 from pathlib import Path
 
+from . import config
 from . import vaultwrite as vw
 from .laufwerk import Reading
 from .scan import disk_name, rule_matcher, scan_vault
@@ -33,7 +34,7 @@ def key(path: str) -> str:
 
 def area(reading: Reading, brain: str, name: str) -> "str | None":
     """Pfad von wiki oder raw, so wie der Ordner wirklich heißt. None, wenn es ihn nicht gibt."""
-    found = disk_name(reading, os.path.join(reading.root, brain), name, same=key)
+    found = disk_name(reading, config.on_disk(Path(reading.root, brain)), name, same=key)
     return None if found is None else join(brain, unicodedata.normalize("NFC", found))
 
 
@@ -44,7 +45,7 @@ def survey(reading: Reading, brain: str, exclude) -> dict:
     for name in ("raw", "wiki"):
         top = area(reading, brain, name)
         skip = excluded if name == "wiki" else lambda rel: False
-        for dirpath, dirnames, names in reading.walk(os.path.join(reading.root, top)) if top else ():
+        for dirpath, dirnames, names in reading.walk(config.on_disk(Path(reading.root, top))) if top else ():
             rel_dir = unicodedata.normalize("NFC", Path(os.path.relpath(dirpath, reading.root)).as_posix())
             dirnames[:] = [d for d in dirnames if not d.startswith(".") and not skip(f"{rel_dir}/{d}/")]
             for n in names:
@@ -106,7 +107,7 @@ def compare(reading: Reading, brain: str, wiki: str, saved: dict, before: dict, 
         if entry["size"] > SHORT_MIN and st.st_size * 2 < entry["size"] and key(posixpath.basename(now)) != "start.md":
             shorter.append({"seite": now, "vorher": entry["size"], "nachher": st.st_size})
 
-    missing = [p for p in missing if look(root / p) is None]
+    missing = [p for p in missing if look(config.on_disk(root / p)) is None]
     for now, st in stats.items():
         fp = None if now in known else fingerprint(disk(now))
         if fp is None:
@@ -126,10 +127,11 @@ def compare(reading: Reading, brain: str, wiki: str, saved: dict, before: dict, 
     rules = [p for p in saved if posixpath.dirname(p) == brain and key(posixpath.basename(p)) in RULE_FILES]
 
     def changed(rel: str) -> bool:
-        st = look(root / rel)
+        path = config.on_disk(root / rel)
+        st = look(path)
         if st is None:
             return True
-        fp = None if late(st.st_mtime) else fingerprint(root / rel)
+        fp = None if late(st.st_mtime) else fingerprint(path)
         return fp is not None and not same(fp, saved[rel])
 
     checked = {*names, *map(key, pages), *map(key, before), *map(key, rules), key(catalog)}
@@ -137,10 +139,12 @@ def compare(reading: Reading, brain: str, wiki: str, saved: dict, before: dict, 
     for rel in touched:
         if key(rel) in checked:
             continue
-        st = look(root / rel)
+        st = look(config.on_disk(root / rel))
         if st is not None and (changed(rel) if rel in saved else st.st_mtime > since - COARSE and not late(st.st_mtime)):
             strange.append(rel)
+    # Eine CLAUDE.md liest Claude Code auch aus einem Unterordner als Anweisung. „claude.md“ kann eine Seite über Claude sein.
+    own = [r["seite"] for r in rows if posixpath.basename(r["seite"]) == "CLAUDE.md"]
     return {"seiten": sorted(rows, key=lambda r: r["seite"]), "andere": sorted(others, key=lambda r: r["seite"]),
             "fehlt": sorted(missing), "originale": sorted(p for p in broken if not p.startswith(wiki + "/")),
-            "regeln": sorted(filter(changed, rules)), "gekuerzt": sorted(shorter, key=lambda r: r["seite"]),
+            "regeln": sorted({*filter(changed, rules), *own}), "gekuerzt": sorted(shorter, key=lambda r: r["seite"]),
             "daneben": sorted({p for p in broken if p.startswith(wiki + "/")} | set(strange)), "stand": stand}

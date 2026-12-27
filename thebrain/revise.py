@@ -9,7 +9,7 @@ Nachher und übernimmt.
 """
 from pathlib import Path
 
-from . import comments, vorschlag
+from . import comments, config, vorschlag
 from . import vaultwrite as vw
 
 NOTE_MAX = 100 * 1024
@@ -194,7 +194,7 @@ def propose(home, vault_id: str, root, rel: str, comment_dir: str, ids, extra, l
         raise RevisionError("Keine offene Korrektur ausgewählt.")
     extra = " ".join(str(extra or "").split())[:2000]
     prompt = build_request(text, items, vorschlag.rules_for(root, rel), list(link_titles or []), extra)
-    answer = ask(prompt, SCHEMA, SYSTEM, (root / rel).parent)
+    answer = ask(prompt, SCHEMA, SYSTEM, config.on_disk(root / rel).parent)
     if not isinstance(answer, dict):
         raise RevisionError("Die Antwort der KI ist ungültig. Nichts geändert.")
     known = {c["id"] for c in items}

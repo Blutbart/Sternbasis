@@ -22,7 +22,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
-from . import __version__, buero, laufwerk, pdftext
+from . import __version__, buero, config, laufwerk, pdftext
 from . import vaultwrite as vw
 from .pruefung import key
 from .scan import rule_matcher
@@ -86,11 +86,10 @@ class Bench:
 
     def __init__(self, job: dict, stop: "Path | None" = None):
         self.root, self.brain = Path(job["root"]), unicodedata.normalize("NFC", job["brain"])
-        self.folder = self.root / job["brain"] if job["brain"] else self.root
+        self.folder = config.on_disk(self.root / job["brain"]) if job["brain"] else self.root
         self.may_write, self.most = job["level"] == "bearbeiten", int(job["calls"])
         self.home, self.vault, self.stop = job["home"], job["vault"], stop
-        # Ohne Groß- und Kleinschreibung: Auf dem Mac ist „privat“ derselbe Ordner wie „Privat“.
-        self._matches = rule_matcher([key(r) for r in job["hidden"]])
+        self._matches = rule_matcher(job["hidden"])
         self._needs = set(map(key, job["needs"]))       # hat der Mensch selbst übergeben
         self.calls, self.seen = 0, {}       # seen: Schlüssel der Seite → [Fingerabdruck, gelesen bis Zeile, Zeilen]
         self.tools = (*READ_TOOLS, *(WRITE_TOOLS if self.may_write else ()))
@@ -161,8 +160,8 @@ class Bench:
         return f"{self.brain}/{rel}" if self.brain and rel else self.brain or rel
 
     def _hidden(self, rel: str, folder: bool = False) -> bool:
-        path = key(self._in_vault(rel))
-        return path not in self._needs and self._matches(path + ("/" if folder else ""))
+        path = self._in_vault(rel)
+        return key(path) not in self._needs and self._matches(path + ("/" if folder else ""))
 
     def _existing(self, value: str, folder: bool = False) -> tuple:
         rel, path, missing = self._find(value)
@@ -184,9 +183,10 @@ class Bench:
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d))
                              and not self._hidden(here + d, True))
             for name in sorted(names):
-                path, inside = Path(dirpath, name), here + unicodedata.normalize("NFC", name)
-                if not name.startswith(".") and not path.is_symlink() and path.is_file() and not self._hidden(inside):
-                    yield inside, path
+                path, inside = os.path.join(dirpath, name), here + unicodedata.normalize("NFC", name)
+                if (not name.startswith(".") and not os.path.islink(path) and os.path.isfile(path)      # Fehlt das Recht, ist sie nicht da.
+                        and not self._hidden(inside)):
+                    yield inside, Path(path)
 
     # --- Lesen -------------------------------------------------------------------------------------------------------
     def _lesen(self, seite: str, ab: int = 1) -> list:
@@ -373,9 +373,16 @@ class Bench:
             raise Refused(f"Von „{rel}“ kennst du erst {known[1]} von {known[2]} Zeilen. Lies den Rest, oder nimm aendern für einzelne Stellen.")
         return known[0]
 
+    def _text(self, rel: str, data: bytes) -> str:
+        try:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise Refused(f"„{rel}“ enthält Zeichen, die sich nicht sicher ändern lassen.") from None
+
     def _put(self, rel: str, path: Path, text: str, expected: str) -> None:
         """Ersetzt den Inhalt. Zeilenenden und BOM bleiben, wie sie waren."""
         old = path.read_bytes()
+        self._text(rel, old)        # was sich nicht lesen lässt, ginge beim Ersetzen verloren
         if b"\r\n" in old:
             text = text.replace("\r\n", "\n").replace("\n", "\r\n")
         data = (b"\xef\xbb\xbf" if old.startswith(b"\xef\xbb\xbf") else b"") + text.encode("utf-8")
@@ -389,10 +396,7 @@ class Bench:
         if new:
             raise Refused(f"„{rel}“ gibt es noch nicht. Nimm schreiben.")
         expected = self._known(rel, whole=False)
-        try:
-            text = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
-        except UnicodeDecodeError:
-            raise Refused(f"„{rel}“ enthält Zeichen, die sich nicht sicher ändern lassen.") from None
+        text = self._text(rel, path.read_bytes()).replace("\r\n", "\n")
         alt, neu = alt.replace("\r\n", "\n"), neu.replace("\r\n", "\n")
         count = text.count(alt) if alt else 0
         if not count:

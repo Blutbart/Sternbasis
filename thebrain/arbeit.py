@@ -48,7 +48,7 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
     reindex(Kennung) liest den Ordner danach neu ein, corrections: {Kennung: Seite} offener Korrekturen im Auftrag,
     needs: Dateien, die die KI lesen soll, auch wenn sie unter „Nicht einlesen“ fallen."""
     root = Path(vault.path)
-    folder = root / vw.check_folder(brain, known=True) if brain else root
+    folder = config.on_disk(root / vw.check_folder(brain, known=True)) if brain else root
     if not folder.is_dir():
         raise FileNotFoundError(NO_FOLDER)
     ai, stored = ki.chosen(home), settings.load(home)
@@ -218,7 +218,7 @@ def _wiki(reading: laufwerk.Reading, brain: str) -> str:
 
 
 def _there(reading: laufwerk.Reading, rel: str) -> bool:
-    path = os.path.join(reading.root, rel)
+    path = config.on_disk(Path(reading.root, rel))
     return reading.attempt(path, lambda: os.lstat(path)) is not None
 
 
@@ -231,12 +231,13 @@ def _asked(reading: laufwerk.Reading, rel: str, e: Exception) -> str:
 def _as_on_disk(reading: laufwerk.Reading, rel: str) -> str:
     """Derselbe Pfad, aber mit den Namen vorhandener Ordner: „wiki/archiv“ ist „wiki/Archiv“, auch auf der NAS."""
     *folders, name = rel.split("/")
-    done = []
+    done, cur = [], reading.root
     for part in folders:
-        found = disk_name(reading, os.path.join(reading.root, *done), part, same=key)
+        found = disk_name(reading, cur, part, same=key)
         if found is None:
             break
         done.append(unicodedata.normalize("NFC", found))
+        cur = os.path.join(cur, found)
     return "/".join([*done, *folders[len(done):], name])
 
 
@@ -244,7 +245,7 @@ def _move(reading: laufwerk.Reading, vault, brain: str, wiki: str, wanted, saved
     """Verschiebt, was die KI nennt. Liefert ({Pfad jetzt: Pfad vorher}, {Pfad jetzt: warum}, abgelehnt). Was ein früherer
     Versuch schon verschoben hat, zählt mit."""
     root, came, why, refused = Path(vault.path), {}, {}, []
-    hidden = rule_matcher([key(r) for r in config.effective_exclude(vault)])
+    hidden = rule_matcher(config.effective_exclude(vault))
     names = {key(p): p for p in [*touched, *saved]}      # so heißen die Seiten wirklich, die KI schreibt sie manchmal anders
     for item in wanted:
         old, new = (_page(brain, wiki, item.get(k)) for k in ("von", "nach"))
@@ -252,12 +253,16 @@ def _move(reading: laufwerk.Reading, vault, brain: str, wiki: str, wanted, saved
         try:
             if not (old.startswith(wiki + "/") and new.startswith(wiki + "/")):
                 raise ValueError("Verschoben wird nur innerhalb von wiki.")
-            if hidden(key(old)) or hidden(key(new)):        # sonst käme eine gesperrte Seite so ans Licht
+            if "/." in new:
+                raise ValueError("In versteckte Ordner wird nichts verschoben.")
+            if hidden(old) or hidden(new):        # sonst käme eine gesperrte Seite so ans Licht
                 raise ValueError("Das steht unter „Nicht einlesen“.")
             if trash.is_protected(old) or trash.is_protected(new):
                 raise ValueError("Die Grundseiten bleiben, wo sie sind.")
             if _there(reading, old):
-                vw.move_file(root, old, new, vw.fingerprint(root / old), wiki)
+                if names.get(key(new), new) != new and key(new) != key(old):    # die NAS nähme beide, der Mac nicht
+                    raise FileExistsError(f"„{names[key(new)]}“ gibt es schon.")
+                vw.move_file(root, old, new, vw.fingerprint(config.on_disk(root / old)), wiki)
             elif key(old) not in names or new in saved or not _there(reading, new):
                 raise ValueError("Diese Seite gibt es nicht.")
         except (ValueError, OSError, vw.WriteConflict) as e:
@@ -344,7 +349,8 @@ def _take_back(home, vault, reading: laufwerk.Reading, data: dict, result: dict,
     saved = lambda rel: backup.read_file(home, vault.id, data["backup"], rel)
 
     def as_before(rel: str) -> bool:
-        content = reading.attempt(root / rel, (root / rel).read_bytes)
+        path = config.on_disk(root / rel)
+        content = reading.attempt(path, path.read_bytes)
         return content is not None and hashlib.sha256(content).hexdigest() == hashes.get(rel)
 
     def attempt(rel: str, fn) -> bool:
@@ -360,7 +366,8 @@ def _take_back(home, vault, reading: laufwerk.Reading, data: dict, result: dict,
         wait = []
         for new, old in todo:
             taken = _there(reading, old) and key(old) != key(new)
-            there = taken and (as_before(old) or reading.attempt(root / old, lambda: vw.fingerprint(root / old)) == stand.get(new))
+            place_now = config.on_disk(root / old)
+            there = taken and (as_before(old) or reading.attempt(place_now, lambda: vw.fingerprint(place_now)) == stand.get(new))
             if there and _there(reading, new):      # vielleicht kam ein früherer Versuch nur bis zur Hälfte
                 try:
                     vw.move_file(root, new, old, stand.get(new, ""), wiki, known=True)

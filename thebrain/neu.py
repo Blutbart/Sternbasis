@@ -102,7 +102,7 @@ def preview(home, params, brains: list, today, clock) -> dict:
     if len(purpose) > PURPOSE_MAX:
         raise ValueError(f"Der Zweck darf höchstens {PURPOSE_MAX} Zeichen haben.")
     areas = check_areas(params.get("areas") or [])
-    folder = root / rel if rel else root
+    folder = config.on_disk(root / rel) if rel else root
     if folder.exists() and not folder.is_dir():
         raise ValueError(f"„{name}“ gibt es schon und ist kein Ordner.")
     join = lambda f: f"{rel}/{f}" if rel else f
@@ -132,7 +132,7 @@ def create(home, pid, clock) -> dict:
     root, rel = Path(meta["root"]), meta["rel"]
     res = vorschlag.accept(home, meta["vault"] or KEY, root, pid, clock)
     vw.make_dirs(root, f"{rel}/raw" if rel else "raw")
-    folder = root / rel if rel else root
+    folder = config.on_disk(root / rel) if rel else root
     if meta["vault"]:
         return {"vault": meta["vault"], "rel": rel, "folder": str(folder), "files": res["files"]}
     v = config.add_vault(home, folder, _free_name(home, meta["name"]))

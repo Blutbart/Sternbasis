@@ -79,9 +79,13 @@ def locate(home, which=prozess.executable, runner=prozess.default_runner) -> str
 
 
 def known(home) -> str:
-    """Der Pfad, soweit er ohne Suchen feststeht, sonst ""."""
+    """Der Pfad, soweit er ohne Suchen feststeht, sonst "". Auf der NAS und am eigenen Ort muss dort auch etwas liegen."""
     stored = settings.load(home)
-    return stored["claude_path"] or (os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else "") or stored["claude_found"]
+    if own := stored["claude_path"]:
+        return own if prozess.executable(os.path.expanduser(own)) else ""
+    if ort.on_nas():
+        return next(filter(prozess.executable, (os.environ.get("THEBRAIN_CLAUDE", ""), stored["claude_found"])), "")
+    return stored["claude_found"]       # liegt es dort nicht mehr, sucht locate() neu
 
 
 def version(path: str, runner=prozess.default_runner) -> str:

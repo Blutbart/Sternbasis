@@ -176,7 +176,7 @@ def on_disk(path: Path) -> Path:
     """Derselbe Ordner so, wie er auf der Platte heißt: Ein ä ist dort mal ein Zeichen, mal a und zwei Punkte. Der Mac macht
     keinen Unterschied, Linux schon. Gibt es ihn nicht, kommt der Pfad unverändert zurück."""
     cur = Path(path.anchor)
-    for part in path.parts[1:] if path.is_absolute() and not path.exists() else ():
+    for part in path.parts[1:] if path.is_absolute() and not os.path.lexists(path) else ():
         try:
             cur /= next(x for x in sorted(os.listdir(cur)) if unicodedata.normalize("NFC", x) == unicodedata.normalize("NFC", part))
         except (OSError, StopIteration):

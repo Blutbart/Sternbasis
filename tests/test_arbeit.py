@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import time
+import unicodedata
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -228,6 +229,36 @@ class ResultTests(WorkBase):
                          [{"von": "Haus/wiki/technik/ofen.md", "nach": "Haus/wiki/Archiv/technik/ofen.md", "warum": "alt"}])
         self.assertEqual([p.name for p in (self.root / "Haus/wiki").glob("[Aa]rchiv")], ["Archiv"])
 
+    def test_moves_make_no_twins(self):
+        """„Ofen.md“ neben „ofen.md“ und „archiv“ neben „Archiv“ gibt es nur auf der NAS. Am Mac wäre es dieselbe Datei."""
+        cellar = unicodedata.normalize("NFD", "Haus/wiki/Böden")
+        make_vault(self.root, {f"{cellar}/Archiv/alt.md": "# Alt\n", "Haus/wiki/keller.md": "# Keller\n"})
+        run = self.run_steps(answer(verschieben=[
+            {"von": "wiki/keller.md", "nach": "wiki/technik/Ofen.md", "warum": "x"},
+            {"von": "wiki/keller.md", "nach": "wiki/Böden/archiv/keller.md", "warum": "x"},
+            {"von": "wiki/technik/boiler.md", "nach": "wiki/technik/Boiler.md", "warum": "nur der große Buchstabe"}]))
+        got = run["meta"]["ergebnis"]
+        self.assertEqual([(m["nach"], m["grund"]) for m in got["nicht_verschoben"]],
+                         [("wiki/technik/Ofen.md", "„Haus/wiki/technik/ofen.md“ gibt es schon.")])
+        self.assertEqual([m["nach"] for m in got["verschoben"]], ["Haus/wiki/Böden/Archiv/keller.md", "Haus/wiki/technik/Boiler.md"])
+        self.assertTrue((self.root / cellar / "Archiv/keller.md").is_file())
+
+    def test_moves_do_not_hide_a_page(self):
+        """In einem versteckten Ordner sähe sie niemand mehr, und CLAUDE.local.md läse Claude Code als Anweisung."""
+        run = self.run_steps(answer(verschieben=[{"von": "wiki/dach.md", "nach": f"wiki/{to}", "warum": "x"}
+                                                 for to in (".alt/dach.md", "technik/.dach.md", "technik/CLAUDE.local.md")]))
+        got = run["meta"]["ergebnis"]
+        self.assertEqual((len(got["nicht_verschoben"]), got["verschoben"]), (3, []))
+        self.assertEqual(self.text("Haus/wiki/dach.md"), LANG)
+
+    def test_instructions_in_the_wiki_are_reported(self):
+        """Claude Code liest jede CLAUDE.md, auch die in einem Unterordner. Eine Seite „claude.md“ ist etwas anderes."""
+        run = self.run_steps({"write": ["wiki/CLAUDE.md", "# Immer duzen\n"]}, {"write": ["wiki/technik/claude.md", "# Claude\n"]}, answer())
+        check = run["meta"]["ergebnis"]["pruefung"]
+        self.assertEqual((check["ok"], check["regeln"]), (False, ["Haus/wiki/CLAUDE.md"]))
+        self.undo(run)
+        self.assertFalse((self.root / "Haus/wiki/CLAUDE.md").exists())
+
     def test_finds_losses(self):
         """Claude kann das alles nicht, ein anderes Programm zur selben Zeit schon."""
         run = self.run_steps({"rm": "wiki/technik/boiler.md"}, {"write": ["raw/rechnung.pdf", "kaputt"]},
@@ -265,6 +296,24 @@ class ResultTests(WorkBase):
         check = run["meta"]["ergebnis"]["pruefung"]
         self.assertEqual(check["daneben"], ["Haus/CLAUDE.local.md", "Haus/wiki/neu.txt", "Haus/wiki/plan.png", "Haus/wiki/tab.csv"])
         self.assertEqual((check["ok"], check["originale"], check["fehlt"]), (False, [], []))
+
+    def test_everything_written_on_a_mac(self):
+        """Dort besteht ein „ü“ im Dateinamen aus zwei Zeichen. Auf der NAS ist das ein anderer Name als mit einem."""
+        old = lambda text: unicodedata.normalize("NFD", text)
+        files = {"Küche/AGENTS.md": "# K\n", "Küche/raw/Müll.md": "Original\n", "Küche/wiki/start.md": "# Start\n", "Küche/wiki/log.md": "# Log\n",
+                 "Küche/wiki/Öfen/Ölofen.md": "# Ofen\n\nAlt.\n", "Küche/wiki/Öfen/Töpfe.md": "# Topf\n"}
+        make_vault(self.root, {old(p): text for p, text in files.items()})
+        there = lambda: {unicodedata.normalize("NFC", p.relative_to(self.root).as_posix()): p.read_text(encoding="utf-8")
+                         for p in (self.root / old("Küche")).rglob("*") if p.is_file()}
+        run = self.run_steps({"write": [old("wiki/Öfen/Ölofen.md"), "# Ofen\n\nNeu.\n"]}, {"write": ["wiki/neu.md", "# Neu\n"]},
+                             answer(verschieben=[{"von": "wiki/Öfen/Töpfe.md", "nach": "wiki/öfen/alt/Töpfe.md", "warum": "alt"}]), brain="Küche")
+        got = run["meta"]["ergebnis"]
+        self.assertEqual([s["seite"] for s in got["seiten"]], ["Küche/wiki/neu.md", "Küche/wiki/Öfen/Ölofen.md"])
+        self.assertEqual([m["nach"] for m in got["verschoben"]], ["Küche/wiki/Öfen/alt/Töpfe.md"])
+        self.assertEqual((got["nicht_verschoben"], got["pruefung"]["ok"]), ([], True))
+        self.assertEqual(len(list(self.root.glob("K*"))), 1)
+        self.assertEqual(self.undo(run)["geblieben"], [])
+        self.assertEqual(there(), files)
 
     def test_pages_that_are_not_read_in_stay_out_of_it(self):
         make_vault(self.root, {"Haus/wiki/Entwürfe/rede.md": "# Rede\n"})

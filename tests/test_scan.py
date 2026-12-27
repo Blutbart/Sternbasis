@@ -34,6 +34,11 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(scan_vault(self.root, ["b/Archiv/"]).notes, scan_vault(self.root, ["/b/Archiv/"]).notes)
         self.assertEqual(scan_vault(self.root, ["/b/Archiv/y.md"]).notes, scan_vault(self.root, ["/b/"]).notes)
 
+    def test_capitals_do_not_matter(self):
+        """Der Mac unterscheidet „Privat“ und „privat“ nicht. Auf der NAS käme der Ordner sonst unbemerkt doch ans Licht."""
+        make_vault(self.root, {"b/Privat/x.md": "x", "b/ÄRZTE/y.md": "x", "b/Tagebuch.md": "x", "b/ok.md": "x"})
+        self.assertEqual(scan_vault(self.root, ["privat/", "ärzte", "/B/TAGE*.md"]).notes, ["b/ok.md"])
+
     def test_file_pattern(self):
         make_vault(self.root, {"a.tmp.md": "x", "b.md": "x"})
         self.assertEqual(scan_vault(self.root, ["*.tmp.md"]).notes, ["b.md"])

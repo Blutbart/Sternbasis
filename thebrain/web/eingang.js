@@ -17,6 +17,7 @@ const here = (brain = brainKey()) => items.filter((item) => item.brain === brain
 function add(files) {
   const fresh = [...files].map((file) => ({ file, name: file.name, url: inBrain('inbox', { name: file.name }), brain: brainKey(), state: 'kommt', path: '' }));
   items = [...fresh, ...items];
+  app.sending += fresh.length;
   draw?.();
   copying = copying.then(() => keep(fresh));
 }
@@ -31,6 +32,7 @@ async function keep(fresh) {
       Object.assign(item, { state: 'fehler', error: error.message });
     }
     delete item.file;
+    app.sending--;
     draw?.();
   }
 }
@@ -143,8 +145,8 @@ export function openInbox(room, { alive }) {
       !small && !rows.length && waiting > 0 && h('a.leise', { href: '#/originale' }, `${plural(waiting, 'Original wartet', 'Originale warten')} noch`));
   }
 
-  const drawTarget = () => show(target, choice());
-  show(room, h('h1', 'Neues hineingeben'), !small && aiMissing(), target,
+  const drawTarget = () => show(target, !small && aiMissing(), choice());
+  show(room, h('h1', 'Neues hineingeben'), target,
     h('button.ablage', { type: 'button', onclick: () => picker.click() }, icon('plus'), h('span', h('b', small ? 'Dateien ablegen' : 'Dateien hier ablegen'), h('small', 'oder klicken und auswählen'))), picker,
     title, text, list, actions);
   draw = drawList;

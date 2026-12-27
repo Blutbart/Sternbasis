@@ -27,7 +27,7 @@ from .note import parse_note
 from .store import backlinks, load_link_index, note_meta
 
 REASON = "Vor dem Löschen"
-PROTECTED = {"claude.md", "agents.md", "gemini.md", "status.md", "readme.md", "uebergabe.md", "entscheidungen.md",
+PROTECTED = {"claude.md", "claude.local.md", "agents.md", "gemini.md", "status.md", "readme.md", "uebergabe.md", "entscheidungen.md",
              "ideen.md"}
 UNDO_SECONDS = 300
 HELPER_TIMEOUT = 30

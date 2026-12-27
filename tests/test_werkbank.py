@@ -9,6 +9,7 @@ import unicodedata
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import make_vault
 from tests.test_codex_echt import png
@@ -217,6 +218,22 @@ class ReadTests(Base):
         make_vault(self.root, {"Haus/wiki/" + unicodedata.normalize("NFD", "Entwürfe") + "/x.md": "Streng geheim\n"})
         self.locked("lesen", seite="wiki/Entwürfe/x.md")
         self.locked("schreiben", seite="wiki/Entwürfe/neu.md", inhalt="x")
+        make_vault(self.root, {unicodedata.normalize("NFD", "Küche/wiki/öfen.md"): "# Öfen\n"})
+        self.bench = self.open(brain="Küche", hidden=("/küche/raw/",))
+        self.good("lesen", seite="wiki/öfen.md")
+        self.good("schreiben", seite="wiki/öfen.md", inhalt="# Neu\n")
+        self.assertEqual([p.name for p in self.root.glob("K*")], [unicodedata.normalize("NFD", "Küche")])
+
+    def test_a_folder_without_access_is_skipped(self):
+        def denied(real):
+            def call(path, *args, **kw):
+                if str(path).endswith("beleg.md"):
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path, *args, **kw)
+            return call
+        with mock.patch.object(os, "lstat", denied(os.lstat)), mock.patch.object(os, "stat", denied(os.stat)):
+            self.assertIn("Start", self.good("suchen", text="Start"))
+            self.assertNotIn("beleg", self.good("auflisten", muster="*"))
 
 
 class WriteTests(Base):
@@ -305,6 +322,7 @@ class WriteTests(Base):
         file.write_bytes(b"\xff\xfe kein UTF-8")
         self.good("lesen", seite="wiki/win.md")
         self.bad("nicht sicher ändern", "aendern", seite="wiki/win.md", alt="kein", neu="ein")
+        self.bad("nicht sicher ändern", "schreiben", seite="wiki/win.md", inhalt="# Neu\n")
 
     def test_reading_only(self):
         self.bench = self.open("lesen")

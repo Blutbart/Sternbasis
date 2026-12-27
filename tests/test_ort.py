@@ -117,7 +117,7 @@ class RouteTests(ApiBase):
     def test_app_says_where_it_runs(self):
         got = self.get("/api/app")
         self.assertEqual((got["ort"], "schluessel" in got), ("mac", False))
-        on_nas(self, THEBRAIN_CLAUDE="/daten/claude", CLAUDE_CODE_OAUTH_TOKEN=KEY)
+        on_nas(self, THEBRAIN_CLAUDE="/bin/sh", CLAUDE_CODE_OAUTH_TOKEN=KEY)
         self.call("PUT", "/api/settings", {"claude_path": ""})
         got = self.get("/api/app")
         self.assertEqual((got["ort"], got["ki"]["da"], got["schluessel"]["da"]), ("nas", True, True))

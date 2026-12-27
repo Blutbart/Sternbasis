@@ -57,9 +57,13 @@ export async function openQuestions(room, { query, alive }) {
     return ['Was ist zuletzt dazugekommen?', 'Was ist noch offen?', biggest && `Fass mir ${biggest.name} kurz zusammen.`].filter(Boolean);
   }
 
+  const reader = h('p'); // steht für sich: Wer liest, muss auch stimmen, solange jemand tippt
+  const name = () => show(reader, `${ai()} liest nur in ${isBrain() ? app.brain.name : app.vault?.name ?? 'deinem Brain'}. Du siehst, welche Seiten es liest, und die Antwort nennt sie.`);
+
   function draw() {
-    const where = isBrain() ? app.brain.name : app.vault?.name ?? 'deinem Brain', missing = aiMissing();
-    show(room, h('h1', 'Frag dein Brain'), h('p', `${ai()} liest nur in ${where}. Du siehst, welche Seiten es liest, und die Antwort nennt sie.`), missing ??
+    const missing = aiMissing();
+    name();
+    show(room, h('h1', 'Frag dein Brain'), reader, missing ??
       questionForm({ kept, label: 'Fragen', placeholder: 'Was möchtest du wissen?' }),
       !missing && !earlier.length && app.scene.written > 0 && h('div.faden.ideen', ideas().map((text) => h('button', { type: 'button', onclick: () => {
         const field = $('.fragefeld', room);
@@ -75,6 +79,7 @@ export async function openQuestions(room, { query, alive }) {
   $('.fragefeld', room)?.focus({ preventScroll: true });
   const update = gently(room, draw);
   return { async changed() {
+    name();
     earlier = await get(inBrain('questions'));
     if (alive()) update();
   } };

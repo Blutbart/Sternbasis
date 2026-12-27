@@ -9,7 +9,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import vorlagen, vorschlag
+from . import config, vorlagen, vorschlag
 from . import vaultwrite as vw
 from .note import heading
 from .scan import rule_matcher
@@ -371,7 +371,7 @@ def check(root, rel: str, brains: list) -> dict:
         add("widerspruch", not bad, any(c["fix"] for c in bad), items=bad)
         gone = missing_topics(text)
         add("themen", not gone, True, items=gone)
-    core = [n for n in vorlagen.CORE_PAGES[:3] if not (root / _join(rel, f"wiki/{n}.md")).is_file()]
+    core = [n for n in vorlagen.CORE_PAGES[:3] if not config.on_disk(root / _join(rel, f"wiki/{n}.md")).is_file()]
     add("kern", not core, True, items=core)
     count = len(text.splitlines())
     if path:

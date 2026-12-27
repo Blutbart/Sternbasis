@@ -9,7 +9,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import buero
+from . import buero, config
 from . import vaultwrite as vw
 
 SIZE_MAX = 100 * 1024 * 1024
@@ -25,7 +25,7 @@ def _join(rel: str, tail: str) -> str:
 
 
 def _brain(root, rel: str) -> Path:
-    folder = Path(root) / vw.check_folder(rel) if rel else Path(root)
+    folder = config.on_disk(Path(root) / vw.check_folder(rel)) if rel else Path(root)
     if not folder.is_dir():
         raise FileNotFoundError("Den Ordner dieses Brains gibt es gerade nicht.")
     return folder
@@ -102,7 +102,7 @@ def describe(root, rel: str, paths) -> str:
     for path in paths:
         if not path.startswith(prefix + "raw/"):
             continue
-        p, short = Path(root) / path, path[len(prefix):]
+        p, short = config.on_disk(Path(root) / path), path[len(prefix):]
         if not p.is_file():
             continue
         ext, note = p.suffix.lower(), ""

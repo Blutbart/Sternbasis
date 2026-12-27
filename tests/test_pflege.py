@@ -242,6 +242,16 @@ class OrderTests(Base):
         self.assertEqual(corrections, {})
         self.assertNotRegex(prompt, "4711|zaun")
 
+    def test_closed_folders_in_any_spelling_stay_out_of_the_order(self):
+        """Der Mensch schreibt „privat/“, der Ordner heißt „Privat“."""
+        make_vault(self.root, {"Haus/wiki/Privat/arzt.md": page("2020-01-01", "Diagnose 4711, siehe [[fehlt-hier]] und noch etwas Text.\n"),
+                               "Haus/raw/Privat/befund.md": "Diagnose 4711\n", "Haus/raw/offen.md": "Rechnung\n"})
+        config.update_vault(self.home, "ablage", {"exclude": ["privat/"]})
+        run_index(self.home, "ablage", today=date(2030, 1, 6))
+        prompt, _ = pflege.order(self.home, config.get_vault(self.home, "ablage"), "Haus", date(2030, 1, 6))
+        self.assertIn("raw/offen.md", prompt)
+        self.assertNotRegex(prompt, "(?i)4711|privat|arzt|befund|fehlt-hier")
+
     def test_whole_folder_has_no_care(self):
         run_index(self.home, "ablage", today=date(2030, 1, 6))
         with self.assertRaises(LookupError):

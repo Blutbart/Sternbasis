@@ -295,7 +295,7 @@ def pulse(c: Call) -> dict:
             "runs": [_running(r) for r in runs.active() if c.sees(r.spec["vault"], r.spec["brain"])], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
             "waiting": [{"vault": w["vault"], "brain": w["brain"], "count": len(w["dateien"]), "grund": w["grund"]}
                         for w in einarbeiten.waiting(c.home) if c.sees(w["vault"], w["brain"])],
-            **({} if c.device else {"da": ki.about(c.home)["da"]})}
+            "ki": ki.chosen(c.home).ID, **({} if c.device else {"da": ki.about(c.home)["da"]})}
 
 
 @route("PUT", "/api/state")
