@@ -190,12 +190,12 @@ def _prune(home) -> None:
 
 # --- Mitlesen -------------------------------------------------------------------------------------
 def _rel_to(folder: str, target: str) -> str:
-    """Pfad im Startordner, "" wenn er woanders liegt."""
+    """Pfad im Startordner, "" wenn er woanders liegt. Am Mac nennt die KI ein „ü“ aus zwei Zeichen, wenn es so auf der Platte
+    steht, auch wenn der Ordner hier mit einem steht."""
     try:
-        real = os.path.realpath(target if os.path.isabs(target) else os.path.join(folder, target))
-        base = os.path.realpath(folder)
+        real, base = (unicodedata.normalize("NFC", os.path.realpath(p)) for p in (os.path.join(folder, target), folder))
         if real.startswith(base.rstrip(os.sep) + os.sep):
-            return unicodedata.normalize("NFC", Path(os.path.relpath(real, base)).as_posix())
+            return Path(os.path.relpath(real, base)).as_posix()
     except (OSError, ValueError):
         pass
     return ""

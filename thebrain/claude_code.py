@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from . import laden, ort, prozess, settings, sperren
@@ -234,8 +235,9 @@ def begin(home, path: str, folder, prompt: str, order: prozess.Order, popen=subp
 
 def _rules_above(folder) -> list:
     """Regeldateien, die Claude Code von selbst aus den Ordnern über dem Startordner lädt. Klammern und andere Zeichen, die in
-    einem Muster etwas bedeuten, ersetzt ein Stern: Mit Schrägstrich davor findet Claude Code 2.1.355 solche Ordner nicht."""
-    above = [re.sub(r"[^\w/. -]+", "*", str(p)).rstrip("/") for p in Path(folder).absolute().parents]
+    einem Muster etwas bedeuten, ersetzt ein Stern: Mit Schrägstrich davor findet Claude Code 2.1.355 solche Ordner nicht.
+    Umlaute auch, denn auf der Platte kann ein „ü“ aus zwei Zeichen stehen."""
+    above = [re.sub(r"[^\w/. -]+", "*", unicodedata.normalize("NFC", str(p)), flags=re.ASCII).rstrip("/") for p in Path(folder).absolute().parents]
     return [f"{p}/{name}" for p in above for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**")]
 
 

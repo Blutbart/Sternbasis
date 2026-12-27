@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import unicodedata
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -87,6 +88,8 @@ class AskTests(unittest.TestCase):
         self.assertFalse([p for p in skipped(fenced) if p.startswith(f"{root}/Haus")], "die eigenen Regeln gelten")
         self.assertNotIn(f"{root}/CLAUDE.md", skipped(whole))
         self.assertIn("/a/Mein *Ordner* *alt*/CLAUDE.md", claude_code._rules_above("/a/Mein [Ordner] (alt)/Haus"))
+        for form in ("NFC", "NFD"):      # so passt das Muster zu beiden Schreibweisen eines Umlauts
+            self.assertIn("/a/K*che/CLAUDE.md", claude_code._rules_above(unicodedata.normalize(form, "/a/Küche/Haus")))
 
     def test_failed_questions_are_not_kept(self):
         run = self.ask("Was?", {"fail": ["success", "Not logged in · Please run /login"]})

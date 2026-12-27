@@ -5,6 +5,7 @@ import select
 import subprocess
 import tempfile
 import threading
+import unicodedata
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -137,6 +138,16 @@ class RunTests(RunBase):
         notes = [e for e in self.finished(level="lesen")["events"] if e["kind"] == "note"]
         self.assertEqual(len(notes), 1)
         self.assertIn("acceptEdits", notes[0]["text"])
+
+
+class PathTests(unittest.TestCase):
+    def test_umlauts_from_a_mac(self):
+        """Am Mac findet „Küche“ den Ordner auch dann, wenn das „ü“ auf der Platte aus zwei Zeichen besteht. Das Programm nennt ihn
+        aber so, wie er dort heißt. Trotzdem ist es derselbe Ordner."""
+        old = unicodedata.normalize("NFD", "/gibt/es/nicht/Küche/wiki/Öfen.md")
+        self.assertEqual(runs._rel_to("/gibt/es/nicht/Küche", old), "wiki/Öfen.md")
+        self.assertEqual(runs._rel_to(unicodedata.normalize("NFD", "/gibt/es/nicht/Küche"), "wiki/Öfen.md"), "wiki/Öfen.md")
+        self.assertEqual(runs._rel_to("/gibt/es/nicht/Küche", "/gibt/es/nicht/Küchen/wiki/a.md"), "")
 
 
 class SlotTests(RunBase):
