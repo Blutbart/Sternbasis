@@ -25,7 +25,7 @@ CONFLICT_WORD = "widerspr"
 SOURCES_FIELD = "quellen"
 ITEM_MAX = 200
 ITEMS_MAX = 20
-TEXT_ITEMS = 15      # so viele Funde je Art stehen im Auftrag an Claude
+TEXT_ITEMS = 15      # so viele Funde je Art stehen im Auftrag an die KI
 HEAD_READ = 32 * 1024
 
 KINDS = {
@@ -303,7 +303,7 @@ def findings(db, graph, view: dict, root, today: date, hidden=()) -> dict:
     return out
 
 
-# --- Als Text für den Auftrag an Claude ---------------------------------------------------------------------------
+# --- Als Text für den Auftrag an die KI ---------------------------------------------------------------------------
 def _line(kind: str, i: dict, base: str) -> str:
     page = lambda nid: f"`{nid.removeprefix(base)}.md`"
     if kind == "duplicates":
@@ -324,7 +324,7 @@ def _line(kind: str, i: dict, base: str) -> str:
 
 
 def as_text(found: dict, limit: int = TEXT_ITEMS, brain: str = "") -> str:
-    """Pfade gelten ab dem Ordner des Brains, dort startet Claude."""
+    """Pfade gelten ab dem Ordner des Brains, dort startet die KI."""
     base, parts = f"{brain}/" if brain else "", []
     for kind, label in KINDS.items():
         items = found.get(kind, {}).get("items") or []

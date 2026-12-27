@@ -13,6 +13,8 @@ Eine Anweisung im Auftrag ersetzen die Sperren nicht, und die Nachprüfung (prue
 import re
 import unicodedata
 
+from .scan import is_path
+
 _LAST = "\uffee"      # bis hierher reichen die Bereiche, danach kommen nur noch Sonderzeichen
 BESIDE_WIKI = (
     "/raw/**", "/AGENTS.md", "/CLAUDE.md",      # deckt der nächste Eintrag schon ab, steht hier zur Sicherheit
@@ -35,18 +37,19 @@ def hidden(rules, brain: str) -> list:
     out, prefix = [], unicodedata.normalize("NFC", f"{brain}/" if brain else "")
     for rule in rules:
         rule = unicodedata.normalize("NFC", rule.strip())
-        if rule.startswith("/"):
+        if is_path(rule):
             path = rule.strip("/")
             if not path.startswith(prefix):
                 continue      # liegt neben dem Brain
-            pattern = "/" + _literal(path[len(prefix):]) + "/**"
+            found = "/" + _literal(path[len(prefix):])
+            patterns = [found + "/**"] if rule.endswith("/") else [found, found + "/**"]
         elif rule.endswith("/"):
-            pattern = "/**/" + _literal(rule.strip("/")) + "/**"
+            patterns = ["/**/" + _literal(rule.strip("/")) + "/**"]
         elif rule:
-            pattern = "/**/" + _SPECIAL.sub("?", _CHOICE.sub("?", rule))
+            patterns = ["/**/" + _SPECIAL.sub("?", _CHOICE.sub("?", rule))]
         else:
             continue
-        out += [p for p in dict.fromkeys((pattern, unicodedata.normalize("NFD", pattern))) if p not in out]
+        out += [p for p in dict.fromkeys(x for p in patterns for x in (p, unicodedata.normalize("NFD", p))) if p not in out]
     return out
 
 

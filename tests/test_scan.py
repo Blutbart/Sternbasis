@@ -31,6 +31,8 @@ class ScanTests(unittest.TestCase):
     def test_excludes_root_path(self):
         make_vault(self.root, {"Archiv/x.md": "x", "b/Archiv/y.md": "x"})
         self.assertEqual(scan_vault(self.root, ["/Archiv/"]).notes, ["b/Archiv/y.md"])
+        self.assertEqual(scan_vault(self.root, ["b/Archiv/"]).notes, scan_vault(self.root, ["/b/Archiv/"]).notes)
+        self.assertEqual(scan_vault(self.root, ["/b/Archiv/y.md"]).notes, scan_vault(self.root, ["/b/"]).notes)
 
     def test_file_pattern(self):
         make_vault(self.root, {"a.tmp.md": "x", "b.md": "x"})

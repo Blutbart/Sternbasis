@@ -33,6 +33,10 @@ class RuleMatcherTests(unittest.TestCase):
         self.assertTrue(m("x/notiz.tmp.md"))
         self.assertFalse(m("x/notiz.md"))
         self.assertFalse(rule_matcher([])("raw/a.md"))
+        m = rule_matcher(["Haus/Privat/", "/Haus/wiki/geheim.md"])      # ein Schrägstrich in der Mitte zählt wie einer vorn
+        for rel, hit in (("Haus/Privat/a.md", True), ("Haus/Privat/", True), ("Haus/wiki/geheim.md", True), ("Haus/wiki/offen.md", False),
+                         ("Garten/Haus/Privat/a.md", False)):
+            self.assertEqual(m(rel), hit, rel)
         self.assertTrue(rule_matcher(["/Mein Brain/raw/"])("Mein Brain/raw/a.md"))
 
 

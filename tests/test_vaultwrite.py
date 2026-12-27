@@ -2,6 +2,7 @@ import errno
 import os
 import tempfile
 import threading
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -33,6 +34,19 @@ class VaultWriteTests(unittest.TestCase):
         p = vw.create_file(self.root, "A/B/neu.md", b"hallo")
         self.assertEqual(p.read_bytes(), b"hallo")
         self.assertEqual(sorted(os.listdir(self.root / "A" / "B")), ["neu.md"])  # keine Temp-Reste
+
+    def test_names_with_umlauts_in_two_parts(self):
+        """So kommen sie manchmal vom Mac auf die NAS. Dort wäre „ü“ als ein Zeichen ein zweiter Name."""
+        old = unicodedata.normalize("NFD", "Küche")
+        (self.root / old).mkdir()
+        (self.root / old / f"{old}.md").write_bytes(b"alt")
+        page = f"{unicodedata.normalize('NFC', old)}/{unicodedata.normalize('NFC', old)}.md"
+        vw.replace_file(self.root, page, b"neu", vw.fingerprint(vw.target(self.root, page)))
+        with self.assertRaises(FileExistsError):
+            vw.create_file(self.root, page, b"x")
+        vw.create_file(self.root, page.replace(".md", " 2.md"), b"x")
+        self.assertEqual((len(os.listdir(self.root)), len(os.listdir(self.root / old))), (1, 2))
+        self.assertEqual((self.root / old / f"{old}.md").read_bytes(), b"neu")
 
     def test_new_files_are_readable_like_other_files(self):
         """Neue Dateien bekommen die üblichen Rechte des Benutzers (umask), nicht 0600 der Zwischendatei."""

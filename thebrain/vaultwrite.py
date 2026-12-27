@@ -85,6 +85,13 @@ def safe_stem(text: str, limit: int = 80, fallback: str = "Ohne Titel") -> str:
     return s or fallback
 
 
+def _on_disk(folder: Path, name: str) -> Path:
+    """Wo dieser Name liegt. Auf der NAS sind „ü“ als ein Zeichen und als zwei verschiedene Namen, gemeint ist derselbe."""
+    if not os.path.lexists(folder / name) and not name.isascii() and folder.is_dir():
+        name = next((n for n in sorted(os.listdir(folder)) if unicodedata.normalize("NFC", n) == name), name)
+    return folder / name
+
+
 def _walk(root: Path, rel: str, create: bool) -> Path:
     """Geht Teil für Teil vom eingebundenen Ordner zum Ziel. Kein Teil darf ein Symlink sein. Legt Ordner an, wenn create."""
     root = Path(root)
@@ -93,7 +100,7 @@ def _walk(root: Path, rel: str, create: bool) -> Path:
     parts = rel.split("/")
     cur = root
     for k, part in enumerate(parts):
-        cur = cur / part
+        cur = _on_disk(cur, part)
         last = k == len(parts) - 1
         if cur.is_symlink():
             raise ValueError(f"Ungültiger Pfad „{rel}“: Verknüpfungen werden nicht beschrieben.")

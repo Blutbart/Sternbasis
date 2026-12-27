@@ -68,6 +68,7 @@ class ReadTests(unittest.TestCase):
                          ["/wiki/Alt/**", "/**/Privat/**", "/**/*.geheim.md"])
         self.assertEqual(sperren.hidden(["/Garten/wiki/", "/Haus/"], "Haus"), [], "liegt neben dem Brain oder ist es selbst")
         self.assertEqual(sperren.hidden(["/Kommentare/"], ""), ["/Kommentare/**"])
+        self.assertEqual(sperren.hidden(["Haus/Privat/", "Haus/wiki/a.md"], "Haus"), ["/Privat/**", "/wiki/a.md", "/wiki/a.md/**"])
 
     def test_what_they_hide(self):
         rules = ["/Haus/wiki/Alt/", "Privat/", "*.geheim.md"]
