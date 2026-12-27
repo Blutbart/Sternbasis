@@ -1,7 +1,7 @@
 // Listen in der Tafel: ein Bereich, alle Seiten, Quellen, Originale und Archiv.
 import { $$, ago, basename, button, h, notify, plural, post, show, today } from './basis.js';
 import { areaColor } from './farben.js';
-import { app, findPage, go, inVault, isBrain, isDevice, originalHref, pageHref, pages, runHref } from './zustand.js';
+import { ai, app, findPage, go, inVault, isBrain, isDevice, originalHref, pageHref, pages, runHref } from './zustand.js';
 
 const ORDERS = [
   ['neu', 'Neueste', (a, b) => b.updated - a.updated],
@@ -72,8 +72,8 @@ export function openArea(room, { name, rest: key }) {
 }
 
 const SHELVES = {
-  quellen: { title: 'Quellen', text: 'Zu jedem Original schreibt Claude eine kurze Seite: was drinsteht und wo es im Brain verwendet wird.', empty: 'Noch keine Quellen. Sie entstehen, wenn Claude etwas Neues einarbeitet.' },
-  originale: { title: 'Originale', text: 'Alles, was du hineingegeben hast. Diese Dateien werden nie verändert.', empty: 'Noch keine Originale. Gib etwas hinein, dann arbeitet Claude es ein.' },
+  quellen: { title: 'Quellen', text: `Zu jedem Original schreibt ${ai()} eine kurze Seite: was drinsteht und wo es im Brain verwendet wird.`, empty: `Noch keine Quellen. Sie entstehen, wenn ${ai()} etwas Neues einarbeitet.` },
+  originale: { title: 'Originale', text: 'Alles, was du hineingegeben hast. Diese Dateien werden nie verändert.', empty: `Noch keine Originale. Gib etwas hinein, dann arbeitet ${ai()} es ein.` },
   archiv: { title: 'Archiv', text: 'Was erledigt ist, liegt hier. Gelöscht wird nichts.', empty: 'Das Archiv ist leer.' },
 };
 
@@ -107,9 +107,9 @@ export function openShelf(room, { name }) {
   return { changed: draw };
 }
 
-/** Claude arbeitet Neues ein. Arbeitet Claude gerade an etwas anderem, wartet der Auftrag. */
+/** Die KI arbeitet Neues ein. Arbeitet sie gerade an etwas anderem, wartet der Auftrag. */
 export async function workOn() {
   const { run, wartet } = await post(inVault('inbox/work'), { brain: app.brain.id });
   if (run) go(runHref(run.id));
-  else notify(wartet ? 'Claude arbeitet gerade. Das Neue kommt gleich danach dran.' : 'Es ist schon alles eingearbeitet.');
+  else notify(wartet ? `${ai()} arbeitet gerade. Das Neue kommt gleich danach dran.` : 'Es ist schon alles eingearbeitet.');
 }

@@ -2,7 +2,7 @@
 
 [Deutsch](README.md) · **English**
 
-Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac app that shows a folder of notes as a station in orbit and keeps it up to date together with Claude. You put new things in and ask questions. Claude takes care of the order, in every session and thoroughly once a week. Your notes stay ordinary text files.
+Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac app that shows a folder of notes as a station in orbit and keeps it up to date together with Claude or ChatGPT. You put new things in and ask questions. The AI takes care of the order, in every session and thoroughly once a week. Your notes stay ordinary text files.
 
 > The app and its help are in German. Issues and discussions in English are welcome.
 
@@ -21,9 +21,10 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 ## What it does
 
 - **View and read:** areas, pages and their links on the station or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
-- **Ask your brain:** Claude reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
-- **Rules:** twelve sentences that guide Claude in every session. The app checks that Claude finds them and that they do not contradict each other.
-- **Weekly run:** Claude reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
+- **Claude or ChatGPT:** you choose who works in your brain and can switch at any time. The app uses your subscription and protects originals and rules the same way with both.
+- **Ask your brain:** the AI reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
+- **Rules:** twelve sentences that guide the AI in every session. The app checks that it finds them and that they do not contradict each other.
+- **Weekly run:** the AI reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
 - **Events:** six short flights explain what rules, the weekly run, backups, skills and MCP servers are, one by one or as one long journey. A calm voice can read them aloud (in German). In daily use, short scenes show when something really happens. You can skip them or turn them off.
 - **Time travel:** the station grows from its first page to today.
 - **iPhone and iPad:** read and ask from there as well, on your home network. You choose which brains a device can see.
@@ -32,7 +33,9 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 ## Requirements
 
 - a Mac with Apple silicon (M1 or later) and macOS 14 or later
-- for everything with AI: [Claude Code](https://code.claude.com/docs/en/setup) and a Claude subscription. Viewing, reading and searching work without it.
+- for everything with AI, one of these two. Viewing, reading and searching work without it.
+  - **Claude:** a Claude subscription and [Claude Code](https://code.claude.com/docs/en/setup)
+  - **ChatGPT:** a ChatGPT subscription that includes [Codex](https://learn.chatgpt.com/docs/pricing). The app downloads the program itself.
 
 ## Installation
 
@@ -51,7 +54,7 @@ The help inside the app (⌘?) explains the rest.
 Mein Wissen/
 ├── CLAUDE.md            signpost: which brains there are
 └── Zuhause/
-    ├── AGENTS.md        the rules Claude works by
+    ├── AGENTS.md        the rules the AI works by
     ├── CLAUDE.md        points to AGENTS.md, so Claude finds the rules when it starts
     ├── raw/             originals, never changed: PDFs, photos, transcripts
     └── wiki/            the knowledge: one topic per page, with links and sources
@@ -69,9 +72,9 @@ This follows Andrej Karpathy's ["LLM Wiki"](https://gist.github.com/karpathy/442
 
 - Your pages stay in your folder. You can keep using them with any editor, even without the app.
 - Search index, backups and settings are kept on your Mac in `~/Library/Application Support/The Brain 2.0`.
-- When you ask a question or start a run, Claude Code sends the pages it needs to Anthropic through your Claude account. Apart from that, the app only asks GitHub for a new version once a day, and you can switch that off.
-- The app stores no keys and no passwords.
-- In the app's runs Claude executes no commands and does not access the internet. Originals and rules are locked.
+- When you ask a question or start a run, the pages it needs go through your own account to the provider you chose: Anthropic for Claude, OpenAI for ChatGPT. Apart from that, the app only asks GitHub for a new version once a day, and you can switch that off.
+- The app stores no passwords. With Claude you sign in through Claude Code. With ChatGPT you sign in on OpenAI's page, and the sign-in stays on your Mac or NAS.
+- In the app's runs the AI executes no commands and does not search the internet. Originals and rules are locked.
 
 ## Upgrading
 

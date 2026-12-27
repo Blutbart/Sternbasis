@@ -45,6 +45,8 @@ class Target {
 }
 
 class Node extends Target {
+  static ELEMENT_NODE = 1;
+  static TEXT_NODE = 3;
   parentNode = null;
   childNodes = [];
 
@@ -264,6 +266,13 @@ const document = new Node();
 Object.assign(document, {
   hidden: false,
   createElement: (tag) => new Element(tag),
+  importNode(node) { // immer mit allem, was darin ist
+    if (node instanceof Text) return new Text(node.data);
+    const copy = new Element(node.tagName.toLowerCase());
+    for (const [name, value] of node.attributes) copy.setAttribute(name, value);
+    copy.append(...node.childNodes.map((inside) => document.importNode(inside)));
+    return copy;
+  },
   createElementNS: (_, tag) => new Element(tag),
   getElementById: (id) => document.querySelector(`#${id}`),
 });

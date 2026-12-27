@@ -1,10 +1,10 @@
 """Läufe, die im Brain arbeiten: vorher sichern, danach nachprüfen, alles zurücknehmen können.
 
-- Claude kann nur Seiten in `wiki/` schreiben, alles daneben ist gesperrt (sperren.py).
+- Die KI kann nur Seiten in `wiki/` schreiben, alles daneben ist gesperrt (sperren.py, werkbank.py).
 - Umbenennen und ins Archiv legen erledigt die App nach dem Lauf, ohne etwas zu überschreiben.
-- Das Ergebnis kommt aus dem Vergleich der Dateien mit der Sicherung (pruefung.py), nicht aus dem, was Claude meldet.
-  Von Claude stammen nur die Worte dazu.
-- „Alles rückgängig“ lässt stehen, was außer Claude jemand geändert hat, während des Laufs oder danach.
+- Das Ergebnis kommt aus dem Vergleich der Dateien mit der Sicherung (pruefung.py), nicht aus dem, was die KI meldet.
+  Von ihr stammen nur die Worte dazu.
+- „Alles rückgängig“ lässt stehen, was außer der KI jemand geändert hat, während des Laufs oder danach.
 - Wird die App mittendrin beendet oder fällt das Laufwerk weg, bleibt die Prüfung offen und wird nachgeholt: beim
   nächsten Start der App (catch_up), vor dem nächsten Lauf oder vor dem Zurücknehmen. Prüfen und Zurücknehmen lassen
   sich jederzeit wiederholen und machen dort weiter, wo der letzte Versuch aufgehört hat.
@@ -22,9 +22,8 @@ import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import auftraege, backup, claude_code, comments, config, einlesen, laufwerk, pruefung, runs, settings, sperren, trash
+from . import auftraege, backup, comments, config, einlesen, ki, laufwerk, prozess, pruefung, runs, settings, trash
 from . import vaultwrite as vw
-from .claude_code import ClaudeCodeError  # noqa: F401 – gehört zur Schnittstelle
 from .pruefung import join, key
 from .scan import rule_matcher
 
@@ -47,12 +46,13 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
           popen=subprocess.Popen) -> dict:
     """Startet eine Arbeit in einem Brain und liefert die Zusammenfassung des Laufs.
     reindex(Kennung) liest den Ordner danach neu ein, corrections: {Kennung: Seite} offener Korrekturen im Auftrag,
-    needs: Dateien, die Claude lesen soll, auch wenn sie unter „Nicht einlesen“ fallen."""
+    needs: Dateien, die die KI lesen soll, auch wenn sie unter „Nicht einlesen“ fallen."""
     root = Path(vault.path)
     folder = root / vw.check_folder(brain, known=True) if brain else root
     if not folder.is_dir():
         raise FileNotFoundError(NO_FOLDER)
-    path, stored = claude_code.locate(home), settings.load(home)
+    ai, stored = ki.chosen(home), settings.load(home)
+    path = ai.locate(home)
     exclude, made = config.effective_exclude(vault), []
     shown = [rule for rule in exclude if not any(map(rule_matcher([rule]), needs))]
 
@@ -75,10 +75,10 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
                 _again(reindex, vault.id)
 
     try:
-        run = runs.start(home, clock, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
-                         kind=kind, level="bearbeiten", model=stored["model_care"], minutes=stored["run_minutes"],
-                         max_turns=TURNS.get(kind, TURNS_OTHER), schema=auftraege.WORK_SCHEMA, protect=sperren.WRITE,
-                         hide=sperren.hidden(shown, brain), before=save_first, after=check,
+        order = prozess.Order("bearbeiten", str(root), vault.id, brain, tuple(shown), turns=TURNS.get(kind, TURNS_OTHER),
+                              schema=auftraege.WORK_SCHEMA, model=ki.model(stored, "care"))
+        run = runs.start(home, clock, ai, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
+                         kind=kind, order=order, minutes=stored["run_minutes"], before=save_first, after=check,
                          meta={**(meta or {}), "pruefen": True, **({"korrekturen": corrections} if corrections else {})},
                          popen=popen)
     except BaseException:
@@ -123,7 +123,7 @@ def _page(brain: str, wiki: str, value) -> str:
 # --- Nachprüfen ----------------------------------------------------------------------------------------------
 def catch_up(home, clock, reindex) -> None:
     """Holt nach, was beim Abreißen der Verbindung oder beim Ende der App liegen blieb, sobald das Laufwerk da ist und
-    Claude nicht arbeitet."""
+    die KI nicht arbeitet."""
     vw.tidy(einlesen.reachable)
     for data in _open_checks(home):
         try:
@@ -183,7 +183,7 @@ def _check(home, clock, vault, data: dict, until: "float | None" = None) -> None
 
 
 def _check_now(home, clock, vault, data: dict, until) -> None:
-    """Verschiebt, was Claude verschieben will, vergleicht das Brain mit der Sicherung und trägt das Ergebnis beim Lauf ein."""
+    """Verschiebt, was die KI verschieben will, vergleicht das Brain mit der Sicherung und trägt das Ergebnis beim Lauf ein."""
     brain, corrections = data["brain"], data["meta"].get("korrekturen") or {}
     saved = {f["path"]: f for f in backup.info(home, vault.id, data["backup"])["files"]}
     extra = backup.load_extra(home, vault.id, data["backup"])
@@ -230,10 +230,10 @@ def _asked(reading: laufwerk.Reading, rel: str, e: Exception) -> str:
 
 
 def _move(reading: laufwerk.Reading, vault, brain: str, wiki: str, wanted, saved, touched) -> tuple:
-    """Verschiebt, was Claude nennt. Liefert ({Pfad jetzt: Pfad vorher}, {Pfad jetzt: warum}, abgelehnt). Was ein früherer
+    """Verschiebt, was die KI nennt. Liefert ({Pfad jetzt: Pfad vorher}, {Pfad jetzt: warum}, abgelehnt). Was ein früherer
     Versuch schon verschoben hat, zählt mit."""
     root, came, why, refused = Path(vault.path), {}, {}, []
-    names = {key(p): p for p in [*touched, *saved]}      # so heißen die Seiten wirklich, Claude schreibt sie manchmal anders
+    names = {key(p): p for p in [*touched, *saved]}      # so heißen die Seiten wirklich, die KI schreibt sie manchmal anders
     for item in wanted:
         old, new = (_page(brain, wiki, item.get(k)) for k in ("von", "nach"))
         old = names.get(key(old), old)
@@ -293,7 +293,7 @@ def undo(home, clock, vault, run_id: str, helper, *, reindex) -> dict:
         if data["meta"].get("rueckgaengig"):
             raise ValueError("Dieser Lauf ist schon zurückgenommen.")
         if runs.busy("arbeit"):
-            raise runs.RunBusy("Claude arbeitet gerade. Zurücknehmen geht danach.")
+            raise runs.RunBusy(f"{runs.worker(home)} arbeitet gerade. Zurücknehmen geht danach.")
         if data["meta"].get("pruefen"):
             data = _check_late(home, clock, vault, data)
         result, stand = data["meta"].get("ergebnis"), data["meta"].get("stand") or {}

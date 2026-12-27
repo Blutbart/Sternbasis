@@ -1,8 +1,9 @@
-// Das Ereignis „Das Wurmloch“ erklärt, was mit Neuem geschieht: Ein Frachter bringt ein Original ins Lager, Claude liest es,
+// Das Ereignis „Das Wurmloch“ erklärt, was mit Neuem geschieht: Ein Frachter bringt ein Original ins Lager, die KI liest es,
 // und das Wissen wandert als Licht zu den Seiten. Gibt es im Brain schon Originale, sind es die echten Wege und Seiten.
 import { along, cross, pathAt, plus, smooth, times, unit, within } from './film.js';
 import { createStory } from './schauspiel.js';
 import { placed } from './schiffe.js';
+import { ai, named } from './zustand.js';
 
 const ANGLE = 0.75 * Math.PI; // dorthin zeigt das Tor am Lager (schiffe.py), zwischen zwei unteren Armen hindurch
 const OUT = [Math.sin(ANGLE), 0, Math.cos(ANGLE)], UP = [0, 1, 0], ASIDE = cross(UP, OUT);
@@ -78,7 +79,7 @@ export function loadArrival(scene, shape) {
   const { original, first, branches } = exampleOf(scene), ways = branches.length || first ? branches : freeLinks(shape), name = (point) => point.title || point.id;
   const legs = [...(first ? [{ ...first, start: READ + 0.5, run: 4.4 }] : []), ...ways.map((way, i) => (first ? { ...way, start: 53.8 + 0.5 * i, run: 5 } : { ...way, start: READ + 0.6 + 0.6 * i, run: 8.6 }))];
   const goal = (ways[0] ?? first).b, near = (point, far, side = 0) => plus(plus(point.p, point.look, far), unit(cross(UP, point.look)), side);
-  const lines = LINES.map((l) => [...l]), change = (from, text) => { lines.find((l) => l[0] === from)[2] = text; };
+  const lines = LINES.map(([from, to, text]) => [from, to, named(text)]), change = (from, text) => { lines.find((l) => l[0] === from)[2] = text; };
   if (!first) change(53.2, 'Was darin steht, wandert auf die passenden Seiten. Zuerst auf die, die es schon gibt.');
   if (!original) {
     change(0.6, 'Hier unten ist Platz für deine Originale. Verträge, Rechnungen, Fotos.');
@@ -118,7 +119,7 @@ export function loadArrival(scene, shape) {
     card: { kind: b.kind === 'source' ? 'Quellenseite' : 'Seite', title: name(b), page: b.id,
       text: b === stop ? `Fasst das Original „${name(original)}“ zusammen und verweist darauf.` : `Stützt sich auf ${stop ? `die Quellenseite „${name(stop)}“` : `das Original „${name(original)}“`}. Der Verweis steht auf der Seite.` },
   }));
-  if (original) things.push({ at: store, click: [DOCKED, LONG], card: { kind: 'Original', title: name(original), text: 'Die Datei selbst bleibt, wie sie ist. Claude liest sie und ändert nichts daran.' } });
+  if (original) things.push({ at: store, click: [DOCKED, LONG], card: { kind: 'Original', title: name(original), text: `Die Datei selbst bleibt, wie sie ist. ${ai()} liest sie und ändert nichts daran.` } });
 
   function state(t, more, chosen) {
     const matrix = shipAt(t), wide = open(t), out = { flares: [], trails: [], sparks: [], ships: [] };

@@ -1,7 +1,7 @@
 """Nachprüfen: Was ist im Brain anders als in der Sicherung vor dem Lauf, und wer war das?
 
-Hier wird nur gelesen. Es zählt der Vergleich der Dateien, nicht das, was Claude meldet:
-- Zum Lauf gehört eine Seite, wenn Claude sie angefasst hat (das steht in den Ereignissen) und seitdem niemand sonst.
+Hier wird nur gelesen. Es zählt der Vergleich der Dateien, nicht das, was die KI meldet:
+- Zum Lauf gehört eine Seite, wenn die KI sie angefasst hat (das steht in den Ereignissen) und seitdem niemand sonst.
 - Jede andere geänderte Seite hat inzwischen jemand anders bearbeitet. Sie wird genannt, und „Alles rückgängig“ lässt
   sie in Ruhe.
 - Die Originale, die Regeln und alles, was in wiki keine Seite ist, müssen gleich bleiben, egal wer daran war.
@@ -62,7 +62,7 @@ def compare(reading: Reading, brain: str, wiki: str, saved: dict, before: dict, 
     """Vergleicht den Ordner mit der Sicherung.
 
     saved: Angaben der Sicherung je Pfad. before: survey() von damals, exclude: die Ausschlüsse von damals. touched: was
-    Claude angefasst hat. came: {Pfad jetzt: Pfad vorher} der Seiten, die nach dem Lauf verschoben wurden. since: Beginn des
+    die KI angefasst hat. came: {Pfad jetzt: Pfad vorher} der Seiten, die nach dem Lauf verschoben wurden. since: Beginn des
     Laufs. until: Was später geändert wurde, war jemand anders (None = der Lauf ist eben erst zu Ende). catalog: Pfad des
     Katalogs, den die App selbst schreibt.
 

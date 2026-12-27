@@ -19,7 +19,7 @@ from .api import ApiError
 
 log = logging.getLogger("thebrain")
 CONNECT = 5         # Sekunden bis zur Verbindung
-ANSWER = 200        # Sekunden bis zur Antwort. Eine Prüffrage an Claude dauert.
+ANSWER = 200        # Sekunden bis zur Antwort. Eine Prüffrage an die KI dauert.
 SETTLE = 60         # Sekunden zwischen zwei Versuchen, der NAS die Ruhe nachzureichen
 PAUSE = 10          # Sekunden bis zum nächsten Versuch, wenn die NAS nicht antwortet
 USUAL = ("/Volumes", "/brains")      # so sieht es die Vorlage compose.yml vor
@@ -176,7 +176,7 @@ def state(home, nas: "Nas | None") -> dict:
 
 def pair(home, line: str, now) -> dict:
     """Koppelt diesen Mac mit der NAS. Hat sie die Ordner schon, läuft ab dem nächsten Start alles über sie."""
-    _no_run_here()
+    _no_run_here(home)
     given = anschluss.read_line(line)
     data = {k: given[k] for k in ("host", "port", "fingerabdruck")}
     try:
@@ -199,7 +199,7 @@ def switch(home, on: bool, now) -> dict:
     if data is None:
         raise ApiError(409, "Dieser Mac ist noch nicht mit der NAS gekoppelt.")
     if on:
-        _no_run_here()
+        _no_run_here(home)
     with _switching:
         return _switch(home, on, now, data)
 
@@ -248,6 +248,6 @@ def _open(home) -> bool:
         return False
 
 
-def _no_run_here() -> None:
+def _no_run_here(home) -> None:
     if runs.active():
-        raise runs.RunBusy("Claude arbeitet gerade. Bitte warten oder den Lauf abbrechen.")
+        raise runs.RunBusy(f"{runs.worker(home)} arbeitet gerade. Bitte warten oder den Lauf abbrechen.")

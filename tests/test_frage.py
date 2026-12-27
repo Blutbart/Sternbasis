@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import config, frage, runs, settings, sperren
+from thebrain import claude_code, config, frage, runs, settings, sperren
 from thebrain.indexer import run_index
 
 
@@ -86,7 +86,7 @@ class AskTests(unittest.TestCase):
                          f"{Path(root).parent}/CLAUDE.md", "/CLAUDE.md"} <= set(skipped(fenced)))
         self.assertFalse([p for p in skipped(fenced) if p.startswith(f"{root}/Haus")], "die eigenen Regeln gelten")
         self.assertNotIn(f"{root}/CLAUDE.md", skipped(whole))
-        self.assertIn("/a/Mein *Ordner* *alt*/CLAUDE.md", frage._rules_above("/a/Mein [Ordner] (alt)/Haus"))
+        self.assertIn("/a/Mein *Ordner* *alt*/CLAUDE.md", claude_code._rules_above("/a/Mein [Ordner] (alt)/Haus"))
 
     def test_failed_questions_are_not_kept(self):
         run = self.ask("Was?", {"fail": ["success", "Not logged in · Please run /login"]})

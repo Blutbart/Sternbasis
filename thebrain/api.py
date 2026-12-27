@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
-from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, laufwerk, ort, pdftext,
-               pflege, runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
+from . import (__version__, backup, brains, care, comments, config, einarbeiten, einlesen, ki, laufwerk, ort, pdftext,
+               pflege, prozess, runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .graph import LinkIndex
 from .note import Note, parse_note
@@ -207,7 +207,7 @@ def explain(e: Exception):
         return ApiError(422, text)
     if isinstance(e, (vaultwrite.WriteConflict, runs.RunBusy, trash.TrashError)):
         return ApiError(409, text)
-    if isinstance(e, claude_code.ClaudeCodeError):
+    if isinstance(e, prozess.AiError):
         return ApiError(502, text)
     if isinstance(e, (backup.BackupTooLarge, comments.CommentError)):
         return ApiError(400, str(e))
@@ -265,15 +265,15 @@ def app_view(c: Call) -> dict:
     except ValueError as e:
         vaults, error = [], str(e)
     out = {"version": __version__, "ort": ort.wording("mac", "nas"), "device": c.device, "state": _notes(c), "error": error,
-           "vaults": [vault_info(c, v) for v in vaults]}
+           "vaults": [vault_info(c, v) for v in vaults], "ki": ki.about(c.home)}
     if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
         out.update(notstand=_oldest_read(c, vaults), nas_grund=c.services.nas.refused)
     if not c.device:
-        stored = settings.load(c.home)
-        given = os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else ""
-        out.update(settings=stored, claude=stored["claude_path"] or given or stored["claude_found"], trash=c.services.trash is not None)
+        out.update(settings=settings.load(c.home), trash=c.services.trash is not None)
         if ort.on_nas():
-            out.update(schluessel=schluessel.status(c.home, c.clock().date()), ruht=pflege.resting(c.home))
+            out.update(ruht=pflege.resting(c.home))
+            if out["ki"]["id"] == "claude":     # ChatGPT meldet sich ohne Schlüssel an
+                out.update(schluessel=schluessel.status(c.home, c.clock().date()))
     return out
 
 
@@ -288,7 +288,7 @@ def _running(run) -> dict:
 
 @route("GET", "/api/pulse", device=True)
 def pulse(c: Call) -> dict:
-    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut Claude gerade?"""
+    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut die KI gerade?"""
     return {"vaults": {v.id: {**einlesen.progress(c.home, v.id), "reachable": einlesen.reachable(v.path)}
                        for v in c.vaults()},
             "runs": [_running(r) for r in runs.active() if c.sees(r.spec["vault"], r.spec["brain"])], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,

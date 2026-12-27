@@ -82,3 +82,13 @@ class Drive:
                         raise OSError(self.error, os.strerror(self.error), text)
             return real(path, *args, **kw)
         return call
+
+
+NAS = {"THEBRAIN_ORT": "nas", "THEBRAIN_NAMEN": "nas.fritz.box, NAS", "THEBRAIN_ADRESSE": "192.168.1.5", "THEBRAIN_ABSTAND": "60"}
+
+
+def on_nas(test, **more):
+    """Bis zum Ende des Tests läuft der Kern „auf der NAS“."""
+    patch = mock.patch.dict("os.environ", {**NAS, **more})
+    patch.start()
+    test.addCleanup(patch.stop)

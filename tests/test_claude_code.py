@@ -8,8 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from thebrain import claude_code, settings
+from thebrain import claude_code, prozess, settings, sperren
 
+SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
 
 
@@ -28,27 +29,6 @@ class FakeEnv:
             old = os.environ.get(k)
             os.environ[k] = v
             test.addCleanup(lambda k=k, old=old: os.environ.pop(k, None) if old is None else os.environ.__setitem__(k, old))
-
-
-class AwakeTests(unittest.TestCase):
-    """Während Claude arbeitet, schläft der Mac nicht von selbst ein. Sonst bliebe ein Lauf mitten in der Arbeit stehen."""
-    def test_until_claude_is_done(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tool = Path(tmp) / "caffeinate"
-            tool.write_text('#!/bin/sh\necho "$@" > "$0.gerufen"\n', encoding="utf-8")
-            tool.chmod(0o755)
-            claude_code.keep_awake(4711, platform="darwin", tool=str(tool)).join(20)
-            self.assertEqual(Path(f"{tool}.gerufen").read_text(encoding="utf-8").split(), ["-i", "-w", "4711"])
-
-    def test_without_the_tool_nothing_happens(self):
-        def never(*args, **kw):
-            self.fail("gestartet")
-
-        def broken(*args, **kw):
-            raise OSError("kaputt")
-        self.assertIsNone(claude_code.keep_awake(1, popen=never, platform="linux", tool=sys.executable))
-        self.assertIsNone(claude_code.keep_awake(1, popen=never, platform="darwin", tool="/gibt/es/nicht"))
-        self.assertIsNone(claude_code.keep_awake(1, popen=broken, platform="darwin", tool=sys.executable))
 
 
 class FindTests(unittest.TestCase):
@@ -73,7 +53,7 @@ class FindTests(unittest.TestCase):
         self.assertIsNone(claude_code.find_claude({}, which=lambda p: False, runner=lambda a, i=None: (1, "")))
 
     def test_signed_in(self):
-        ask = lambda code, out: claude_code.signed_in("/x/claude", runner=lambda args, inp=None: (code, out))
+        ask = lambda code, out: claude_code.signed_in(None, "/x/claude", runner=lambda args, inp=None: (code, out))
         self.assertIs(ask(0, '{"loggedIn": true, "email": "a@example.org"}'), True)
         self.assertIs(ask(1, '{"loggedIn": false}'), False)
         for code, out in ((1, "error: unknown command 'auth'"), (0, "[]"), (127, ""), (0, '{"loggedIn": "ja"}')):
@@ -98,7 +78,7 @@ class FindTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             home, path = Path(d) / "home", make_fake(Path(d))
             nothing = {"which": lambda p: p == path, "runner": lambda a, i=None: (1, "")}
-            with self.assertRaisesRegex(claude_code.ClaudeCodeError, "nicht gefunden"):
+            with self.assertRaisesRegex(prozess.AiError, "nicht gefunden"):
                 claude_code.locate(home, **nothing)
             self.assertEqual(claude_code.locate(home, which=lambda p: p == path, runner=lambda a, i=None: (0, path)), path)
             self.assertEqual(settings.load(home)["claude_found"], path)
@@ -108,6 +88,40 @@ class FindTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(claude_code.version(make_fake(Path(d))), "2.1.355")
         self.assertEqual(claude_code.version("/x", runner=lambda a, i=None: (1, "")), "")
+
+
+class CommandTests(unittest.TestCase):
+    BASE = ["--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
+            "--strict-mcp-config", "--disable-slash-commands"]
+
+    def test_exact_arguments_per_level(self):
+        self.assertEqual(claude_code.args("lesen"), self.BASE + ["--tools", "Read,Glob,Grep", "--permission-mode", "manual"])
+        self.assertEqual(claude_code.args("bearbeiten"),
+                         self.BASE + ["--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"])
+
+    def test_options(self):
+        got = claude_code.args("bearbeiten", resume="abc-123", model="haiku", max_turns=40, schema=SCHEMA,
+                        protect=["/raw/**", "/AGENTS.md"], hide=["/**/Privat/**"])
+        self.assertEqual(got[len(claude_code.args("bearbeiten")):],
+                         ["--resume", "abc-123", "--model", "haiku", "--max-turns", "40",
+                          "--json-schema", json.dumps(SCHEMA, separators=(",", ":")),
+                          "--disallowedTools", "Edit(/raw/**)", "Edit(/AGENTS.md)", "Read(/**/Privat/**)"])
+
+    def test_bad_values_are_refused(self):
+        for kw in ({"level": "befehle"}, {"level": "lesen", "resume": "--dangerously-skip-permissions"},
+                   {"level": "lesen", "model": "--x"}, {"level": "lesen", "protect": ["/a)b"]}, {"level": "lesen", "hide": ["raw/**"]}):
+            with self.assertRaises(ValueError, msg=kw):
+                claude_code.args(**kw)
+
+    def test_never_skips_permissions(self):
+        for level in claude_code.PERMISSIONS:
+            cmd = claude_code.args(level, resume="s-1", model="sonnet", max_turns=3, schema=SCHEMA, protect=["/raw/**"])
+            joined = " ".join(cmd)
+            for bad in ("--dangerously-skip-permissions", "bypassPermissions", "--allowedTools", "--bare", "Bash",
+                        "WebFetch", "WebSearch"):
+                self.assertNotIn(bad, joined)
+            self.assertEqual(cmd[cmd.index("--permission-prompts") + 1], "none")
+            self.assertEqual(cmd.count("--permission-mode"), 1)
 
 
 class RunTests(unittest.TestCase):
@@ -136,21 +150,12 @@ class RunTests(unittest.TestCase):
 
     def test_ask_json_sees_only_the_text(self):
         FakeEnv(self, FAKE_CLAUDE_MODE="json", FAKE_CLAUDE_OUTPUT='{"a": 1}')
-        got = claude_code.ask_json(self.claude, self.dir, "Regeln", "Frage", {"type": "object"}, model="haiku")
+        got = claude_code.ask_json(None, self.claude, self.dir, "Regeln", "Frage", {"type": "object"}, model="haiku")
         self.assertEqual(got, {"a": 1})
         e = self.entries()[0]
         self.assertEqual(e["stdin"], "Regeln\n\nFrage")
         self.assertEqual(e["argv"][e["argv"].index("--tools") + 1], "")  # keine Werkzeuge
         self.assertEqual(e["argv"][-2:], ["--model", "haiku"])
-
-    def test_answer_from_the_text_when_the_field_is_missing(self):
-        F = claude_code.find_answer
-        self.assertEqual(F(None, '{"a": 1}'), {"a": 1})
-        self.assertEqual(F(None, 'Fertig:\n```json\n{"a": 2}\n```\nGruß'), {"a": 2})
-        self.assertEqual(F(None, 'Hier: {"a": {"b": 3}} fertig'), {"a": {"b": 3}})
-        for text in ("", "nichts", "[1]"):
-            with self.assertRaises(claude_code.ClaudeCodeError):
-                F(None, text)
 
     def test_env_without_token(self):
         FakeEnv(self, FAKE_CLAUDE_MODE="json")
@@ -164,11 +169,11 @@ class RunTests(unittest.TestCase):
 
     def test_run_json_errors(self):
         FakeEnv(self, FAKE_CLAUDE_MODE="error")
-        with self.assertRaises(claude_code.ClaudeCodeError) as cm:
+        with self.assertRaises(prozess.AiError) as cm:
             claude_code.run_json(self.claude, self.dir, "x", [], timeout=60)
         self.assertIn("Nicht angemeldet", str(cm.exception))
         FakeEnv(self, FAKE_CLAUDE_MODE="garbage")
-        with self.assertRaises(claude_code.ClaudeCodeError):
+        with self.assertRaises(prozess.AiError):
             claude_code.run_json(self.claude, self.dir, "x", [], timeout=60)
 
     def test_run_json_timeout_kills_group(self):
@@ -178,7 +183,7 @@ class RunTests(unittest.TestCase):
 
         def popen(args, **kw):
             return subprocess.Popen(args, pass_fds=(w,), **kw)
-        with self.assertRaises(claude_code.ClaudeCodeError):
+        with self.assertRaises(prozess.AiError):
             claude_code.run_json(self.claude, self.dir, "x", [], timeout=1, popen=popen)
         os.close(w)
         # Enkel beendet: niemand hält das Schreib-Ende mehr offen, also kommt sofort das Dateiende
@@ -186,14 +191,15 @@ class RunTests(unittest.TestCase):
         self.assertTrue(ready)
         self.assertEqual(os.read(r, 1), b"")
 
-    def test_stream_events(self):
+    def test_begin_reads_events(self):
         FakeEnv(self, FAKE_CLAUDE_MODE="stream")
-        proc = claude_code.start_stream(self.claude, self.dir, "Auftrag", ["--output-format", "stream-json"])
-        events = [e for line in proc.stdout for e in claude_code.parse_event(line)]
-        proc.wait()
-        claude_code.close_pipes(proc)
+        running = claude_code.begin(None, self.claude, self.dir, "Auftrag", prozess.Order("bearbeiten"))
+        events = [e for line in running.proc.stdout for e in running.parse(line)]
+        running.proc.wait()
+        prozess.close_pipes(running.proc)
         self.assertEqual([e["kind"] for e in events], ["init", "text", "tool", "text", "result"])
-        self.assertEqual(self.entries()[0]["stdin"], "Auftrag")
+        e = self.entries()[0]
+        self.assertEqual((e["stdin"], e["argv"]), ("Auftrag", ["-p", *claude_code.args("bearbeiten", protect=sperren.WRITE)]))
 
 
 class ParseTests(unittest.TestCase):

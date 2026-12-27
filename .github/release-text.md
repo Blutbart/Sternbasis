@@ -3,7 +3,7 @@
 
 [English below](#english)
 
-Dein Wissen als Raumstation, gepflegt von Claude. Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer. Für alles mit KI brauchst du Claude Code und ein Claude-Abo.
+Dein Wissen als Raumstation, gepflegt von Claude oder ChatGPT. Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer. Für alles mit KI brauchst du ein Claude-Abo mit Claude Code oder ein ChatGPT-Abo, zu dem Codex gehört.
 
 ### Installation
 
@@ -19,7 +19,7 @@ Ein Update ersetzt nur die App. Notizen, Einstellungen und Sicherungen bleiben e
 
 ## English
 
-Your knowledge as a space station, maintained by Claude. Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later. Everything with AI needs Claude Code and a Claude subscription. The app is in German.
+Your knowledge as a space station, maintained by Claude or ChatGPT. Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later. Everything with AI needs a Claude subscription with Claude Code or a ChatGPT subscription that includes Codex. The app is in German.
 
 ### Installation
 

@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import make_vault, pdf_helper
+from tests.helpers import make_vault, pdf_helper, on_nas
 from tests.test_arbeit import answer
 from tests.test_oberflaeche import OLD_ID, WindowBase, put_old_data
-from tests.test_ort import KEY, on_nas
+from tests.test_ort import KEY
 from tests.test_server import TOKEN, Client, ServerBase
 from thebrain import __main__, anschluss, api, config, einlesen, geraete, leitung, pdftext, pflege, runs, server, settings, state, umzug, vermittler
 

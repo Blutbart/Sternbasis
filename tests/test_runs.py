@@ -12,44 +12,10 @@ from unittest.mock import patch
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import claude_code, runs
+from thebrain import claude_code, prozess, runs, sperren
 
 NOW = datetime(2030, 1, 2, 9, 5, 0)
 SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
-
-
-class CommandTests(unittest.TestCase):
-    BASE = ["--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
-            "--strict-mcp-config", "--disable-slash-commands"]
-
-    def test_exact_arguments_per_level(self):
-        self.assertEqual(runs.args("lesen"), self.BASE + ["--tools", "Read,Glob,Grep", "--permission-mode", "manual"])
-        self.assertEqual(runs.args("bearbeiten"),
-                         self.BASE + ["--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"])
-
-    def test_options(self):
-        got = runs.args("bearbeiten", resume="abc-123", model="haiku", max_turns=40, schema=SCHEMA,
-                        protect=["/raw/**", "/AGENTS.md"], hide=["/**/Privat/**"])
-        self.assertEqual(got[len(runs.args("bearbeiten")):],
-                         ["--resume", "abc-123", "--model", "haiku", "--max-turns", "40",
-                          "--json-schema", json.dumps(SCHEMA, separators=(",", ":")),
-                          "--disallowedTools", "Edit(/raw/**)", "Edit(/AGENTS.md)", "Read(/**/Privat/**)"])
-
-    def test_bad_values_are_refused(self):
-        for kw in ({"level": "befehle"}, {"level": "lesen", "resume": "--dangerously-skip-permissions"},
-                   {"level": "lesen", "model": "--x"}, {"level": "lesen", "protect": ["/a)b"]}, {"level": "lesen", "hide": ["raw/**"]}):
-            with self.assertRaises(ValueError, msg=kw):
-                runs.args(**kw)
-
-    def test_never_skips_permissions(self):
-        for level in runs.PERMISSIONS:
-            cmd = runs.args(level, resume="s-1", model="sonnet", max_turns=3, schema=SCHEMA, protect=["/raw/**"])
-            joined = " ".join(cmd)
-            for bad in ("--dangerously-skip-permissions", "bypassPermissions", "--allowedTools", "--bare", "Bash",
-                        "WebFetch", "WebSearch"):
-                self.assertNotIn(bad, joined)
-            self.assertEqual(cmd[cmd.index("--permission-prompts") + 1], "none")
-            self.assertEqual(cmd.count("--permission-mode"), 1)
 
 
 class RunBase(unittest.TestCase):
@@ -74,8 +40,9 @@ class RunBase(unittest.TestCase):
         FakeEnv(self, FAKE_CLAUDE_MODE="script", FAKE_CLAUDE_SCRIPT=json.dumps(list(steps)))
 
     def start(self, prompt="Räum auf", **kw):
-        kw = {"vault": "v1", "folder": self.root, "title": "Mein Auftrag", "level": "bearbeiten", "kind": "pflege", **kw}
-        return runs.start(self.home, self.clock, self.claude, prompt=prompt, **kw)
+        order = prozess.Order(kw.pop("level", "bearbeiten"), schema=kw.pop("schema", None))
+        kw = {"vault": "v1", "folder": self.root, "title": "Mein Auftrag", "kind": "pflege", **kw}
+        return runs.start(self.home, self.clock, claude_code, self.claude, prompt=prompt, order=order, **kw)
 
     def finished(self, prompt="Räum auf", **kw):
         run = self.start(prompt, **kw)["id"]
@@ -88,9 +55,9 @@ class RunBase(unittest.TestCase):
 
 class RunTests(RunBase):
     def test_the_mac_stays_awake_meanwhile(self):
-        with patch.object(runs.claude_code, "keep_awake") as awake:
+        with patch.object(prozess, "keep_awake") as awake:
             run = self.start()["id"]
-        awake.assert_called_once_with(runs._runs[run].proc.pid)
+        awake.assert_called_once_with(runs._runs[run].work.proc.pid)
 
     def test_events_and_summary(self):
         st = self.finished(brain="Haus", meta={"x": 1})
@@ -105,7 +72,7 @@ class RunTests(RunBase):
         call = self.calls()[0]
         self.assertTrue(call["stdin"].startswith("Räum auf"))
         self.assertNotIn("Räum auf", " ".join(call["argv"]))  # der Auftrag steht nie in der Befehlszeile
-        self.assertEqual(call["argv"], ["-p", *runs.args("bearbeiten")])
+        self.assertEqual(call["argv"], ["-p", *claude_code.args("bearbeiten", protect=sperren.WRITE)])
         self.assertEqual(Path(call["cwd"]).resolve(), self.root.resolve())
         self.assertFalse(call["token"])
         self.assertEqual(runs.active(), [])
@@ -349,7 +316,7 @@ class HistoryTests(RunBase):
     def test_failed_start_leaves_no_trace(self):
         def broken(*args, **kw):
             raise OSError(8, "Exec format error")
-        with self.assertRaisesRegex(claude_code.ClaudeCodeError, "ließ sich nicht starten"):
+        with self.assertRaisesRegex(prozess.AiError, "ließ sich nicht starten"):
             self.start(popen=broken)
         self.assertEqual(runs.list_runs(self.home), [])
         self.assertFalse(runs.busy("arbeit"))

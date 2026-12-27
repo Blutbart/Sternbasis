@@ -5,7 +5,7 @@ Die Mac-App setzt nichts. Der Container (nas/compose.yml) setzt:
 - THEBRAIN_NAMEN: Namen der NAS im Heimnetz, mit Komma getrennt, zum Beispiel „nas.fritz.box“
 - THEBRAIN_ADRESSE: ihre Adresse im Heimnetz. Von innen sieht der Container nur seine eigene.
 - THEBRAIN_ABSTAND: so viele Sekunden liegen mindestens zwischen zwei Blicken auf geänderte Dateien
-- THEBRAIN_CLAUDE: vollständiger Pfad zu Claude Code
+- THEBRAIN_CLAUDE: vollständiger Pfad zu Claude Code (für ChatGPT holt die App ihr Programm selbst, siehe laden.py)
 - THEBRAIN_PAPIERKORB: Ordner für gelöschte Dateien, so wie der Container ihn sieht
 - THEBRAIN_PAPIERKORB_NAS: derselbe Ordner, so wie er auf der NAS heißt. Nur zum Anzeigen.
 """

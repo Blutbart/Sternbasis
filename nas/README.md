@@ -2,7 +2,7 @@
 
 Der Kern von Sternbasis läuft hier in einem Docker-Container. iPhone, iPad und der Wochenlauf gehen dann auch, wenn der Mac aus ist. Die Mac-App bleibt, wie sie ist, und reicht alles verschlüsselt an die NAS weiter.
 
-**Du brauchst:** eine NAS mit Docker und `docker compose` (x86-64 oder ARM, 4 GB freier Speicher), eine feste Adresse der NAS im Heimnetz, die Mac-App in derselben Version und für alles mit KI ein Claude-Abo.
+**Du brauchst:** eine NAS mit Docker und `docker compose` (x86-64 oder ARM, 4 GB freier Speicher), eine feste Adresse der NAS im Heimnetz, die Mac-App in derselben Version und für alles mit KI ein Abo von Claude oder ChatGPT (eines, zu dem Codex gehört).
 
 Befehle mit **[Mac]** gibst du im Terminal des Macs ein, die mit **[NAS]** auf der NAS (per SSH). Braucht Docker auf deiner NAS Verwalterrechte, schreib `sudo` vor jedes `docker`. Die Pfade und Adressen sind Beispiele.
 
@@ -15,8 +15,8 @@ App-Daten und Papierkorb liegen **neben** deinen Brains, nicht darin. Sie gehör
 ```
 mkdir -p /volume1/the-brain/papierkorb
 cd /volume1/the-brain
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.3.0/nas/compose.yml
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.3.0/nas/env.beispiel
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.0/nas/compose.yml
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.0/nas/env.beispiel
 cp env.beispiel .env && chmod 600 .env
 id -u; id -g
 ```
@@ -52,9 +52,11 @@ Ohne diesen Schritt fängt die NAS leer an: Leg dann `/volume1/the-brain/daten` 
 | `BENUTZER` | die Zahlen aus Schritt 1 mit Doppelpunkt |
 | `APPDATEN`, `PAPIERKORB` | die Ordner aus Schritt 1 und 2 |
 | `BRAINS`, `BRAINS_NAME` | dein Ordner und sein Name unter `/Volumes` am Mac |
-| `CLAUDE_CODE_OAUTH_TOKEN` | der Schlüssel für Claude, siehe unten |
+| `CLAUDE_CODE_OAUTH_TOKEN` | nur für Claude: der Schlüssel, siehe unten. Mit ChatGPT bleibt die Zeile leer. |
 
-Den Schlüssel erzeugst du am Mac im Terminal mit `claude setup-token`. Er läuft über dein Abo und gilt ein Jahr. Er steht nur in der `.env`. Gib ihn nie weiter und schreib ihn nirgends sonst hin. Ohne ihn geht alles außer Fragen und Pflege.
+**Mit Claude:** Den Schlüssel erzeugst du am Mac im Terminal mit `claude setup-token`. Er läuft über dein Abo und gilt ein Jahr. Er steht nur in der `.env`. Gib ihn nie weiter und schreib ihn nirgends sonst hin. Ohne ihn geht alles außer Fragen und Pflege.
+
+**Mit ChatGPT:** Hier ist nichts einzutragen. Du meldest dich in Schritt 5 in der App an.
 
 Hast du mehrere Ordner, bekommt jeder in `compose.yml` unter `volumes` eine eigene Zeile. Der Container sieht nur, was dort steht.
 
@@ -65,7 +67,7 @@ docker compose up -d
 docker compose logs
 ```
 
-Dort steht „Sternbasis 1.3.0 läuft“. Beim ersten Mal holt der Container Claude Code von der offiziellen Paketquelle und prüft die Prüfsumme. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
+Dort steht „Sternbasis 1.4.0 läuft“. Beim ersten Mal holt der Container das Programm der gewählten KI von der offiziellen Paketquelle und prüft die Prüfsumme: Claude Code für Claude, Codex für ChatGPT. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
 
 Von allein tut er noch nichts. Der Wochenlauf beginnt erst, wenn ein Mac auf die NAS umgeschaltet hat.
 
@@ -74,7 +76,8 @@ Von allein tut er noch nichts. Der Wochenlauf beginnt erst, wenn ein Mac auf die
 1. **[NAS]** `docker exec the-brain python3 -m thebrain koppeln`
 2. Kopier die Zeile, die mit `brain-nas:` anfängt. Sie gilt einmal und zehn Minuten.
 3. Am Mac: Sternbasis öffnen, **Einstellungen → NAS**, Zeile einfügen, **Koppeln**. Die App startet neu und arbeitet ab jetzt auf der NAS. Der Wochenlauf am Mac ruht.
-4. **Einstellungen → Claude Code → Verbindung prüfen** stellt Claude eine kurze echte Frage.
+4. Unter **Einstellungen → KI** wählst du Claude oder ChatGPT. Für ChatGPT klickst du dort auf **Bei ChatGPT anmelden**, öffnest den angezeigten Link und gibst den Code ein.
+5. **Verbindung prüfen** auf derselben Seite stellt der KI eine kurze echte Frage.
 
 ## 6. iPhone und iPad koppeln
 
@@ -89,7 +92,7 @@ Im Heimnetz ist diese Verbindung nicht verschlüsselt. Unterwegs nimm dein VPN. 
 Erst die Mac-App, dann die NAS, beide auf dieselbe Version. Die App zeigt die fertigen Befehle unter **Einstellungen → App** und danach unter **Einstellungen → NAS**:
 
 ```
-sed -i 's/^VERSION=.*/VERSION=1.3.0/' .env
+sed -i 's/^VERSION=.*/VERSION=1.4.0/' .env
 docker compose pull && docker compose up -d
 ```
 
@@ -108,11 +111,11 @@ Einstellungen, Fragen und Läufe sind danach auf dem Stand von vor dem Update. D
 
 ## Sichern
 
-Deine Seiten sichert, was schon heute deine Ordner sichert. Nimm `daten` und `papierkorb` in dieselbe Sicherung auf. Die `.env` gehört nicht hinein, denn sie enthält deinen Schlüssel. Notier dir die übrigen Zeilen an einem anderen Ort.
+Deine Seiten sichert, was schon heute deine Ordner sichert. Nimm `daten` und `papierkorb` in dieselbe Sicherung auf. Die `.env` gehört nicht hinein, wenn dein Schlüssel für Claude darin steht. Notier dir die übrigen Zeilen an einem anderen Ort. Nutzt du ChatGPT, nimm auch `daten/codex` aus: Dort liegt deine Anmeldung. Nach dem Zurückspielen meldest du dich einfach neu an.
 
 Gelöschte Seiten liegen in `papierkorb`. In „Woher die Dateien stammen.txt“ steht, wohin sie gehören. Geleert wird er nie von selbst.
 
-## Schlüssel erneuern
+## Schlüssel für Claude erneuern
 
 Sternbasis erinnert dich einen Monat vor dem Ende. Erzeug am Mac mit `claude setup-token` einen neuen, trag ihn in die `.env` ein und gib auf der NAS `docker compose up -d` ein.
 
@@ -136,8 +139,9 @@ Deine Seiten bleiben, wie sie sind. Fragen, Läufe und Einstellungen aus der Zei
 | „antwortet nicht deine NAS, sondern etwas anderes“ | Die App-Daten der NAS sind neu, oder ein anderes Gerät hat die Adresse. Kopple den Mac neu. |
 | „lässt diesen Mac nicht herein“ | Der Mac wurde abgemeldet, oder es sind mehr als fünf gekoppelt. Kopple ihn neu. |
 | „Auf der NAS startet gerade nichts von allein“ | Ein Mac arbeitet wieder selbst. Der Knopf darunter weckt die NAS. |
-| Claude Code fehlt | Der Container braucht beim ersten Start Internet und versucht es von selbst weiter. |
+| Claude Code oder Codex fehlt | Der Container braucht dafür einmal Internet (`registry.npmjs.org`) und versucht es von selbst weiter. |
 | Claude lehnt den Schlüssel ab | Erneuer ihn wie oben. Achte darauf, dass er ohne Leerzeichen in einer Zeile steht. |
+| Die Seite von OpenAI nimmt den Code nicht an | Er gilt nur kurz: In der App abbrechen und neu anfangen. Sonst in den Sicherheitseinstellungen von ChatGPT die Anmeldung mit Gerätecode erlauben. |
 
 ## Selbst bauen
 

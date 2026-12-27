@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from . import (__version__, backup, brains, claude_code, config, einarbeiten, einlesen, frage, leitung, ort, pflege, runs, schluessel,
+from . import (__version__, backup, brains, codex, config, einarbeiten, einlesen, frage, ki, leitung, ort, pflege, prozess, runs, schluessel,
                settings, skills, trash, update)
 from .api import NO_DRIVE, ApiError, Call, route, vault_info
 
@@ -19,34 +19,62 @@ def settings_save(c: Call) -> dict:
     return settings.save(c.home, c.body)
 
 
-@route("POST", "/api/claude/check")
-def claude_check(c: Call) -> dict:
-    """Wo liegt Claude Code, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?"""
+@route("POST", "/api/ki/check")
+def ki_check(c: Call) -> dict:
+    """Liegt das Programm der gewählten KI bereit, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?
+    laden: Stand des Ladens, wenn die App es selbst holt, sonst None. anmelden: Stand einer laufenden Anmeldung."""
+    ai, program = ki.chosen(c.home), ki.program(c.home)
+    out = {**ki.about(c.home), "path": "", "version": "", "angemeldet": None, "error": "",
+           "laden": program.state(c.home) if program else None, "anmelden": ki.sign_in.state()}
     try:
-        path = claude_code.locate(c.home)
-    except claude_code.ClaudeCodeError as e:
-        return {"path": "", "version": "", "angemeldet": None, "error": str(e)}
-    if ort.on_nas():    # ob der Schlüssel gilt, zeigt erst /api/claude/try
+        path = ai.locate(c.home)
+    except prozess.AiError as e:
+        return {**out, "da": False, "error": str(e)}
+    out.update(da=True, path=path, version=ai.version(path))
+    if ort.on_nas() and ai.ID == "claude":      # ob der Schlüssel gilt, zeigt erst /api/ki/try
         key = schluessel.status(c.home, c.clock().date())
-        return {"path": path, "version": claude_code.version(path), "angemeldet": None if key["da"] else False, "schluessel": key,
-                "error": ""}
-    return {"path": path, "version": claude_code.version(path), "angemeldet": claude_code.signed_in(path), "error": ""}
+        return {**out, "angemeldet": None if key["da"] else False, "schluessel": key}
+    return {**out, "angemeldet": ai.signed_in(c.home, path)}
 
 
-@route("POST", "/api/claude/try")
-def claude_try(c: Call) -> dict:
-    """Stellt Claude eine winzige Frage und meldet, ob eine Antwort kam."""
-    claude_code.try_out(claude_code.locate(c.home), c.home, popen=c.services.popen)
+@route("POST", "/api/ki/try")
+def ki_try(c: Call) -> dict:
+    """Stellt der KI eine winzige Frage und meldet, ob eine Antwort kam."""
+    ai = ki.chosen(c.home)
+    ai.try_out(c.home, ai.locate(c.home), popen=c.services.popen)
+    return {"ok": True}
+
+
+@route("POST", "/api/ki/login")
+def ki_login(c: Call) -> dict:
+    """Meldet ChatGPT an. Body: {"code"?}. Mit Einmalcode geht es überall, ohne öffnet Codex am Mac
+    den Browser selbst. Wie weit es ist, steht in /api/ki/check."""
+    if ki.chosen(c.home).ID != "chatgpt":
+        raise ApiError(400, "Das geht nur mit ChatGPT.")
+    return ki.sign_in.start(c.home, codex.locate(c.home), ort.on_nas() or c.body.get("code") is True)
+
+
+@route("DELETE", "/api/ki/login")
+def ki_login_stop(c: Call) -> dict:
+    ki.sign_in.stop()
+    return ki.sign_in.state()
+
+
+@route("POST", "/api/ki/logout")
+def ki_logout(c: Call) -> dict:
+    ki.sign_in.stop()
+    codex.sign_out(c.home, codex.locate(c.home))
     return {"ok": True}
 
 
 @route("GET", "/api/skills")
 def skills_view(c: Call) -> list:
-    """Skills und MCP-Server, nur Namen und Beschreibungen."""
+    """Skills und MCP-Server, nur Namen und Beschreibungen. ki: Für welche KI, sonst für die gewählte. Läuft Sternbasis auf der
+    NAS, antwortet trotzdem der Mac, und welche KI dort gilt, weiß nur das Fenster."""
     v = config.get_vault(c.home, c.q("v"))
     if not einlesen.reachable(v.path):
         raise ApiError(503, NO_DRIVE)
-    return skills.discover(v.path, exclude=config.effective_exclude(v))
+    return skills.discover(v.path, exclude=config.effective_exclude(v), ai=c.q("ki") if c.q("ki") in ki.ALL else ki.chosen(c.home).ID)
 
 
 def _fetch(c: Call):
@@ -88,7 +116,7 @@ def folder_remove(c: Call) -> dict:
     """Trägt den Ordner aus. In ihm ändert sich nichts, nur die App vergisst, was sie sich dazu gemerkt hat."""
     vid = c.vault().id
     if any(r.spec["vault"] == vid for r in runs.active()):
-        raise runs.RunBusy("Claude arbeitet gerade in diesem Ordner. Bitte warten oder den Lauf abbrechen.")
+        raise runs.RunBusy(f"{runs.worker(c.home)} arbeitet gerade in diesem Ordner. Bitte warten oder den Lauf abbrechen.")
     config.remove_vault(c.home, vid)
     for part in (pflege, frage, einarbeiten, einlesen):
         part.forget(c.home, vid)

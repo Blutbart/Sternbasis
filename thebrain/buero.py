@@ -1,4 +1,4 @@
-"""Text aus Word-, Excel- und PowerPoint-Dateien, weil Claude Code diese Formate nicht selbst lesen kann.
+"""Text aus Word-, Excel- und PowerPoint-Dateien, weil die KI diese Formate nicht selbst lesen kann.
 
 Nur die Standardbibliothek. Die Dateien kommen von außen: feste Grenzen beim Auspacken, keine XML-Vorspänne.
 Was sich nicht lesen lässt, liefert None.

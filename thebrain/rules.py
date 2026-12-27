@@ -1,7 +1,7 @@
 """Die Regeln eines Brains: lesen, prüfen, ändern.
 
 Die Regeln stehen an genau einer Stelle, der AGENTS.md im Ordner des Brains; die CLAUDE.md daneben verweist nur
-darauf. Diese Datei liest beliebige, auch selbst geschriebene Regeln und findet heraus, ob Claude sie beim Start
+darauf. Diese Datei liest beliebige, auch selbst geschriebene Regeln und findet heraus, ob eine KI sie beim Start
 findet, ob Wichtiges fehlt und ob sich etwas widerspricht. Geschrieben wird hier nichts: `fixes` und die
 Änderungen liefern neue Texte (vorschlag.Change), die der Mensch erst als Vorher und Nachher sieht.
 """
@@ -12,11 +12,13 @@ from pathlib import Path
 from . import vorlagen, vorschlag
 from . import vaultwrite as vw
 from .note import heading
+from .scan import rule_matcher
 
-LINES_MAX = 200      # darüber hält sich Claude nicht mehr zuverlässig an die Regeln
+LINES_MAX = 200      # darüber hält sich keine KI mehr zuverlässig an die Regeln
 IMPORT_DEPTH = 4     # so tief folgt Claude Code Verweisen wie @AGENTS.md
 TEXT_MAX = 4000      # eine Regel
 FILE_MAX = 100_000
+LOADED_MAX = 60_000  # mehr Regeln bekommt keine KI mit
 
 _ITEM = re.compile(r"^ {0,3}(\d{1,3}[a-z]?)[.)]\s+(\S.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
@@ -294,10 +296,11 @@ def _without_code(text: str) -> str:
     return "\n".join(out)
 
 
-def _with_imports(d: _Draft, rel: str, depth: int = 0, seen=None) -> str:
-    """Text einer Datei samt allem, was Claude Code beim Start über @Pfad mitlädt (nur innerhalb des Ordners)."""
+def _with_imports(d: _Draft, rel: str, depth: int = 0, seen=None, closed=lambda rel: False) -> str:
+    """Text einer Datei samt allem, was Claude Code beim Start über @Pfad mitlädt (nur innerhalb des Ordners). closed: Was
+    dabei nicht gelesen werden darf."""
     seen = seen if seen is not None else set()
-    if rel in seen or depth > IMPORT_DEPTH:
+    if rel in seen or depth > IMPORT_DEPTH or closed(rel):
         return ""
     seen.add(rel)
     try:
@@ -309,8 +312,23 @@ def _with_imports(d: _Draft, rel: str, depth: int = 0, seen=None) -> str:
     for name in _IMPORT.findall(_without_code(text)):
         name = name.rstrip(".,;:)")
         if not name.startswith(("/", "~")):
-            parts.append(_with_imports(d, _join(folder, name.removeprefix("./")), depth + 1, seen))
+            parts.append(_with_imports(d, _join(folder, name.removeprefix("./")), depth + 1, seen, closed))
     return "\n".join(parts)
+
+
+def loaded(root, rel: str, exclude=(), alone: bool = False) -> str:
+    """Die Regeltexte für eine KI, die sie nicht selbst lädt: von außen nach innen je Ordner AGENTS.md und CLAUDE.md mit allem,
+    worauf sie verweisen, so wie Claude Code es hält. alone: nur, was in diesem Brain selbst liegt."""
+    hidden, d, seen, out = rule_matcher(list(exclude)), _Draft(root), set(), []
+    closed = lambda p: hidden(p) or ".." in p.split("/") or alone and bool(rel) and not p.startswith(f"{rel}/")
+    parts = rel.split("/") if rel else []
+    for n in range(len(parts) if alone else 0, len(parts) + 1):
+        for name in ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"):
+            path = _join("/".join(parts[:n]), name)
+            text = _with_imports(d, path, 0, seen, closed).strip()
+            if text and _without_code(text).strip("@ \n") != "AGENTS.md":
+                out.append(f"## Aus {path}\n\n{text}")
+    return "\n\n".join(out)[:LOADED_MAX]
 
 
 def _files(d: _Draft, rel: str) -> tuple:

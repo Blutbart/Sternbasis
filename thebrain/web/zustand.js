@@ -14,6 +14,8 @@ export const app = {
 
 export const isDevice = () => Boolean(app.info?.device); // iPhone oder iPad: ansehen und fragen, nichts ändern
 export const wording = (mac, nas) => (app.info?.ort === 'nas' ? nas : mac); // der Satz, der dort stimmt, wo der Kern läuft
+export const ai = () => app.info?.ki?.name ?? 'Claude'; // wer hier liest und schreibt: „Claude“ oder „ChatGPT“
+export const named = (text) => text.replaceAll('Claude', ai()); // für feste Texte, die schon vor der Antwort des Kerns dastehen
 export const isBrain = () => app.brain?.kind === 'brain'; // sonst „Ganzer Ordner“
 export const look = () => app.info.state.appearance;
 

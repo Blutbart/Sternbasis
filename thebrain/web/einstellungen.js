@@ -1,16 +1,16 @@
-// Einstellungen: Ordner, Aussehen, Claude Code, Sicherungen, iPhone und iPad, NAS, Skills und MCP-Server, die App selbst.
+// Einstellungen: Ordner, Aussehen, KI, Sicherungen, iPhone und iPad, NAS, Skills und MCP-Server, die App selbst.
 import { api, ask, bytes, button, copy, dayOf, diffView, get, h, icon, listed, longDate, moment, notify, plural, post, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
 import { play } from './alltag.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
-import { app, inVault, look, vaultUrl, wording } from './zustand.js';
+import { ai, app, inVault, look, vaultUrl, wording } from './zustand.js';
 
 const PARTS = {
-  ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], claude: ['Claude Code', claude], sicherungen: ['Sicherungen', backups],
+  ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], ki: ['KI', aiPart], sicherungen: ['Sicherungen', backups],
   geraete: ['iPhone und iPad', devices], nas: ['NAS', nas], skills: ['Skills und MCP', skills], app: ['App', about],
 };
 
 export async function openSettings(room, { rest, alive }) {
-  const [part, ...more] = rest.split('/'), name = PARTS[part] ? part : 'ordner', box = h('div.teil');
+  const [part, ...more] = rest.split('/'), name = PARTS[part] ? part : part === 'claude' ? 'ki' : 'ordner', box = h('div.teil');
   show(room, h('h1', 'Einstellungen'), h('nav.auswahl', { 'aria-label': 'Teile der Einstellungen' },
     Object.entries(PARTS).map(([key, [label]]) => h('a', { href: `#/einstellungen/${key}`, 'aria-current': key === name ? 'page' : null }, label))), box);
   app.stage.look('home');
@@ -90,11 +90,11 @@ function folders(box) {
       h('details', { open: opened.has(vault.id), ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](vault.id) }, h('summary', 'Einstellungen zu diesem Ordner'),
         field('Name in der App', vault.name, (name) => change({ name }), { maxlength: '80' }),
         h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: saving(settings.exclude.join('\n'), (text) => change({ exclude: lines(text) })) }),
-          h('small', 'Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch Claude liest dort nichts. Ausgenommen ist, was du selbst hineingibst.')),
+          h('small', `Je Zeile ein Ordner, zum Beispiel „Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch ${ai()} liest dort nichts. Ausgenommen ist, was du selbst hineingibst.`)),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
         tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), wording('Das macht dein Mac selbst, nichts wird verschickt.', 'Das macht deine NAS selbst, nichts wird verschickt.')),
-        tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), 'Für Programme ohne Sternbasis. Claude braucht sie nicht.'),
+        tick('Eine Übersicht aller Seiten als INDEX.md führen', settings.catalog, (catalog) => change({ catalog }), `Für Programme ohne Sternbasis. ${ai()} braucht sie nicht.`),
         field('Ordner für Korrekturen', settings.comment_dir, (name) => change({ comment_dir: name }), { below: 'Entsteht erst, wenn du eine Korrektur meldest.' })),
       h('div.reihe', button('Neu einlesen', async () => {
         await post(`${vaultUrl(vault.id)}/index`);
@@ -126,65 +126,122 @@ function appearance(box) {
   return {};
 }
 
-// --- Claude Code --------------------------------------------------------------------------------------------------------------------
-const MODELS = [['', 'Wie in Claude Code eingestellt'], ['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']];
+// --- KI --------------------------------------------------------------------------------------------------------------------------------
+const MODELS = {
+  claude: { ask: 'model_ask', care: 'model_care', list: [['', 'Wie in Claude Code eingestellt'], ['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']] },
+  chatgpt: { ask: 'gpt_ask', care: 'gpt_care', list: [['', 'Vorgabe von OpenAI'], ['gpt-6-luna', 'GPT-6 Luna, schnell und sparsam'], ['gpt-6.2-sol', 'GPT-6.2 Sol, für jeden Tag'], ['gpt-6.3-astra', 'GPT-6.3 Astra, am gründlichsten']] },
+};
 
-function claude(box, { alive }) {
-  const status = h('div'), settings = app.info.settings;
+function aiPart(box, { alive }) {
+  const status = h('div'), answer = h('p.leise', { role: 'status' }), more = h('div');
+  let timer = 0, last = ''; // last: was gerade dasteht
   const save = async (changes) => {
-    Object.assign(app.info.settings, await api('PUT', '/api/settings', changes));
+    app.info.settings = await api('PUT', '/api/settings', changes);
   };
+  const point = (good, title, text, extra) => h(good ? 'li' : 'li.offen', icon(good ? 'check' : 'open'), h('div', h('b', title), text && h('p.leise', text), extra && h('div.reihe', extra)));
 
-  async function check() {
-    const nas = wording(false, true);
-    show(status, h('p.leise.arbeitet', 'Claude Code wird gesucht.'));
-    const found = await post('/api/claude/check').catch((error) => ({ path: '', error: error.message }));
-    if (!alive()) return;
-    app.info.claude = found.path;
-    if (nas) return show(status, nasView(found));
-    if (!found.path) {
-      show(status, h('p.hinweis', app.info.settings.claude_path ? found.error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
+  /** Sieht nach, ob Programm und Anmeldung da sind. Lädt noch etwas oder läuft die Anmeldung, schaut es gleich wieder nach. */
+  async function check(quiet = false) {
+    clearTimeout(timer);
+    if (!quiet) {
+      last = '';
+      show(status, h('p.leise.arbeitet', 'Einen Moment.'));
+    }
+    const wanted = app.info.ki.id, found = await post('/api/ki/check').catch((error) => ({ error: error.message }));
+    if (!alive() || wanted !== app.info.ki.id) return;
+    if (found.id) app.info.ki = { id: found.id, name: found.name, programm: found.programm, da: found.da };
+    if (found.laden && !found.laden.da || found.anmelden?.laeuft) timer = setTimeout(() => check(true), 2000);
+    if (last === (last = JSON.stringify(found))) return; // nichts Neues: Der Code zum Anmelden bleibt markiert, der Knopf behält den Fokus
+    show(status, wanted === 'chatgpt' ? chatgpt(found) : wording(claude, claudeOnNas)(found),
+      found.da && found.angemeldet !== false && h('div.reihe', button('Verbindung prüfen', tryOut, { kind: 'still' })));
+  }
+
+  async function tryOut() {
+    show(answer, `${ai()} bekommt eine winzige Frage.`);
+    try {
+      await post('/api/ki/try');
+      show(answer, `${ai()} hat geantwortet. Alles in Ordnung.`);
+    } catch (problem) {
+      show(answer, problem.message);
+    }
+  }
+
+  // --- ChatGPT: Das Programm lädt die App selbst, angemeldet wird im Browser
+  function chatgpt({ da, version, laden: loading, angemeldet: signedIn, anmelden: login, error }) {
+    if (!da) return [h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Codex wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`)];
+    const start = async (code) => {
+      show(answer);
+      await post('/api/ki/login', { code });
+      await check(true);
+    };
+    const stop = button('Abbrechen', async () => {
+      await api('DELETE', '/api/ki/login');
+      await check(true);
+    }, { kind: 'text' });
+    const ready = point(true, 'Codex liegt bereit', `Version ${version}`);
+    if (login?.laeuft) {
+      return [h('ul.pruef', ready), login.code ? [h('ol.anleitung',
+        h('li', 'Öffne diese Seite von OpenAI und melde dich mit deinem ChatGPT-Konto an: ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, login.link)),
+        h('li', 'Gib dort diesen Code ein: ', h('code.code', login.code), ' ', button('Kopieren', () => copy(login.code), { kind: 'text' })),
+        h('li', 'Komm hierher zurück. Sternbasis merkt von selbst, wenn du fertig bist.')),
+      h('p.leise', 'Gib den Code nur auf der Seite von OpenAI ein und schick ihn niemandem. Nimmt sie ihn nicht an, erlaube in den Sicherheitseinstellungen von ChatGPT erst die Anmeldung mit Gerätecode.')]
+        : login.link ? h('p', 'Im Browser öffnet sich eine Seite von OpenAI. Melde dich dort mit deinem ChatGPT-Konto an und komm dann hierher zurück. Hat sich nichts geöffnet, ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, 'öffne sie hier'), '.')
+          : h('p.leise.arbeitet', 'OpenAI wird gefragt.'), h('div.reihe', stop)];
+    }
+    return [h('ul.pruef', ready, signedIn === false
+      ? point(false, 'Nicht angemeldet', 'Du meldest dich auf der Seite von OpenAI an. Dein Passwort sieht Sternbasis nie.', [button('Bei ChatGPT anmelden', () => start(false)), wording(button('Mit einem Code anmelden', () => start(true), { kind: 'still' }), null)])
+      : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.', button('Abmelden', async () => {
+        await post('/api/ki/logout');
+        await check(true);
+      }, { kind: 'text' }))), login?.fehler && h('p.hinweis', login.fehler)];
+  }
+
+  // --- Claude: Am Mac gilt die Anmeldung von Claude Code, auf der NAS ein Schlüssel aus der Datei .env
+  function claude({ da, version, path, angemeldet: signedIn, error }) {
+    if (!da) {
+      return [h('p.hinweis', app.info.settings.claude_path ? error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
         h('li', 'Installiere Claude Code nach der Anleitung von Anthropic auf claude.com/claude-code.'),
         h('li', 'Öffne das Terminal, gib ', h('code', 'claude'), ' ein und melde dich mit deinem Abo an.'),
-        h('li', 'Klick hier auf „Noch einmal suchen“.')));
-      return;
+        h('li', 'Klick hier auf „Noch einmal suchen“.')), h('div.reihe', button('Noch einmal suchen', () => check(), { kind: 'still' }))];
     }
-    show(status, h('ul.pruef', h('li', icon('check'), h('div', h('b', 'Gefunden'), h('p.leise', [found.version, found.path].filter(Boolean).join(', ')))),
-      found.angemeldet === false ? h('li.offen', icon('open'), h('div', h('b', 'Nicht angemeldet'), h('p.leise', 'Öffne das Terminal, gib „claude /login“ ein und melde dich mit deinem Abo an.'), h('div.reihe', button('Befehl kopieren', () => copy('claude /login'), { kind: 'still' }))))
-        : found.angemeldet && h('li', icon('check'), h('div', h('b', 'Angemeldet'), h('p.leise', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.')))));
+    return h('ul.pruef', point(true, 'Gefunden', [version, path].filter(Boolean).join(', ')), signedIn === false
+      ? point(false, 'Nicht angemeldet', 'Öffne das Terminal, gib „claude /login“ ein und melde dich mit deinem Abo an.', [button('Befehl kopieren', () => copy('claude /login'), { kind: 'still' }), button('Noch einmal suchen', () => check(), { kind: 'still' })])
+      : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.'));
   }
 
-  /** Auf der NAS meldet sich Claude Code mit einem Schlüssel aus der Datei .env an. */
-  function nasView({ path, version, schluessel: key, error }) {
-    if (!path) return h('p.hinweis', error);
-    const answer = h('p.leise');
-    return [h('ul.pruef', h('li', icon('check'), h('div', h('b', 'Gefunden'), h('p.leise', `Version ${version}`))),
-      key.da ? h(key.bald ? 'li.offen' : 'li', icon(key.bald ? 'open' : 'check'), h('div', h('b', key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen'), h('p.leise', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`)))
-        : h('li.offen', icon('open'), h('div', h('b', 'Der Schlüssel fehlt')))),
+  function claudeOnNas({ da, version, schluessel: key, laden: loading, error }) {
+    if (!da) return h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Claude Code wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`);
+    return [h('ul.pruef', point(true, 'Gefunden', `Version ${version}`),
+      key.da ? point(!key.bald, key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`) : point(false, 'Der Schlüssel fehlt')),
     (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
       h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
-      h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.')),
-    key.da && h('div.reihe', button('Verbindung prüfen', async () => {
-      show(answer, 'Claude bekommt eine winzige Frage.');
-      try {
-        await post('/api/claude/try');
-        show(answer, 'Claude hat geantwortet. Alles in Ordnung.');
-      } catch (problem) {
-        show(answer, problem.message);
-      }
-    }, { kind: 'still' })), answer];
+      h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.'))];
   }
 
-  show(box, h('p', wording('Alles mit KI läuft über Claude Code auf deinem Mac und zählt zu deinem Abo.', 'Alles mit KI läuft über Claude Code auf deiner NAS und zählt zu deinem Abo.')), status,
-    wording(h('div.reihe', button('Noch einmal suchen', check, { kind: 'still' })), null),
-    h('h2', 'Modell'), h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.'),
-    select('Für Fragen', MODELS, settings.model_ask, (model) => save({ model_ask: model })),
-    select('Für Wochenlauf, Neues und Korrekturen', MODELS, settings.model_care, (model) => save({ model_care: model })),
-    h('h2', 'Läufe'),
-    field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
-    tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
-    wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
-      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(check), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })), null));
+  // --- Umstellen
+  async function choose(id) {
+    await save({ ki: id });
+    app.info.ki = { ...app.info.ki, id, name: { claude: 'Claude', chatgpt: 'ChatGPT' }[id], da: false };
+    show(answer);
+    details();
+    await check();
+  }
+
+  function details() {
+    const { settings, ki } = app.info, models = MODELS[ki.id], program = { claude: 'Claude Code', chatgpt: 'Codex, das Programm von OpenAI für den Rechner' }[ki.id];
+    show(more, h('p', `Alles mit KI läuft über ${program}, auf ${wording('deinem Mac', 'deiner NAS')}, und zählt zu deinem ${ai()}-Abo. Geschrieben wird nur im Ordner wiki. Originale und Regeln bleiben gesperrt.`), status, answer,
+      h('h2', 'Modell'), h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.'),
+      select('Für Fragen', models.list, settings[models.ask], (model) => save({ [models.ask]: model })),
+      select('Für Wochenlauf, Neues und Korrekturen', models.list, settings[models.care], (model) => save({ [models.care]: model })),
+      h('h2', 'Läufe'),
+      field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
+      tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
+      ki.id === 'claude' && wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
+        field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(() => check()), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })), null));
+  }
+
+  show(box, choice('Wer arbeitet in deinem Brain?', 'ki', [['claude', 'Claude'], ['chatgpt', 'ChatGPT']], app.info.ki.id, choose), h('p.leise', 'Umstellen kannst du jederzeit. Ein Lauf, der gerade arbeitet, wird noch zu Ende gebracht.'), more);
+  details();
   check();
   return {};
 }
@@ -448,10 +505,10 @@ async function nas(box, { alive }) {
 // --- Skills und MCP-Server -----------------------------------------------------------------------------------------------------------------------------
 async function skills(box, { alive }) {
   if (!app.vault) return show(box, h('p', 'Noch ist kein Ordner eingebunden.')) && {};
-  const all = await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`);
+  const all = await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}&ki=${app.info.ki.id}`);
   if (!alive()) return {};
   const group = (title, list, empty) => [h('h2', title), list.length ? h('ul.skills', list.map((s) => h('li', h('b', s.name), h('span', s.origin), s.desc && h('p', s.desc)))) : h('p.leise', empty)];
-  show(box, h('p', 'Was Claude hier zur Verfügung steht. Sternbasis zeigt es nur an, geändert wird es in Claude.'),
+  show(box, h('p', `Was ${ai()} auf deinem Mac zur Verfügung steht. Sternbasis zeigt es nur an, geändert wird es in ${ai()}.`),
     group('Skills', all.filter((s) => s.kind === 'skill'), 'Keine Skills gefunden.'), group('MCP-Server', all.filter((s) => s.kind === 'mcp'), 'Keine MCP-Server gefunden.'));
   return {};
 }
@@ -476,7 +533,7 @@ async function about(box, { alive }) {
 
   const toggle = h('div');
   show(box, h('h2', `Sternbasis ${app.info.version}`), line, toggle, h('div.reihe', h('a.knopf.still', { href: '#/hilfe' }, 'Hilfe'), shell && button('Sternbasis neu starten', async () => {
-      if (app.runs.length && app.info.ort !== 'nas' && !(await ask('Trotzdem neu starten?', 'Claude arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.', 'Neu starten'))) return;
+      if (app.runs.length && app.info.ort !== 'nas' && !(await ask('Trotzdem neu starten?', `${ai()} arbeitet gerade. Der Lauf wird dann abgebrochen, und was bis dahin geändert ist, bleibt.`, 'Neu starten'))) return;
       tellShell('restart');
     }, { kind: 'still' })),
     h('p.leise.fuss', 'Freie Software unter der MIT-Lizenz.'));

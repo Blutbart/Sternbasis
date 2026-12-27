@@ -1,4 +1,4 @@
-"""Schnittstelle, zweiter Teil: alles, was im Brain etwas ändert oder Claude arbeiten lässt.
+"""Schnittstelle, zweiter Teil: alles, was im Brain etwas ändert oder die KI arbeiten lässt.
 
 Regeln, Neues Brain, Eingang, Läufe, Pflege, Fragen und Korrekturen. Geschrieben wird immer erst nach einer Vorschau
 oder einem ausdrücklichen Auftrag, und vorher legt der Kern eine Sicherung an.
@@ -8,7 +8,7 @@ import re
 import threading
 from pathlib import Path
 
-from . import (arbeit, backup, brains, care, claude_code, comments, einarbeiten, einlesen, eingang, frage, neu, pflege, revise,
+from . import (arbeit, backup, brains, care, comments, einarbeiten, einlesen, eingang, frage, ki, neu, pflege, prozess, revise,
                rules, runs, settings, state, vaultwrite, vorschlag)
 from .api import ApiError, Call, db_of, page_file, read_page, read_text, route
 from .auszug import plain_start
@@ -223,7 +223,7 @@ def care_start(c: Call) -> dict:
 def start_care(home, clock, v, brain: str) -> dict:
     """Liest vorher neu ein, damit der Auftrag den heutigen Stand nennt."""
     if runs.busy("arbeit"):
-        raise runs.RunBusy("Claude arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
+        raise runs.RunBusy(f"{runs.worker(home)} arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
     einlesen.reindex(home, v.id)
     return pflege.start(home, clock, v, brain, reindex=lambda vid: einlesen.reindex(home, vid))
 
@@ -377,10 +377,11 @@ def corrections_dismiss(c: Call) -> dict:
 
 @route("POST", "/api/v/{vid}/corrections/propose")
 def correction_propose(c: Call) -> dict:
-    """„Jetzt zeigen“: Claude schlägt die Änderung vor. Body: {"id": Seite, "kids", "extra"?, "job"?}."""
+    """„Jetzt zeigen“: Die KI schlägt die Änderung vor. Body: {"id": Seite, "kids", "extra"?, "job"?}."""
     v = c.vault()
     root, rel, _ = _page_of(c, v)
-    path, model, job = claude_code.locate(c.home), settings.load(c.home)["model_care"], c.text("job", True)
+    ai, model, job = ki.chosen(c.home), ki.model(settings.load(c.home), "care"), c.text("job", True)
+    path = ai.locate(c.home)
 
     def started(proc):
         with _jobs_lock:
@@ -388,7 +389,7 @@ def correction_propose(c: Call) -> dict:
 
     def ask(text, schema, system, cwd):
         try:
-            return claude_code.ask_json(path, cwd, system, text, schema, PROPOSE_TIMEOUT, model, c.services.popen, started)
+            return ai.ask_json(c.home, path, cwd, system, text, schema, PROPOSE_TIMEOUT, model, c.services.popen, started)
         finally:
             with _jobs_lock:
                 _jobs.pop(job, None)
@@ -402,7 +403,7 @@ def job_stop(c: Call) -> dict:
     with _jobs_lock:
         proc = _jobs.get(c.args["job"])
     if proc is not None:
-        claude_code.stop_group(proc, grace=2)
+        prozess.stop_group(proc, grace=2)
     return {"stopped": proc is not None}
 
 

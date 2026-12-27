@@ -1,8 +1,8 @@
 // Pflege: letzter Lauf, Zeitplan, Fragen an dich, das Log und was auffällt. Dazu die Seite eines einzelnen Laufs.
 import { $, ago, basename, bytes, button, dayOf, gently, get, h, lasting, listed, longDate, moment, notify, plural, post, api, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
-import { claudeMissing } from './frage.js';
-import { app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref, wording } from './zustand.js';
+import { aiMissing } from './frage.js';
+import { ai, app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref, wording } from './zustand.js';
 
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const idOf = (path) => path.replace(/\.md$/i, '');
@@ -50,12 +50,12 @@ export async function openCare(room, { alive }) {
   // --- Lauf und Zeitplan ---------------------------------------------------------------------------------------------------
   function runCard() {
     if (active) {
-      return h('section.lauf', h('strong', active.checking ? 'Der Lauf wird geprüft' : active.title), h('p.leise.arbeitet', active.step || 'Claude liest sich ein.'),
+      return h('section.lauf', h('strong', active.checking ? 'Der Lauf wird geprüft' : active.title), h('p.leise.arbeitet', active.step || `${ai()} liest sich ein.`),
         h('div.reihe', h('a.knopf', { href: runHref(active.id) }, 'Zusehen')));
     }
     const { run } = care, start = button('Jetzt aufräumen', begin, { kind: run ? 'still' : '' });
     if (!run) {
-      return h('section.lauf', h('strong', 'Noch kein Lauf'), h('p.leise', 'Claude prüft die ältesten Seiten gegen ihre Quellen, richtet Verweise, legt Erledigtes ins Archiv und schreibt offene Fragen auf die Startseite. Vorher sichert die App alles.'),
+      return h('section.lauf', h('strong', 'Noch kein Lauf'), h('p.leise', `${ai()} prüft die ältesten Seiten gegen ihre Quellen, richtet Verweise, legt Erledigtes ins Archiv und schreibt offene Fragen auf die Startseite. Vorher sichert die App alles.`),
         h('div.reihe', start));
     }
     const check = run.meta.ergebnis?.pruefung;
@@ -98,7 +98,7 @@ export async function openCare(room, { alive }) {
       answered.add(frage);
       drafts.delete(frage);
       draw();
-      notify('Claude trägt deine Antwort ein.', ['Zusehen', () => go(runHref(run.id))]);
+      notify(`${ai()} trägt deine Antwort ein.`, ['Zusehen', () => go(runHref(run.id))]);
     };
     const send = button('Antworten', () => answer(field.value), { kind: 'still' });
     const own = h('form.reihe.eigene', { hidden: antworten.length > 0 && !drafts.get(frage), onsubmit: (e) => {
@@ -208,7 +208,7 @@ export async function openCare(room, { alive }) {
 
   function draw() {
     const questions = care.questions.filter((q) => !answered.has(q.frage)), found = Object.entries(care.findings);
-    show(room, h('h1', 'Pflege'), h('p', 'In jeder Sitzung trägt Claude Neues selbst ein. Einmal pro Woche räumt es gründlich auf.'), claudeMissing(),
+    show(room, h('h1', 'Pflege'), h('p', `In jeder Sitzung trägt ${ai()} Neues selbst ein. Einmal pro Woche räumt es gründlich auf.`), aiMissing(),
       !care.reachable && h('p.hinweis', 'Der Ordner ist gerade nicht verbunden. Läufe starten erst, wenn er wieder da ist.'),
       runCard(), planView(),
       questions.length > 0 && [h('h2', 'Fragen an dich'), questions.map(questionRow)],
@@ -237,7 +237,7 @@ export async function openRun(room, { rest: id, alive }) {
   if (!alive()) return null;
   const leaving = new AbortController();
   let steps = [...run.steps], next = run.next;
-  const inside = (path) => idOf(run.brain && run.brain !== '*' ? `${run.brain}/${path}` : path); // Claude nennt Pfade ab dem Ordner des Brains
+  const inside = (path) => idOf(run.brain && run.brain !== '*' ? `${run.brain}/${path}` : path); // Die KI nennt Pfade ab dem Ordner des Brains
 
   function pageList(rows) {
     return h('ul.liste', rows.map(({ id: page, text, tag }) => {
@@ -248,7 +248,7 @@ export async function openRun(room, { rest: id, alive }) {
 
   function runningView() {
     const list = steps.filter((s) => s.kind === 'tool' || s.kind === 'text').slice(-6);
-    return [h('h1', run.title), h('p.leise.arbeitet', run.checking ? 'Claude ist fertig. Die App prüft, ob keine Seite fehlt und die Originale unverändert sind.' : `Läuft seit ${moment(run.started).split(', ').at(-1)}.`),
+    return [h('h1', run.title), h('p.leise.arbeitet', run.checking ? `${ai()} ist fertig. Die App prüft, ob keine Seite fehlt und die Originale unverändert sind.` : `Läuft seit ${moment(run.started).split(', ').at(-1)}.`),
       h('ol.schritte', list.map((s, i) => h(i === list.length - 1 && !run.checking ? 'li.jetzt' : 'li', s.text.length > 220 ? `${s.text.slice(0, 220)} …` : s.text))),
       run.changed.length > 0 && [h('h2', 'Schon geändert'), h('div.faden', run.changed.map(inside).map((page) => h('a', { href: pageHref(page), 'data-note': page }, dot(app.scene.byId.has(page) ? colorOf(app.scene.byId.get(page)) : 'var(--b-rest)'), titleOf(page))))],
       !run.checking && h('div.reihe', button('Abbrechen', () => post(`/api/runs/${id}/stop`), { kind: 'still' })),

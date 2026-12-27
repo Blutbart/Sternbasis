@@ -16,10 +16,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import make_vault
+from tests.helpers import make_vault, on_nas
 from tests.test_api import offline
 from tests.test_oberflaeche import WindowBase
-from tests.test_ort import on_nas
 from tests.test_server import TOKEN, Client, ServerBase
 from thebrain import anschluss, api, config, einarbeiten, einlesen, geraete, leitung, pflege, runs, server, store, vermittler
 
@@ -473,7 +472,7 @@ class SilenceTests(RelayBase):
             handler.command, handler.path = method, path
             return handler._patience()
         for method, path in (("GET", "/api/pulse"), ("GET", "/api/v/a/search?q=x"), ("GET", "/api/runs/x?wait=25"), ("GET", "/api/runs/x?wait=9999"),
-                             ("GET", "/api/runs/x?wait=²"), ("POST", "/api/claude/try")):
+                             ("GET", "/api/runs/x?wait=²"), ("POST", "/api/ki/try")):
             seen.append(patience(method, path))
         self.assertEqual(seen, [10, 30, 55, 90, 30, 200])
 
@@ -604,7 +603,7 @@ class SwitchTests(RelayBase):
         self.assertEqual(einarbeiten.waiting(self.mac), [])
 
     def test_not_while_claude_works_here(self):
-        with mock.patch.object(runs, "active", return_value=["x"]), self.assertRaises(runs.RunBusy):
+        with mock.patch.object(runs, "active", return_value=[mock.Mock(slot="arbeit", **{"ai.NAME": "Claude"})]), self.assertRaisesRegex(runs.RunBusy, "Claude arbeitet gerade"):
             leitung.switch(self.mac, True, NOW)
 
     def test_only_the_nas_can_be_put_to_rest(self):

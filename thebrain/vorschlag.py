@@ -24,7 +24,7 @@ BOM = b"\xef\xbb\xbf"
 
 
 class ProposalError(Exception):
-    """Ungültige Antwort von Claude oder ungültige Eingabe. Es wurde nichts geändert."""
+    """Ungültige Antwort der KI oder ungültige Eingabe. Es wurde nichts geändert."""
 
 
 class ProposalGone(Exception):

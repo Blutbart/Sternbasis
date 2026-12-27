@@ -92,9 +92,22 @@ class ContentTests(unittest.TestCase):
         for label in ("Einarbeiten", "Nur ablegen", "Steht auf", "Weiterfragen", "Ins Brain übernehmen", "Korrektur melden", "Jetzt zeigen", "Für den Wochenlauf merken",
                       "Übernehmen", "Neue Regel", "Neues Brain", "Jetzt aufräumen", "Alles rückgängig", "Rückgängig", "Fragen an dich", "Was auffällt", "Zuletzt gepflegt",
                       "Zum Löschen vormerken", "Gerät koppeln", "Koppeln", "Seite wird nicht gefunden?", "Noch einmal suchen", "Skills und MCP", "Neues hineingeben", "Liste",
-                      "Code zeigen", "Verbindung prüfen", "Wieder auf diesem Mac arbeiten", "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
+                      "Code zeigen", "Verbindung prüfen", "Bei ChatGPT anmelden", "Abmelden", "Abbrechen", "Wieder auf diesem Mac arbeiten", "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
             self.assertIn(label, " ".join(TEXT.values()), "steht nicht in der Hilfe")
             self.assertRegex(app, r"['\"„>]" + re.escape(label) + r"[\.“'\"<]", "gibt es so nicht in der App")
+
+    def test_what_is_only_true_for_claude_stays(self):
+        """hilfe.js setzt für „Claude“ den Namen der gewählten KI ein, außer in data-fest und wo ein Satz beide nennt."""
+        open_text, fixed = [], 0
+        for tag, text in re.findall(r"(<[^>]+>)|([^<]+)", HTML.split("</header>")[1]):
+            if fixed:
+                fixed += (tag.startswith(f"<{name}")) - (tag == f"</{name}>")
+            elif " data-fest" in tag:
+                name, fixed = re.match(r"<(\w+)", tag).group(1), 1
+            elif text and "ChatGPT" not in text:
+                open_text.append(text)
+        self.assertEqual(fixed, 0)
+        self.assertNotRegex(" ".join(open_text), r"Claude (Code|Desktop)|Claude-|Claudes|Anthropic|OpenAI|Codex")
 
     def test_version_and_license(self):
         self.assertIn("Stand: Version " + ".".join(thebrain.__version__.split(".")[:2]), HTML)

@@ -4,7 +4,7 @@ Ein Brain ist ein Ordner mit `raw/` (Originale) und `wiki/` (Wissen: Startseite,
 AGENTS.md mit den Regeln und eine CLAUDE.md, die nur darauf verweist. Mehr Ordner gibt die App nicht vor.
 
 Wohin: in einen eingebundenen Ordner oder an einen eigenen Ort, der danach eingebunden wird. Ein vorhandener Ordner
-wird nur ergänzt, nie überschrieben. Im obersten Ordner kommt der Wegweiser dazu, damit Claude die Regeln beim
+wird nur ergänzt, nie überschrieben. Im obersten Ordner kommt der Wegweiser dazu, damit die KI die Regeln beim
 Start findet.
 """
 import os
@@ -38,7 +38,7 @@ def check_areas(names) -> list:
         if slug not in RESERVED:
             out.setdefault(slug, name)
     if len(out) > AREAS_MAX:
-        raise ValueError(f"Höchstens {AREAS_MAX} Bereiche. Weitere legt Claude bei Bedarf selbst an.")
+        raise ValueError(f"Höchstens {AREAS_MAX} Bereiche. Weitere legt die KI bei Bedarf selbst an.")
     return [(name, slug) for slug, name in out.items()]
 
 

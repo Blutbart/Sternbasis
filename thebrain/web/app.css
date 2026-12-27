@@ -269,7 +269,7 @@ summary { cursor: pointer; }
 .funde { list-style: none; margin: 0 0 14px; padding: 0; }
 .funde li { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .funde li > span, .funde details { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.funde a, .log a, .frage a, .regeln a, .lesen a, .gemeldet a, .leise a, a.leise { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.funde a, .log a, .anleitung a, .frage a, .regeln a, .lesen a, .gemeldet a, .leise a, a.leise { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .funde small { display: block; color: var(--muted); }
 .funde .knopf.text { padding: 0; min-height: 0; font-size: 13.5px; white-space: nowrap; }
 
@@ -378,6 +378,7 @@ h1.frage { padding: 0; border: 0; font-size: 28px !important; }
 .eintrag textarea { font: 17px/1.5 var(--serif); }
 .eintrag .leise { margin: 10px 0; font-size: 14px; }
 
+.anleitung .code { font-size: 1.2em; letter-spacing: .08em; user-select: all; }
 .pruef { list-style: none; padding: 0; margin: 24px 0 0; border-top: 1px solid var(--line); }
 .pruef > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .pruef b { font-weight: 600; }

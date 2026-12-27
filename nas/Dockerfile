@@ -1,5 +1,5 @@
 # Sternbasis auf der NAS. Bauen aus dem Hauptordner: docker build -f nas/Dockerfile -t the-brain .
-# Claude Code steckt nicht im Abbild, der Container holt es beim ersten Start (thebrain/claude_laden.py).
+# Claude Code und Codex stecken nicht im Abbild, der Container holt das Programm der gewählten KI selbst (thebrain/laden.py).
 FROM python:3.13-slim-trixie
 
 # Text aus PDFs und Scans (thebrain/hilfsprogramm.py). MIT_TEXTERKENNUNG=nein baut ohne, nur zum Ausprobieren.

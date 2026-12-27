@@ -1,8 +1,9 @@
-// Das Ereignis „Die Fachleute“ erklärt Skills: Jeder ist eine Anleitung für eine Sache. Claude liest zuerst nur, was vorne draufsteht, und die
+// Das Ereignis „Die Fachleute“ erklärt Skills: Jeder ist eine Anleitung für eine Sache. Die KI liest zuerst nur, was vorne draufsteht, und die
 // ganze Anleitung erst, wenn sie zur Aufgabe passt. Gezeigt werden die eigenen Skills, ohne welche ein paar Beispiele.
 import { cross, filmAt, pathAt, plus, smooth, times, unit, within } from './film.js';
 import { createStory } from './schauspiel.js';
 import { berth, placed } from './schiffe.js';
+import { ai } from './zustand.js';
 
 const UP = [0, 1, 0], NOSE = 11, GATES = [2, 1, 3, 0, 5, 6, 8, 10]; // Bug des Fachschiffs in m, freie Andockstellen am Ring
 export const LONG = 83, HOLD = 66.4, MOST = GATES.length;
@@ -42,19 +43,19 @@ export function loadExperts(skills, shape) {
   const said = !skills ? 'So sieht das mit vier Skills aus. Mehr passen auch.' : !own.length ? 'Noch hast du keinen Skill. Mit vieren sähe das so aus.' : own.length === 1 ? 'Einen Skill hast du. Am Ring ist noch reichlich Platz.'
     : own.length > MOST ? `Du hast ${number} Skills. Acht davon liegen gerade hier.` : `Du hast ${number} Skills. Alle liegen hier am Ring.`;
   const lines = [
-    [0.6, 4.6, 'Claude kann eine Menge. Nur nicht so, wie du es gern hättest.'],
+    [0.6, 4.6, `${ai()} kann eine Menge. Nur nicht so, wie du es gern hättest.`],
     [5.2, 9.6, `Dafür gibt es Fachleute. Da ${lanes.length > 1 ? `kommen gerade ${NUMBERS[Math.min(3, lanes.length)]}` : 'kommt gerade jemand'}.`],
     [10.8, 15.4, 'Jedes Schiff kann genau eine Sache. Die dafür richtig.'],
     [16.8, 23.0, 'Man nennt sie Skills. Ich weiß natürlich, warum. Die Geschichte ist aber langweilig.'],
     [25.4, 30.0, 'Das haben sie dabei: eine Anleitung, in ganz normaler Sprache.'],
     [30.6, 34.2, 'Manchmal liegt noch Werkzeug daneben.'],
-    [35.4, 40.0, 'Kommt eine Aufgabe, liest Claude erst nur, was vorne draufsteht.'],
+    [35.4, 40.0, `Kommt eine Aufgabe, liest ${ai()} erst nur, was vorne draufsteht.`],
     [40.6, 43.8, match ? 'Passt nicht. Passt auch nicht.' : 'Mal sehen, ob das passt.'],
-    [45.0, 50.2, 'Das passt. Erst jetzt liest Claude die ganze Anleitung.'],
+    [45.0, 50.2, `Das passt. Erst jetzt liest ${ai()} die ganze Anleitung.`],
     [51.4, 56.6, said, NUMBERS[own.length] === undefined ? 'Du hast eine ganze Menge Skills. Acht davon liegen gerade hier.' : undefined],
     [57.4, HOLD + 1.2, 'Klick ein Schiff an, dann siehst du, was es kann.'],
-    [69.0, 74.2, 'Für die Pflege deiner Seiten braucht Claude keins davon.'],
-    [75.0, 81.4, 'Fehlt dir etwas? Schreib den Skill mit Claude zusammen. Dann legt hier bald noch jemand an.'],
+    [69.0, 74.2, `Für die Pflege deiner Seiten braucht ${ai()} keins davon.`],
+    [75.0, 81.4, `Fehlt dir etwas? Schreib den Skill mit ${ai()} zusammen. Dann legt hier bald noch jemand an.`],
   ];
 
   // Weg der Aufgabe: vom Kern hinaus, außen am Ring an den Schiffen vorbei bis zu dem, das passt

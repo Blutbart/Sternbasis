@@ -26,7 +26,7 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
 
 # api_app und api_arbeit melden ihre Adressen beim Laden an.
-from . import __version__, anschluss, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, leitung, pflege, runs, trash, watch
+from . import __version__, anschluss, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, ki, laden, leitung, pflege, runs, trash, watch
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
@@ -402,7 +402,7 @@ def device_opener(home, services: api.Services):
 
 # --- Von allein ---------------------------------------------------------------------------------------------------
 class Background:
-    """Zeitgrenzen der Läufe, offene Prüfungen, der Wochenlauf und Dateien, die auf Claude warten."""
+    """Zeitgrenzen der Läufe, offene Prüfungen, der Wochenlauf und Dateien, die auf die KI warten."""
 
     def __init__(self, home, services: api.Services):
         self.home, self.clock, self.opened = Path(home), services.clock, services.clock()
@@ -511,6 +511,7 @@ def run(home, server: _Server, services: api.Services, jobs: tuple) -> int:
         done.set()
         if services.devices:
             services.devices.stop()
+        ki.sign_in.stop()
         runs.stop_all()
         server.server_close()
         log.info("Server beendet")
@@ -518,8 +519,9 @@ def run(home, server: _Server, services: api.Services, jobs: tuple) -> int:
 
 
 def own_jobs(home, services: api.Services) -> tuple:
-    """Was ein Kern nebenher tut, der selbst arbeitet: Dateien beobachten, Läufe starten."""
-    return lambda done: _follow_files(home, done), lambda done: Background(home, services).run(done)
+    """Was ein Kern nebenher tut, der selbst arbeitet: Dateien beobachten, Läufe starten, das Programm der KI bereithalten."""
+    return (lambda done: _follow_files(home, done), lambda done: Background(home, services).run(done),
+            lambda done: laden.keep(home, done, lambda: ki.program(home)))
 
 
 def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:

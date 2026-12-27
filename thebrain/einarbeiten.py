@@ -1,15 +1,14 @@
 """Neues einarbeiten und Antworten eintragen: Auftrag zusammenstellen und die Arbeit starten.
 
-Arbeitet Claude gerade an etwas anderem, merkt sich die App den Wunsch „Neues einarbeiten“ (einarbeiten.json in den
-App-Daten) und startet ihn, sobald Platz ist. Andere Arbeiten warten nicht, sie melden, dass Claude beschäftigt ist.
+Arbeitet die KI gerade an etwas anderem, merkt sich die App den Wunsch „Neues einarbeiten“ (einarbeiten.json in den
+App-Daten) und startet ihn, sobald Platz ist. Andere Arbeiten warten nicht, sie melden, dass sie beschäftigt ist.
 """
 import json
 import threading
 from datetime import timedelta
 from pathlib import Path
 
-from . import arbeit, auftraege, brains, claude_code, config, eingang, runs
-from .claude_code import ClaudeCodeError  # noqa: F401 – gehört zur Schnittstelle
+from . import arbeit, auftraege, brains, config, eingang, ki, runs
 
 LOOK_AGAIN = timedelta(minutes=10)
 TEXT_MAX = 4000
@@ -87,13 +86,13 @@ def _launch(home, clock, vault, brain: str, paths, reindex) -> dict:
 
 def request(home, clock, vault, brain: str, paths=None, *, reindex) -> dict:
     """Arbeitet Dateien aus raw/ ein, ohne Angabe alle, die noch keine Seite nennt.
-    Liefert {"run", "wartet"}; wartet = Claude ist beschäftigt, es geht danach von selbst los."""
+    Liefert {"run", "wartet"}; wartet = Die KI ist beschäftigt, es geht danach von selbst los."""
     if not Path(vault.path).is_dir():
         raise FileNotFoundError("Der Ordner ist gerade nicht erreichbar.")
     paths = list(paths) if paths else _loose(home, vault.id, brain)
     if not eingang.describe(vault.path, brain, paths).strip():
         raise ValueError("Es gibt nichts Neues zum Einarbeiten.")
-    claude_code.locate(home)
+    ki.chosen(home).locate(home)
     try:
         return {"run": _launch(home, clock, vault, brain, paths, reindex), "wartet": False}
     except runs.RunBusy:
@@ -102,7 +101,7 @@ def request(home, clock, vault, brain: str, paths=None, *, reindex) -> dict:
 
 
 def tick(home, clock, launch) -> str:
-    """Startet den ersten wartenden Wunsch, wenn Claude frei ist. launch(Ordner, Brain, Dateien) startet und liefert
+    """Startet den ersten wartenden Wunsch, wenn die KI frei ist. launch(Ordner, Brain, Dateien) startet und liefert
     die Zusammenfassung des Laufs oder None. Liefert die Kennung des Laufs oder ""."""
     for r in waiting(home):
         key = (r["vault"], r["brain"])

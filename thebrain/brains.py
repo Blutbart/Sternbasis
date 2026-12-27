@@ -90,7 +90,7 @@ def owner(rels, path: str):
 
 def within(chosen, path: str) -> bool:
     """Liegt eine Seite, Datei oder ein Brain in einem der ausgewählten Brains? Ein Brain umfasst alles in seinem Ordner,
-    auch ein weiteres Brain darin, denn beim Fragen liest Claude dort ebenfalls."""
+    auch ein weiteres Brain darin, denn beim Fragen liest die KI dort ebenfalls."""
     return any(rel in ("", FOLDER) or path == rel or path.startswith(rel + "/") for rel in chosen)
 
 

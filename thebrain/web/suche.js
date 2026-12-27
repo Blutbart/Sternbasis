@@ -3,7 +3,7 @@ import { $$, ago, get, h, notify, plural, show } from './basis.js';
 import { dot, pageRow } from './bereich.js';
 import { randomPage } from './app.js';
 import { areaColor } from './farben.js';
-import { app, foundHref, go, inBrain, originalHref, pages, remembered } from './zustand.js';
+import { ai, app, foundHref, go, inBrain, originalHref, pages, remembered } from './zustand.js';
 
 const KINDS = { core: 'Kern', source: 'Quelle', archive: 'Archiv', original: 'Original', file: 'Original', pdf: 'PDF', image: 'Bild', other: 'Außerhalb' };
 
@@ -48,7 +48,7 @@ export async function openSearch(room, { query, alive }) {
     count.textContent = !found.length ? 'Nichts gefunden.'
       : found[0].nah ? 'Keine Seite enthält alle Wörter. Das kommt am nächsten:' : plural(found.length, 'Treffer', 'Treffer');
     show(list, h('ul.liste', found.map(hit)),
-      h('ul.liste.befehle', h('li', h('a', { href: `#/fragen?q=${encodeURIComponent(words)}` }, 'Claude fragen: ', h('q', words)))));
+      h('ul.liste.befehle', h('li', h('a', { href: `#/fragen?q=${encodeURIComponent(words)}` }, `${ai()} fragen: `, h('q', words)))));
     app.stage.look('points', { points: found.map((f) => app.scene.byId.get(f.id)).filter(Boolean) });
     return null;
   }

@@ -1,7 +1,7 @@
-// Regeln: Findet Claude sie in jeder Sitzung, passen sie zusammen, was steht darin. Geschrieben wird nur auf Klick.
+// Regeln: Findet die KI sie in jeder Sitzung, passen sie zusammen, was steht darin. Geschrieben wird nur auf Klick.
 import { $, button, diffView, get, h, icon, listed, notify, plural, post, redraw, show } from './basis.js';
 import { rich } from './bereich.js';
-import { app, draft, inBrain, inVault } from './zustand.js';
+import { ai, app, draft, inBrain, inVault } from './zustand.js';
 
 const NUMBERS = ['', 'Eine', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben'];
 const PAGES = { start: 'Startseite', index: 'Index', log: 'Log' };
@@ -9,17 +9,18 @@ const PAGES = { start: 'Startseite', index: 'Index', log: 'Log' };
 /** Je Prüfung: Überschrift und Erklärung, erst wenn alles stimmt, dann wenn nicht. */
 const CHECKS = {
   wegweiser: (ok) => (ok ? ['Der oberste Ordner verweist auf dieses Brain', 'Auch Sitzungen, die dort starten, kennen die Regeln.']
-    : ['Im obersten Ordner fehlt der Wegweiser', 'Startet eine Sitzung dort, weiß Claude nichts von diesem Brain. Ein kurzer Absatz in der obersten CLAUDE.md genügt.']),
-  regeln: () => ['Dieses Brain hat noch keine Regeln', 'Ohne sie pflegt Claude es nicht. Angelegt werden eine AGENTS.md mit zwölf Regeln und eine CLAUDE.md, die darauf verweist.'],
-  claude: () => ['Claude findet die Regeln nicht von selbst', 'Beim Start liest Claude nur die CLAUDE.md. Darin fehlt die Zeile „@AGENTS.md“.'],
+    : ['Im obersten Ordner fehlt der Wegweiser', `Startet eine Sitzung dort, weiß ${ai()} nichts von diesem Brain. Ein kurzer Absatz in der obersten CLAUDE.md genügt.`]),
+  regeln: () => ['Dieses Brain hat noch keine Regeln', `Ohne sie pflegt ${ai()} es nicht. Angelegt werden eine AGENTS.md mit zwölf Regeln und eine CLAUDE.md, die darauf verweist.`],
+  claude: () => [ // Das gilt nur für Claude: ChatGPT bekommt die Regeln von der App, und Codex liest die AGENTS.md selbst
+    'Claude findet die Regeln nicht von selbst', 'Beim Start liest Claude nur die CLAUDE.md. Darin fehlt die Zeile „@AGENTS.md“.'],
   widerspruch: (ok, { items }, view) => (ok ? ['Die Regeln widersprechen sich nicht', `${plural(view.rules.length, 'Regel', 'Regeln')}, und keine hebt eine andere auf.`]
-    : [items.length === 1 ? 'Zwei Regeln widersprechen sich' : `Die Regeln widersprechen sich an ${items.length} Stellen`, 'Claude sucht sich dann eine aus.']),
+    : [items.length === 1 ? 'Zwei Regeln widersprechen sich' : `Die Regeln widersprechen sich an ${items.length} Stellen`, `${ai()} sucht sich dann eine aus.`]),
   themen: (ok, { items }) => (ok ? ['Alles Nötige ist geregelt', 'Lesen, eintragen, nachführen, jede Woche prüfen, nichts löschen.']
     : [items.length === 1 ? 'Eine Regel fehlt' : `${NUMBERS[items.length] ?? items.length} Regeln fehlen`, `Dazu steht noch nichts da: ${listed(items.map((item) => `„${item.title.replace(/\.$/, '')}“`))}.`]),
-  kern: (ok, { items }) => (ok ? ['Startseite, Index und Log sind da', 'Daran findet sich Claude in jeder Sitzung zurecht.']
-    : [`Es ${items.length === 1 ? 'fehlt' : 'fehlen'} ${listed(items.map((item) => PAGES[item] ?? item))}`, 'Daran findet sich Claude in jeder Sitzung zurecht.']),
-  laenge: (ok, { lines, limit }) => (ok ? ['Die Regeln sind kurz genug', `${plural(lines, 'Zeile', 'Zeilen')}. Ab etwa ${limit} hält sich Claude nicht mehr zuverlässig daran.`]
-    : ['Die Regeldatei ist zu lang', `${plural(lines, 'Zeile', 'Zeilen')}. Ab etwa ${limit} hält sich Claude nicht mehr zuverlässig daran. Kürze, was nicht in jeder Sitzung gebraucht wird.`]),
+  kern: (ok, { items }) => (ok ? ['Startseite, Index und Log sind da', `Daran findet sich ${ai()} in jeder Sitzung zurecht.`]
+    : [`Es ${items.length === 1 ? 'fehlt' : 'fehlen'} ${listed(items.map((item) => PAGES[item] ?? item))}`, `Daran findet sich ${ai()} in jeder Sitzung zurecht.`]),
+  laenge: (ok, { lines, limit }) => (ok ? ['Die Regeln sind kurz genug', `${plural(lines, 'Zeile', 'Zeilen')}. Ab etwa ${limit} hält sich ${ai()} nicht mehr zuverlässig daran.`]
+    : ['Die Regeldatei ist zu lang', `${plural(lines, 'Zeile', 'Zeilen')}. Ab etwa ${limit} hält sich ${ai()} nicht mehr zuverlässig daran. Kürze, was nicht in jeder Sitzung gebraucht wird.`]),
 };
 
 export async function openRules(room, { alive }) {
@@ -108,8 +109,8 @@ export async function openRules(room, { alive }) {
       groups.at(-1).rules.push(rule);
     }
     show(room, h('h1', 'Regeln'),
-      h('p', open.length ? `Damit dein Brain sich in jeder Sitzung selbst pflegt, muss Claude die Regeln beim Start finden und verstehen. ${open.length === 1 ? 'Eine Stelle braucht' : `${NUMBERS[open.length] ?? open.length} Stellen brauchen`} noch deinen Blick.`
-        : 'Claude findet die Regeln in jeder Sitzung, und sie passen zusammen. Mehr ist nicht nötig.'),
+      h('p', open.length ? `Damit dein Brain sich in jeder Sitzung selbst pflegt, muss ${ai()} die Regeln beim Start finden und verstehen. ${open.length === 1 ? 'Eine Stelle braucht' : `${NUMBERS[open.length] ?? open.length} Stellen brauchen`} noch deinen Blick.`
+        : `${ai()} findet die Regeln in jeder Sitzung, und sie passen zusammen. Mehr ist nicht nötig.`),
       fixable.length > 1 && (proposal?.at === 'alle' ? proposalView('alle')
         : h('div.reihe', button('Alle Änderungen zeigen', () => propose('alle', { fix: fixable.map((check) => check.id) })))),
       h('ul.pruef', view.checks.map(checkRow)),

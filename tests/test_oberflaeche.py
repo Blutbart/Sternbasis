@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import test_codex
 from tests.helpers import make_vault
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
 from tests.test_server import TOKEN, ServerBase
-from thebrain import api, config, einlesen, geraete, runs, state
+from thebrain import api, config, einlesen, geraete, runs, settings, state
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "thebrain" / "web"
@@ -632,6 +633,77 @@ class DeviceTests(WindowBase):
         there = self.window(code, "#/seite/Haus/wiki/dach", device=True)
         self.assertEqual((here[0], here[1][0]), (1, "Kurzverweis kopieren"))
         self.assertEqual(there, [0, ["Eigenschaften"]])
+
+
+class AiTests(WindowBase):
+    """Claude oder ChatGPT: umstellen, anmelden, und überall steht der richtige Name."""
+    def setUp(self):
+        super().setUp()
+        self.confirm = self.home.parent / "bestaetigt"
+        self.services.devices = geraete.Devices(self.home, self.clock, lambda port: lambda: None, names=lambda: ("mein-mac.local", ""))
+        FakeEnv(self, THEBRAIN_CODEX=test_codex.make_fake(self.home.parent), FAKE_CODEX_CONFIRM=str(self.confirm), FAKE_CODEX_SCRIPT='[{"answer": {"ok": true}}]')
+
+    def test_switch_and_sign_in(self):
+        out = self.window(f"""const {{ writeFileSync }} = await import('node:fs');
+          const radio = (words) => $$('fieldset label').find((l) => l.textContent === words).querySelector('input');
+          const seen = [text('.teil').includes('Codex')];
+          radio('ChatGPT').click();
+          await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          press('Mit einem Code anmelden');
+          await until(() => $('.code'));
+          seen.push(text('.code'), $('.anleitung a').href);
+          press('Abbrechen');
+          await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          seen.push(!$('.code'));
+          press('Mit einem Code anmelden');
+          await until(() => $('.code'));
+          writeFileSync({json.dumps(str(self.confirm))}, '');
+          await until(() => text('.pruef').includes('AngemeldetSternbasis'));
+          press('Verbindung prüfen');
+          await until(() => text('.teil').includes('ChatGPT hat geantwortet.'));
+          seen.push($$('select option').map((o) => o.value).filter((v) => v.startsWith('gpt')).length, text('.teil').includes('Claude Code'));
+          await goTo('#/fragen');
+          seen.push(text('#tafel').includes('Claude'));
+          await goTo('#/einstellungen/claude');
+          await until(() => text('.pruef'));
+          press('Abmelden');
+          await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          radio('Claude').click();
+          await until(() => text('.teil').includes('Claude Code'));
+          return [...seen, text('.teil').includes('Codex')];""", "#/einstellungen/ki")
+        self.assertEqual(out, [False, "ABCD-12345", "https://auth.openai.com/codex/device", True, 6, False, False, False])
+        self.assertEqual(settings.load(self.home)["ki"], "claude")
+
+    def test_every_place_names_the_chosen_one(self):
+        """Mit ChatGPT kommt Claude nur noch dort vor, wo es wirklich um Claude geht: in der Auswahl und in der Hilfe."""
+        settings.save(self.home, {"ki": "chatgpt"})
+        out = self.window("""const seen = {};
+          for (const hash of ['', '#/seite/Haus/wiki/dach', '#/original/Haus/raw/notiz.md', '#/fragen', '#/neues', '#/regeln', '#/pflege', '#/pflege/aufraeumen', '#/neu',
+            '#/einstellungen/ordner', '#/einstellungen/aussehen', '#/einstellungen/sicherungen', '#/einstellungen/geraete', '#/einstellungen/nas', '#/einstellungen/skills', '#/einstellungen/app']) {
+            await goTo(hash);
+            const found = document.body.textContent.match(/.{0,60}Claude.{0,40}/);
+            if (found) seen[hash] = found[0];
+          }
+          return seen;""")
+        self.assertEqual(out, {})
+
+    def test_help_names_the_chosen_one(self):
+        out = self.window("""const seen = [];
+          const read = async () => {
+            await goTo('#/hilfe');
+            await until(() => $('.treffer'));
+            seen.push(text('#tafel').includes('Claude oder ChatGPT'), text('#tafel').includes('Claude einarbeitet'), text('#tafel').includes('ChatGPT einarbeitet'));
+            await goTo('#/hilfe/ki');
+            await until(() => $('.lesen'));
+            seen.push(text('.lesen').includes('Claude Code. Am Mac'));
+          };
+          await read();
+          await goTo('#/einstellungen/ki');
+          $$('fieldset label').find((l) => l.textContent === 'ChatGPT').querySelector('input').click();
+          await until(() => text('.pruef')?.includes('Codex'));
+          await read();
+          return seen;""")
+        self.assertEqual(out, [True, True, False, True] + [True, False, True, True])
 
 
 class ChoiceTests(WindowBase):

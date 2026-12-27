@@ -679,7 +679,7 @@ export async function createStage({ open, lost }) {
       pointer = point;
       wake();
     },
-    /** Claude arbeitet: Das Bild bleibt in Bewegung, geänderte Seiten bekommen einen Ring. */
+    /** Die KI arbeitet: Das Bild bleibt in Bewegung, geänderte Seiten bekommen einen Ring. */
     setWork(on, points = []) {
       if (!scene) return;
       space.rings(points.map((p) => p.gid));

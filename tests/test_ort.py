@@ -6,20 +6,12 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import Clock
+from tests.helpers import NAS, Clock, on_nas
 from tests.test_api import ApiBase
 from tests.test_oberflaeche import WindowBase
 from thebrain import claude_code, geraete, ort, schluessel, watch  # noqa: F401
 
-NAS = {"THEBRAIN_ORT": "nas", "THEBRAIN_NAMEN": "nas.fritz.box, NAS", "THEBRAIN_ADRESSE": "192.168.1.5", "THEBRAIN_ABSTAND": "60"}
 KEY = "sk-ant-oat01-erfunden"
-
-
-def on_nas(test, **more):
-    """Bis zum Ende des Tests läuft der Kern „auf der NAS“."""
-    patch = mock.patch.dict("os.environ", {**NAS, **more})
-    patch.start()
-    test.addCleanup(patch.stop)
 
 
 class PlaceTests(unittest.TestCase):
@@ -128,23 +120,23 @@ class RouteTests(ApiBase):
         on_nas(self, THEBRAIN_CLAUDE="/daten/claude", CLAUDE_CODE_OAUTH_TOKEN=KEY)
         self.call("PUT", "/api/settings", {"claude_path": ""})
         got = self.get("/api/app")
-        self.assertEqual((got["ort"], got["claude"], got["schluessel"]["da"]), ("nas", "/daten/claude", True))
+        self.assertEqual((got["ort"], got["ki"]["da"], got["schluessel"]["da"]), ("nas", True, True))
         self.assertNotIn(KEY, json.dumps(got))
         self.assertNotIn("schluessel", self.get("/api/app", device="d1"))
 
     def test_check_does_not_trust_what_claude_says_about_the_key(self):
         on_nas(self, CLAUDE_CODE_OAUTH_TOKEN=KEY)
-        got = self.post("/api/claude/check")
+        got = self.post("/api/ki/check")
         self.assertEqual((got["version"], got["angemeldet"], got["schluessel"]["da"]), ("2.1.355", None, True))
         on_nas(self, CLAUDE_CODE_OAUTH_TOKEN="")
-        self.assertIs(self.post("/api/claude/check")["angemeldet"], False)
+        self.assertIs(self.post("/api/ki/check")["angemeldet"], False)
 
     def test_a_real_question_shows_whether_the_key_works(self):
         on_nas(self, CLAUDE_CODE_OAUTH_TOKEN=KEY, FAKE_CLAUDE_MODE="json", FAKE_CLAUDE_OUTPUT='{"ok": true}')
-        self.assertEqual(self.post("/api/claude/try"), {"ok": True})
+        self.assertEqual(self.post("/api/ki/try"), {"ok": True})
         on_nas(self, FAKE_CLAUDE_MODE="error")
-        self.refused(502, "POST", "/api/claude/try", {})
-        self.refused(403, "POST", "/api/claude/try", {}, device="d1")
+        self.refused(502, "POST", "/api/ki/try", {})
+        self.refused(403, "POST", "/api/ki/try", {}, device="d1")
 
 
 class NasWindowTests(WindowBase):
@@ -155,13 +147,13 @@ class NasWindowTests(WindowBase):
 
     def test_settings_speak_of_the_nas(self):
         out = self.window("""const seen = {};
-          for (const part of ['ordner', 'claude', 'sicherungen', 'geraete', 'app']) {
+          for (const part of ['ordner', 'ki', 'sicherungen', 'geraete', 'app']) {
             await goTo(`#/einstellungen/${part}`);
             seen[part] = text('#tafel');
           }
           return seen;""")
         self.assertIn("deine NAS selbst", out["ordner"])
-        self.assertIn("Schlüssel ist eingetragen", out["claude"])
+        self.assertIn("Schlüssel ist eingetragen", out["ki"])
         self.assertIn("auf der NAS", out["sicherungen"])
         self.assertNotIn("Finder", out["sicherungen"])
         self.assertIn("Dein Mac darf dabei aus sein", out["geraete"])

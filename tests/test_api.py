@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from tests.helpers import make_vault, pdf_helper
 from tests.test_arbeit import WorkBase, answer
 from tests.test_claude_code import FakeEnv
-from thebrain import (api, backup, claude_code, comments, config, einarbeiten, einlesen, frage, runs, trash,
+from thebrain import (api, backup, comments, config, einarbeiten, einlesen, frage, prozess, runs, trash,
                       vaultwrite, vorschlag)
 from thebrain.laufwerk import DriveGone
 
@@ -92,7 +92,7 @@ class RouteTests(ApiBase):
             (FileExistsError("Gibt es schon."), 409, "Gibt es schon."),
             (runs.RunBusy("Claude arbeitet."), 409, "Claude arbeitet."),
             (trash.TrashError("Kein Papierkorb."), 409, "Kein Papierkorb."),
-            (claude_code.ClaudeCodeError("Nicht angemeldet."), 502, "Nicht angemeldet."),
+            (prozess.AiError("Nicht angemeldet."), 502, "Nicht angemeldet."),
             (comments.CommentError("Zu lang."), 400, "Zu lang."),
             (ValueError("Bitte einen Namen."), 400, "Bitte einen Namen."),
             (KeyError("Diesen Ordner gibt es nicht."), 404, "Diesen Ordner gibt es nicht."),
@@ -129,7 +129,7 @@ class AppTests(ApiBase):
         app = self.get("/api/app", device="g1")
         self.assertEqual(app["device"], "g1")
         self.assertNotIn(str(self.root.parent), json.dumps(app))
-        self.assertFalse({"settings", "claude"} & set(app))
+        self.assertFalse({"settings", "claude", "model_ask"} & set(app))
         self.assertFalse({"path", "settings", "report"} & set(app["vaults"][0]))
 
     def test_broken_registry_is_shown_not_hidden(self):

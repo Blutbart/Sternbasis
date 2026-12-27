@@ -1,16 +1,14 @@
-"""Hintergrund-Läufe: Claude Code unsichtbar ausführen, mitlesen, abbrechen, aufheben.
+"""Hintergrund-Läufe: die KI unsichtbar arbeiten lassen, mitlesen, abbrechen, aufheben.
 
 Regeln:
 - Zwei Plätze: eine Arbeit, die etwas ändert, und daneben eine Frage, die nur liest. Mehr läuft nie gleichzeitig.
-- Rechte je Stufe als feste Argumentliste (PERMISSIONS), nie mit Befehlen (Bash) oder Web-Werkzeugen, nie
-  --dangerously-skip-permissions. Immer --permission-prompts none: Was eine Rückfrage bräuchte, wird abgelehnt.
-  Bewusst ohne --allowedTools: Ein dort erlaubtes Werkzeug gilt auch außerhalb des Startordners. Ohne die Liste
-  bleiben Lesen und Ändern im Startordner. `protect` sperrt darin noch Dateien und Ordner gegen Änderungen, `hide`
-  auch gegen Lesen (Muster aus sperren.py), `skip` nennt Regeldateien, die Claude Code nicht von selbst laden soll.
-  Alles mit Claude Code 2.1.355 nachgeprüft.
+- Was ein Lauf darf, steht in prozess.Order. Welche KI ihn ausführt und mit welchen Sperren, steht in claude_code.py und
+  codex.py. Beide liefern dieselben Ereignisse:
+  {"kind": "init", "session"}, {"kind": "text", "text"}, {"kind": "note", "text"}, {"kind": "tool", "name", "target"},
+  {"kind": "partial_start"} und {"kind": "partial", "text"} (derselbe Text, während er entsteht), {"kind": "result", …}
 - before() läuft vor dem Start (Sicherung), after(run) nach dem Ende und bevor die nächste Arbeit beginnen darf.
-- Endet die App mittendrin, gilt der Lauf danach als abgeschnitten („cut“). Was Claude bis dahin angefasst hat, steht
-  in den Ereignissen. Ist Claude schon fertig und nur after() nicht, bleibt sein Ergebnis stehen.
+- Endet die App mittendrin, gilt der Lauf danach als abgeschnitten („cut“). Was die KI bis dahin angefasst hat, steht
+  in den Ereignissen. Ist sie schon fertig und nur after() nicht, bleibt sein Ergebnis stehen.
 - Höchstdauer über die Uhr (tick), Abbrechen beendet die ganze Prozessgruppe.
 - Protokoll in den App-Daten: laeufe/<id>.json (Zusammenfassung, schon beim Start) und laeufe/<id>.jsonl
   (Ereignisse), Ordner 0700, Dateien 0600, nie im Brain. Fragen haben die Endung „-f“.
@@ -26,54 +24,18 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import claude_code, config
+from . import config, ki, prozess
 
-TOOLS_READ = "Read,Glob,Grep"
-PERMISSIONS = {
-    "lesen": ["--tools", TOOLS_READ, "--permission-mode", "manual"],
-    "bearbeiten": ["--tools", TOOLS_READ + ",Edit,Write", "--permission-mode", "acceptEdits"],
-}
-EXPECTED_MODE = {"lesen": ("manual", "default"), "bearbeiten": ("acceptEdits",)}
-BASE_ARGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
-             "--strict-mcp-config", "--disable-slash-commands"]
 KEEP = {"arbeit": 30, "frage": 10}
 EVENTS_MAX = 5000
 ERR_KEEP = 2000   # so viel vom Ende der Fehlerausgabe wird für die Meldung aufgehoben
 CHANGE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 CUT = "Die App wurde beendet, bevor der Lauf fertig war."
 _ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}(-f)?$")
-_SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$")
-_MODEL = re.compile(r"^[a-z0-9][a-z0-9.\[\]-]{0,79}$")
-_PATTERN = re.compile(r"/[^()\x00-\x1f]{1,1000}")
 
 
 class RunBusy(Exception):
     """Der Platz ist gerade belegt."""
-
-
-def args(level: str, resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(), skip=()) -> list:
-    if level not in PERMISSIONS:
-        raise ValueError("Unbekannte Rechte-Stufe.")
-    out = [*BASE_ARGS, *PERMISSIONS[level]]
-    if resume is not None:
-        if not isinstance(resume, str) or not _SESSION.match(resume):
-            raise ValueError("Ungültige Sitzung.")
-        out += ["--resume", resume]
-    if model:
-        if not _MODEL.match(model):
-            raise ValueError("Ungültiges Modell.")
-        out += ["--model", model]
-    if max_turns:
-        out += ["--max-turns", str(int(max_turns))]
-    if schema:
-        out += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
-    if skip:
-        out += ["--settings", json.dumps({"claudeMdExcludes": list(skip)})]
-    if protect or hide:
-        if not all(_PATTERN.fullmatch(p) for p in (*protect, *hide)):
-            raise ValueError("Ungültiger Pfad in der Sperre.")
-        out += ["--disallowedTools", *(f"Edit({p})" for p in protect), *(f"Read({p})" for p in hide)]
-    return out
 
 
 awake = time.monotonic      # steht still, solange der Mac schläft
@@ -86,7 +48,7 @@ def slot_of(kind: str) -> str:
 class Run:
     def __init__(self, home, clock, run_id, spec: dict):
         self.home, self.clock, self.id = Path(home), clock, run_id
-        self.spec = spec          # vault, brain, folder, title, kind, level, resume_of, minutes, meta
+        self.spec = spec          # vault, brain, folder, title, kind, level, resume_of, ki, minutes, meta
         self.meta = spec["meta"]
         self.started, self.awake = clock(), awake()
         self.ended, self.duration = None, None      # Dauer in Sekunden ohne Ruhezustand
@@ -102,7 +64,7 @@ class Run:
         self.error, self.reason = "", ""
         self.version = 0          # zählt jede Änderung, damit die Oberfläche auf die nächste warten kann
         self.news = threading.Condition()
-        self.proc = self.thread = self.stop_reason = None
+        self.ai = self.work = self.thread = self.stop_reason = None     # work: siehe prozess.Running
 
     @property
     def slot(self) -> str:
@@ -132,7 +94,7 @@ class Run:
         """So steht der Lauf im Protokoll."""
         s = self.spec
         return {"id": self.id, "vault": s["vault"], "brain": s["brain"], "folder": s["folder"], "title": s["title"],
-                "kind": s["kind"], "level": s["level"], "resume_of": s["resume_of"],
+                "kind": s["kind"], "level": s["level"], "resume_of": s["resume_of"], "ki": s["ki"],
                 "started": self.started.isoformat(timespec="seconds"),
                 "ended": self.ended.isoformat(timespec="seconds") if self.ended else "", "duration_s": self.duration,
                 "status": self.status, "checking": self.open and self.status != "running",
@@ -245,8 +207,8 @@ def _list_of(tool: str) -> str:
 
 
 def _drain(stream, tail: list) -> None:
-    """Leert die Fehlerausgabe nebenher und behält nur das Ende. Ohne das füllt sich die Röhre: Claude Code
-    wartet dann auf uns und wir auf Claude Code, der Lauf bleibt hängen."""
+    """Leert die Fehlerausgabe nebenher und behält nur das Ende. Ohne das füllt sich die Röhre: Das Programm wartet dann auf
+    uns und wir auf das Programm, der Lauf bleibt hängen."""
     try:
         for chunk in iter(lambda: stream.read1(65536), b""):
             tail[0] = (tail[0] + chunk)[-ERR_KEEP:]
@@ -263,9 +225,6 @@ def _take(run: Run, ev: dict) -> bool:
         return False
     if kind == "init":
         run.session = ev["session"] or run.session
-        if ev["mode"] and ev["mode"] not in EXPECTED_MODE[run.spec["level"]]:
-            run.add({"kind": "note", "text": f"Claude Code meldet den Rechte-Modus „{ev['mode']}“ statt "
-                     f"„{EXPECTED_MODE[run.spec['level']][0]}“. Was eine Freigabe bräuchte, wird abgelehnt."})
         return False
     if kind == "tool":
         run.partial = ""  # der Text davor war nur eine Bemerkung
@@ -276,7 +235,7 @@ def _take(run: Run, ev: dict) -> bool:
         run.session = ev["session"] or run.session
         run.denials, run.cost, run.answer = ev["denials"], ev["cost"], ev["answer"]
         if ev["error"]:
-            run.reason, run.error = claude_code.explain(ev["text"])
+            run.reason, run.error = run.ai.explain(ev["text"])
         else:
             run.result = ev["text"]
         ev = {k: ev[k] for k in ("kind", "subtype", "error")}
@@ -285,21 +244,23 @@ def _take(run: Run, ev: dict) -> bool:
 
 
 def _follow(run: Run, after) -> None:
-    proc, got_result, err = run.proc, False, [b""]
+    proc, got_result, err = run.work.proc, False, [b""]
     drain = threading.Thread(target=_drain, args=(proc.stderr, err), daemon=True)
     drain.start()
     try:
         for line in proc.stdout:
-            for ev in claude_code.parse_event(line):
+            for ev in run.work.parse(line):
                 got_result = _take(run, ev) or got_result
         proc.wait()
         drain.join(2)
     except Exception as e:  # noqa: BLE001 – der Lauf muss immer sauber enden
         run.error = run.error or f"Fehler beim Lesen: {e}"
-    claude_code.close_pipes(proc)
+    prozess.close_pipes(proc)
+    run.work.close()        # erst danach schreibt niemand mehr, und after() darf vergleichen
     if not got_result and not run.error and not run.stop_reason:
         detail = " ".join(err[0].decode("utf-8", errors="replace").split())[-300:]
-        run.error = "Claude Code wurde ohne Ergebnis beendet." + (f" ({detail})" if detail else "")
+        run.reason, known = run.ai.explain(detail) if detail else ("", "")
+        run.error = known if run.reason else f"{run.ai.PROGRAM} wurde ohne Ergebnis beendet." + (f" ({detail})" if detail else "")
     run.ended = run.clock()
     run.duration = max(0, int(min(awake() - run.awake, (run.ended - run.started).total_seconds())))
     run.partial = ""
@@ -308,7 +269,7 @@ def _follow(run: Run, after) -> None:
     run.status = run.stop_reason or ("error" if run.error else "done")
     run.bump()
     if after:
-        _save(run.home, run.record())   # Endet die App während der Nachprüfung, ist Claudes Antwort nicht verloren.
+        _save(run.home, run.record())   # Endet die App während der Nachprüfung, ist die Antwort nicht verloren.
         try:
             after(run)
         except Exception as e:  # noqa: BLE001 – auch dann muss der Platz frei werden
@@ -322,39 +283,38 @@ def _follow(run: Run, after) -> None:
 
 
 # --- Starten und Beenden --------------------------------------------------------------------------
-def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str, kind: str, level: str,
-          brain: str = "", resume=None, model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(), skip=(),
-          minutes: int = 30, before=None, after=None, meta=None, popen=subprocess.Popen) -> dict:
-    """Startet einen Lauf. before() sichert vorher und liefert die Kennung der Sicherung; scheitert es, startet
-    nichts. after(run) läuft nach dem Ende und darf status, error und meta ändern. Liefert die Zusammenfassung.
-    Von einem Start, der nicht gelingt, bleibt nichts zurück."""
+def start(home, clock, ai, path: str, *, vault: str, folder, title: str, prompt: str, kind: str, order: prozess.Order,
+          brain: str = "", minutes: int = 30, before=None, after=None, meta=None, popen=subprocess.Popen) -> dict:
+    """Startet einen Lauf mit dieser KI (claude_code oder codex), path ist ihr Programm. before() sichert vorher und liefert
+    die Kennung der Sicherung; scheitert es, startet nichts. after(run) läuft nach dem Ende und darf status, error und meta
+    ändern. Liefert die Zusammenfassung. Von einem Start, der nicht gelingt, bleibt nichts zurück."""
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("Der Auftrag ist leer.")
-    run_args = args(level, resume, model, max_turns, schema, protect, hide, skip)
     folder = Path(folder).absolute()
     if not folder.is_dir():
         raise FileNotFoundError("Ordner nicht gefunden.")
     slot = slot_of(kind)
     with _lock:
         if slot in _active:
-            raise RunBusy("Claude beantwortet gerade eine Frage." if slot == "frage" else
-                          "Claude arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
+            busy_one = getattr(_runs.get(_active[slot]), "ai", None) or ai      # nach dem Umstellen kann es noch die andere sein
+            raise RunBusy(f"{busy_one.NAME} beantwortet gerade eine Frage." if slot == "frage" else
+                          f"{busy_one.NAME} arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
         _active[slot] = ""
     run = None
     try:
         backup = before() if before else ""
         now = clock()
         run = Run(home, clock, f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}" + ("-f" if slot == "frage" else ""),
-                  {"vault": vault, "brain": brain, "folder": str(folder), "kind": kind, "level": level,
-                   "title": " ".join(str(title or "Auftrag").split())[:200], "resume_of": resume or "",
+                  {"vault": vault, "brain": brain, "folder": str(folder), "kind": kind, "level": order.level,
+                   "title": " ".join(str(title or "Auftrag").split())[:200], "resume_of": order.resume, "ki": ai.ID,
                    "minutes": minutes, "meta": dict(meta or {})})
         run.backup = str(backup or "")
         with _lock:
             _runs[run.id] = run
             _active[slot] = run.id
         _save(home, run.record())
-        run.proc = claude_code.start_stream(path, folder, prompt, run_args, popen)
-        claude_code.keep_awake(run.proc.pid)
+        run.ai, run.work = ai, ai.begin(home, path, folder, prompt, order, popen)
+        prozess.keep_awake(run.work.proc.pid)
     except BaseException:
         with _lock:
             _active.pop(slot, None)
@@ -367,14 +327,14 @@ def start(home, clock, path: str, *, vault: str, folder, title: str, prompt: str
     return run.summary()
 
 
-def cancel(run_id: str, reason: str = "cancelled", grace: float = claude_code.KILL_GRACE) -> bool:
+def cancel(run_id: str, reason: str = "cancelled", grace: float = prozess.KILL_GRACE) -> bool:
     with _lock:
         run = _runs.get(run_id)
-    if run is None or run.status != "running" or run.proc is None or run.stop_reason:
+    if run is None or run.status != "running" or run.work is None or run.stop_reason:
         return False
     run.stop_reason = reason
     run.ended = run.clock()
-    claude_code.stop_group(run.proc, grace)
+    prozess.stop_group(run.work.proc, grace)
     return True
 
 
@@ -406,6 +366,11 @@ def stop_all(timeout: float = 10) -> None:
 def active() -> list:
     with _lock:
         return [_runs[rid] for rid in _active.values() if rid in _runs]
+
+
+def worker(home) -> str:
+    """Wie heißt die KI, die gerade arbeitet? Nach dem Umstellen kann das noch die andere sein."""
+    return next((r.ai.NAME for r in active() if r.slot == "arbeit" and r.ai), ki.name(home))
 
 
 def busy(slot: str) -> bool:
@@ -456,7 +421,7 @@ def status(home, run_id: str, since: int = 0, seen=None, wait_s: float = 0) -> d
 
 
 def step(events: list) -> str:
-    """Womit Claude gerade beschäftigt ist, in ein paar Worten."""
+    """Womit die KI gerade beschäftigt ist, in ein paar Worten."""
     for ev in reversed(events):
         name, target = ev.get("name", ""), ev.get("target", "")
         if ev["kind"] == "text":

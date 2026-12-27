@@ -2,6 +2,7 @@
 // abgespielt in ereignisse.js. Alles hängt nur von der Zeit ab: So lässt sich anhalten, springen und prüfen.
 import { cross, filmAt, lineAt, plus, smooth, times, unit } from './film.js';
 import { createCube, loadCube, paneAt, PANES } from './wuerfel.js';
+import { named } from './zustand.js';
 
 export const RADIUS = 1.72; // Schild
 const CUBE = 1.7;           // Kantenlänge des Schiffs, die Station misst quer 2,6
@@ -146,7 +147,7 @@ export function fitRules(fields, extra = []) {
   const order = [OWN, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].filter((rule) => !holes.includes(rule)), special = extra.length && order[0] === OWN;
   if (order.length) extra.forEach((card, i) => cards[order[i % order.length] - 1].push(card));
   const says = (rule, word) => (fields[rule - 1].text ?? '').toLowerCase().includes(word), change = (from, ...line) => lines[lines.findIndex((l) => l[0] === from)].splice(2, 2, ...line);
-  const lines = LINES.map((l) => [...l]), own = fields.some((f) => f.text);
+  const lines = LINES.map(([from, to, text]) => [from, to, named(text)]), own = fields.some((f) => f.text);
   if (holes.length) {
     change(24.4, holes.length === 12 ? 'Dafür gäbe es Regeln. Du hast noch keine. Mutig.' : `Dafür hast du Regeln. ${COUNT[12 - holes.length]} von zwölf Feldern ${holes.length === 11 ? 'steht' : 'stehen'}, der Rest ist Zuversicht.`);
     change(66.2, 'Sieh dich um. Klick ein Feld an. Oder ein Loch.');

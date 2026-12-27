@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tests.helpers import Clock, Drive, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import arbeit, backup, comments, config, runs, settings, sperren
+from thebrain import arbeit, backup, comments, config, prozess, runs, settings, sperren
 from thebrain import vaultwrite as vw
 from thebrain.laufwerk import DriveGone
 
@@ -146,7 +146,7 @@ class StartTests(WorkBase):
         with self.assertRaises(FileNotFoundError):
             self.start(answer(), brain="Gibtsnicht")
         settings.save(self.home, {"claude_path": "/gibt/es/nicht"})
-        with self.assertRaisesRegex(arbeit.ClaudeCodeError, "nicht gefunden"):
+        with self.assertRaisesRegex(prozess.AiError, "nicht gefunden"):
             self.start(answer())
         self.assertEqual(backup.list_backups(self.home, "ablage"), [])
 
@@ -158,7 +158,7 @@ class StartTests(WorkBase):
 
         def broken(*args, **kw):
             raise OSError(8, "Exec format error")
-        with self.assertRaises(arbeit.ClaudeCodeError):
+        with self.assertRaises(prozess.AiError):
             self.start(answer(), popen=broken)
         self.assertEqual((backup.list_backups(self.home, "ablage"), runs.list_runs(self.home)), (before, []))
         run = self.run_steps(answer())

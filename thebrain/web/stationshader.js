@@ -249,7 +249,7 @@ void main() {
     color = vec4(light, whole);
   } else color = vec4(light, clamp(max(max(shine.r, shine.g), shine.b) * 1.4, 0., 1.));
 
-  // Claude arbeitet: Ein Sensorstrahl wandert von vorn nach hinten durch die Station
+  // Die KI arbeitet: Ein Sensorstrahl wandert von vorn nach hinten durch die Station
   float at = vWorld.z - (1.35 - 2.7 * fract(uTime * .11));
   float scan = exp(-abs(at) * 150.) + .16 * step(0., at) * exp(-at * 9.);
   color.rgb += uLine * scan * uSleep * mix(1.1, .5, uDay) * (uBack ? .3 : 1.);

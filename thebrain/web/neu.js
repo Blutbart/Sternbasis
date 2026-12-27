@@ -3,7 +3,7 @@ import { $, basename, button, copy, diffView, h, icon, notify, post, shell, show
 import { dot } from './bereich.js';
 import { openBrain } from './app.js';
 import { areaColor } from './farben.js';
-import { app, draft, loadInfo } from './zustand.js';
+import { ai, app, draft, loadInfo } from './zustand.js';
 
 const KINDS = [['privat', 'Privat'], ['dienstlich', 'Dienstlich'], ['allgemein', 'Beides oder etwas anderes']];
 
@@ -140,11 +140,11 @@ function openBrainForm(room, { alive }) {
   function drawPlan() {
     if (!plan) return show(below, h('div.reihe', button('Zeigen, was angelegt wird', preview), first && h('a.knopf.still', { href: '#/neu/ordner' }, 'Vorhandenen Ordner einbinden')));
     if (!plan.id) return show(below, h('p.hinweis', 'Dort ist schon alles da. Binde den Ordner einfach ein.'));
-    const fresh = plan.files.filter((file) => file.new), changed = plan.files.filter((file) => !file.new);
+    const { id, programm } = app.info.ki, fresh = plan.files.filter((file) => file.new), changed = plan.files.filter((file) => !file.new);
     return show(below, h('section.anlegen', h('h2', plan.exists ? 'Das kommt in den vorhandenen Ordner dazu' : 'Das wird angelegt'), h('p.datei', plan.folder),
       h('ul.dateien', h('li', 'raw', h('span', 'für deine Originale')), fresh.map((file) => h('li', h('details', h('summary', file.path), diffView(file.diff))))),
-      changed.map((file) => [h('p', 'Damit Claude die Regeln auch von hier aus findet, kommt ein Absatz in ', h('code', file.path), ':'), diffView(file.diff)]),
-      h('details', h('summary', 'Startest du Claude auch in ganz anderen Ordnern?'), h('p', 'Dann kopier diesen Satz in deine persönliche CLAUDE.md. Die App ändert sie nicht selbst.'), h('blockquote', plan.outside),
+      changed.map((file) => [h('p', `Damit ${ai()} die Regeln auch von hier aus findet, kommt ein Absatz in `, h('code', file.path), ':'), diffView(file.diff)]),
+      h('details', h('summary', `Startest du ${programm} auch in ganz anderen Ordnern?`), h('p', 'Dann kopier diesen Satz in deine persönliche ', h('code', id === 'chatgpt' ? '~/.codex/AGENTS.md' : '~/.claude/CLAUDE.md'), '. Die App ändert sie nicht selbst.'), h('blockquote', plan.outside),
         h('div.reihe', button('Kopieren', () => copy(plan.outside), { kind: 'still' }))),
       h('div.reihe', button('Anlegen', create), button('Noch etwas ändern', () => {
         plan = null;
@@ -159,12 +159,12 @@ function openBrainForm(room, { alive }) {
   const name = h('input.eingabe', { type: 'text', placeholder: 'Zum Beispiel Zuhause', maxlength: '80', value: form.name, oninput: (e) => changedForm({ name: e.target.value }) });
 
   show(room, h('h1', first ? 'Dein erstes Brain' : 'Neues Brain'),
-    h('p', first ? ['Sternbasis zeigt dir dein Wissen und hält es mit Claude aktuell. Leg es hier an oder ', h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
-      : 'Zwei Ordner genügen: raw für deine Originale und wiki für das Wissen, das Claude daraus aufbaut. Dazu Startseite, Index, Log und Regeln, die in jeder Sitzung gelten.'),
+    h('p', first ? [`Sternbasis zeigt dir dein Wissen und hält es mit ${ai()} aktuell. Leg es hier an oder `, h('a', { href: '#/neu/ordner' }, 'binde einen Ordner ein'), ', den du schon hast.']
+      : `Zwei Ordner genügen: raw für deine Originale und wiki für das Wissen, das ${ai()} daraus aufbaut. Dazu Startseite, Index, Log und Regeln, die in jeder Sitzung gelten.`),
     h('label.feld', h('span', 'Name'), name),
-    h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: 'Ein Satz, damit Claude weiß, was hierher gehört', value: form.purpose, oninput: (e) => changedForm({ purpose: e.target.value }) })),
+    h('label.feld', h('span', 'Worum geht es?'), h('input.eingabe', { type: 'text', maxlength: '300', placeholder: `Ein Satz, damit ${ai()} weiß, was hierher gehört`, value: form.purpose, oninput: (e) => changedForm({ purpose: e.target.value }) })),
     h('fieldset', h('legend', 'Was kommt hinein?'), KINDS.map(([value, label]) => radio('art', value, label, form.kind === value, () => changedForm({ kind: value })))),
-    h('div.feld', h('span', 'Bereiche, mit denen es anfängt'), areaField, h('small', 'Weitere legt Claude an, sobald sie gebraucht werden.')), chips,
+    h('div.feld', h('span', 'Bereiche, mit denen es anfängt'), areaField, h('small', `Weitere legt ${ai()} an, sobald sie gebraucht werden.`)), chips,
     vaults.length > 0 && h('fieldset', h('legend', 'Wo soll es liegen?'), vaults.map((vault) => radio('ort', vault.id, `In ${vault.name}`, form.place === vault.id, () => {
       own.hidden = true;
       changedForm({ place: vault.id });
@@ -172,7 +172,7 @@ function openBrainForm(room, { alive }) {
       own.hidden = false;
       changedForm({ place: '' });
     })), own,
-    h('label.schalter', h('input', { type: 'checkbox', checked: form.weekly, onchange: (e) => { form.weekly = e.target.checked; } }), h('span', 'Jede Woche von selbst aufräumen', h('small', 'Sonntag um 20 Uhr, mit deinem Claude-Abo. Du änderst das später unter Pflege.'))),
+    h('label.schalter', h('input', { type: 'checkbox', checked: form.weekly, onchange: (e) => { form.weekly = e.target.checked; } }), h('span', 'Jede Woche von selbst aufräumen', h('small', `Sonntag um 20 Uhr, mit deinem ${ai()}-Abo. Du änderst das später unter Pflege.`))),
     below);
   drawPlan();
   app.stage.look('new');

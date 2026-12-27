@@ -34,4 +34,13 @@ Das Abbild (`nas/Dockerfile`) baut auf `python:3.13-slim-trixie` auf und bringt 
 
 Die Lizenztexte aller Pakete liegen im Abbild unter `/usr/share/doc/<Paket>/copyright`. Den Quellcode zu jeder Version bieten [sources.debian.org](https://sources.debian.org) und [snapshot.debian.org](https://snapshot.debian.org).
 
-Claude Code ist **nicht** im Abbild. Der Container lädt es beim ersten Start aus der offiziellen Paketquelle, eine feste Version mit geprüfter Prüfsumme. Dafür gelten die Bedingungen von Anthropic.
+Claude Code und Codex sind **nicht** im Abbild, siehe unten.
+
+## Programme der KI-Anbieter
+
+Beide liegen weder im App-Paket noch im Abbild. Sternbasis lädt sie bei Bedarf aus der offiziellen Paketquelle (`registry.npmjs.org`), in einer festen Version mit geprüfter Prüfsumme.
+
+| Programm | Wann | Bedingungen |
+|---|---|---|
+| Codex (`@openai/codex`) | wenn du ChatGPT wählst, am Mac und auf der NAS | Programm: Apache License 2.0. Für den Dienst gelten die Bedingungen von OpenAI. |
+| Claude Code (`@anthropic-ai/claude-code`) | auf der NAS, wenn du Claude wählst. Am Mac richtest du es selbst ein. | Es gelten die Bedingungen von Anthropic. |

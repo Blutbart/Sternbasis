@@ -23,7 +23,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s tests -v
 
-  # Das Abbild für die NAS: bauen und so laufen lassen wie dort, mit Texterkennung und echtem Claude Code (ohne Anmeldung).
+  # Das Abbild für die NAS: bauen und so laufen lassen wie dort, mit Texterkennung, echtem Claude Code und echtem Codex (ohne Anmeldung).
   nas:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -31,6 +31,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f nas/Dockerfile -t the-brain:pruefung .
       - run: python3 nas/pruefen.py the-brain:pruefung
+
+  # Das echte Codex auf dem Mac, geladen wie von der App: Halten die Sperren für ChatGPT? Ohne Konto, der Dienst ist nachgebaut.
+  # Unter Linux prüft das der Auftrag „nas“ im Container.
+  codex-mac:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: |
+          THEBRAIN_CODEX_ECHT="$(python3 -c 'import os; from thebrain import laden; print(laden.CODEX.load(os.environ["RUNNER_TEMP"]))')"
+          export THEBRAIN_CODEX_ECHT
+          python3 -m unittest -v tests.test_codex_echt
 
   mac-app:
     runs-on: macos-15

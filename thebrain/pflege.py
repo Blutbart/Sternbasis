@@ -3,7 +3,7 @@ Log steht: offene Fragen und letzte Einträge.
 
 - Fällig ist der letzte Termin, zu dem es noch keinen Lauf gab. War der Mac aus, wird er nachgeholt, kurz nach dem
   Start der App.
-- Ist der Ordner nicht da (Netzlaufwerk) oder Claude beschäftigt, wartet der Termin.
+- Ist der Ordner nicht da (Netzlaufwerk) oder die KI beschäftigt, wartet der Termin.
 - Scheitert ein Lauf, weil das Kontingent leer ist, die Anmeldung fehlt oder die App beendet wurde, kommt nach
   RETRY ein neuer Versuch, höchstens TRIES je Termin.
 - Der Plan steht in pflege.json in den App-Daten. „Jetzt“ kommt immer als Parameter.
@@ -14,7 +14,7 @@ import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import arbeit, auftraege, brains, care, claude_code, comments, config, eingang, laufwerk, runs, state
+from . import arbeit, auftraege, brains, care, comments, config, eingang, ki, laufwerk, prozess, runs, state
 
 DEFAULTS = {"an": False, "tag": 6, "zeit": "20:00"}   # tag: 0 = Montag … 6 = Sonntag
 GRACE = timedelta(minutes=2)       # nach dem Start der App
@@ -198,7 +198,7 @@ def tick(home, clock, launch, opened: datetime, lookup=None, busy=None) -> list:
         vid, brain = key.split("|", 1)
         try:
             run = launch(vid, brain)
-        except (FileNotFoundError, laufwerk.DriveGone, LookupError, claude_code.ClaudeCodeError, runs.RunBusy) as e:
+        except (FileNotFoundError, laufwerk.DriveGone, LookupError, prozess.AiError, runs.RunBusy) as e:
             _look[key] = now + LOOK_AGAIN
             _change(home, vid, brain, warten=str(e.args[0] if e.args else e)[:300])
         except Exception as e:  # noqa: BLE001 – der Grund steht auf der Seite „Pflege“, die App läuft weiter
@@ -256,7 +256,7 @@ def order(home, vault, brain: str, today: date) -> tuple:
 
 def start(home, clock, vault, brain: str, *, reindex) -> dict:
     """Startet den Wochenlauf jetzt."""
-    claude_code.locate(home)
+    ki.chosen(home).locate(home)
     prompt, ids = order(home, vault, brain, clock().date())
     run = arbeit.start(home, clock, vault, brain, "pflege", prompt, reindex=reindex, corrections=ids)
     remember_run(home, vault.id, brain, run["id"], clock())

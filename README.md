@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](README.en.md)
 
-Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ordner mit Notizen als Station im Orbit zeigt und ihn zusammen mit Claude aktuell hält. Du gibst Neues hinein und stellst Fragen. Um die Ordnung kümmert sich Claude, in jeder Sitzung und einmal pro Woche gründlich. Deine Notizen bleiben gewöhnliche Textdateien.
+Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ordner mit Notizen als Station im Orbit zeigt und ihn zusammen mit Claude oder ChatGPT aktuell hält. Du gibst Neues hinein und stellst Fragen. Um die Ordnung kümmert sich die KI, in jeder Sitzung und einmal pro Woche gründlich. Deine Notizen bleiben gewöhnliche Textdateien.
 
 ![Die Station: Jeder farbige Abschnitt ist ein Bereich, jede Leuchte eine Seite](docs/bilder/station.webp)
 
@@ -19,9 +19,10 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 ## Was die App kann
 
 - **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise auf der Station oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
-- **Frag dein Brain:** Claude liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
-- **Regeln:** Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet. Die App prüft, ob Claude sie findet und ob sie sich widersprechen.
-- **Wochenlauf:** Claude prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo es nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
+- **Claude oder ChatGPT:** Du wählst, wer in deinem Brain arbeitet, und stellst jederzeit um. Die App nutzt dein Abo und schützt Originale und Regeln bei beiden auf dieselbe Weise.
+- **Frag dein Brain:** Die KI liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
+- **Regeln:** Zwölf Sätze, nach denen die KI in jeder Sitzung arbeitet. Die App prüft, ob sie gefunden werden und ob sie sich widersprechen.
+- **Wochenlauf:** Die KI prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo sie nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
 - **Ereignisse:** Sechs Rundflüge erklären, was Regeln, Wochenlauf, Sicherungen, Skills und MCP-Server sind, einzeln oder als große Reise. Auf Wunsch liest eine ruhige Stimme vor. Im Alltag zeigen kurze Szenen, wenn wirklich etwas geschieht. Beides lässt sich überspringen oder abschalten.
 - **Zeitreise:** Die Station wächst von der ersten Seite bis heute.
 - **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort. Du wählst, welche Brains ein Gerät sieht.
@@ -30,7 +31,9 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 ## Was du brauchst
 
 - einen Mac mit Apple-Chip (M1 oder neuer) und macOS 14 oder neuer
-- für alles mit KI: [Claude Code](https://code.claude.com/docs/en/setup) und ein Claude-Abo. Ansehen, lesen und suchen geht auch ohne.
+- für alles mit KI eines von beiden. Ansehen, lesen und suchen geht auch ohne.
+  - **Claude:** ein Claude-Abo und das Programm [Claude Code](https://code.claude.com/docs/en/setup)
+  - **ChatGPT:** ein ChatGPT-Abo, zu dem [Codex](https://learn.chatgpt.com/docs/pricing) gehört. Das Programm lädt die App selbst.
 
 ## Installieren
 
@@ -49,7 +52,7 @@ Alles Weitere erklärt die Hilfe in der App (⌘?).
 Mein Wissen/
 ├── CLAUDE.md            Wegweiser: welche Brains es hier gibt
 └── Zuhause/
-    ├── AGENTS.md        die Regeln, nach denen Claude arbeitet
+    ├── AGENTS.md        die Regeln, nach denen die KI arbeitet
     ├── CLAUDE.md        enthält nur „@AGENTS.md“, damit Claude die Regeln beim Start findet
     ├── raw/             Originale, unverändert: PDFs, Fotos, Mitschriften
     └── wiki/            das Wissen: eine Sache je Seite, mit Verweisen und Quellen
@@ -67,9 +70,9 @@ Das folgt der Idee [„LLM Wiki“](https://gist.github.com/karpathy/442a6bf5559
 
 - Deine Seiten liegen nur in deinem Ordner. Ohne die App kannst du sie mit jedem Schreibprogramm weiter nutzen.
 - Suche, Sicherungen und Einstellungen liegen auf deinem Mac unter `~/Library/Application Support/The Brain 2.0`.
-- Stellst du eine Frage oder startest einen Lauf, schickt Claude Code die nötigen Seiten über dein Claude-Konto an Anthropic. Sonst fragt die App nur einmal am Tag bei GitHub nach einer neuen Version, und das lässt sich abschalten.
-- Die App speichert keine Passwörter und keine Schlüssel für Claude. Auf der NAS steht der Schlüssel für Claude nur in deiner `.env`.
-- Claude führt in den Läufen der App keine Befehle aus und geht nicht ins Internet. Originale und Regeln sind dabei gesperrt.
+- Stellst du eine Frage oder startest einen Lauf, gehen die nötigen Seiten über dein eigenes Konto an den Anbieter, den du gewählt hast: mit Claude an Anthropic, mit ChatGPT an OpenAI. Sonst fragt die App nur einmal am Tag bei GitHub nach einer neuen Version, und das lässt sich abschalten.
+- Die App speichert keine Passwörter. Mit Claude meldest du dich in Claude Code an, auf der NAS steht der Schlüssel dafür nur in deiner `.env`. Mit ChatGPT meldest du dich auf der Seite von OpenAI an, die Anmeldung bleibt auf deinem Mac oder deiner NAS.
+- Die KI führt in den Läufen der App keine Befehle aus und sucht nicht im Internet. Originale und Regeln sind dabei gesperrt.
 
 ## Umstieg
 

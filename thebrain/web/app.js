@@ -297,12 +297,12 @@ async function take(answer) {
   else showStatus();
 }
 
-/** Liegt das Fenster gerade nicht vorne, meldet die Mac-App, dass Claude fertig ist. */
+/** Liegt das Fenster gerade nicht vorne, meldet die Mac-App, dass die KI fertig ist. */
 async function tellDone(id) {
   try {
     const run = await get(`/api/runs/${id}`), result = run.meta?.ergebnis;
     const status = { done: result ? result.zusammenfassung : 'Fertig', cancelled: 'Abgebrochen' }[run.status] ?? 'Nicht fertig geworden';
-    tellShell('runDone', { title: run.title, status: status.slice(0, 180), notify: app.info.settings.notify });
+    tellShell('runDone', { title: run.title, status: status.slice(0, 180), ki: run.ki, notify: app.info.settings.notify });
   } catch {
     // Der Lauf ist schon aus der Liste gefallen: Dann gibt es nichts zu melden.
   }
@@ -500,8 +500,8 @@ window.TheBrain = {
 /** Auf der NAS gilt der Schlüssel für Claude ein Jahr. Fehlt er oder läuft er bald ab, steht das beim Start da. */
 function keyReminder(key) {
   if (!key || (key.da && !key.bald)) return;
-  notify(key.da ? `Der Schlüssel für Claude läuft etwa am ${longDate(dayOf(key.bis))} ab. Wie du ihn erneuerst, steht unter „Einstellungen“, „Claude“.`
-    : 'Der Schlüssel für Claude fehlt auf der NAS. Wie du ihn einträgst, steht unter „Einstellungen“, „Claude“.');
+  notify(key.da ? `Der Schlüssel für Claude läuft etwa am ${longDate(dayOf(key.bis))} ab. Wie du ihn erneuerst, steht unter „Einstellungen“, „KI“.`
+    : 'Der Schlüssel für Claude fehlt auf der NAS. Wie du ihn einträgst, steht unter „Einstellungen“, „KI“.');
 }
 
 // --- Start --------------------------------------------------------------------------------------------------------------------------------------------------------

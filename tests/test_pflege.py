@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import Clock, make_vault
 from tests.test_claude_code import FakeEnv, make_fake
-from thebrain import claude_code, comments, config, laufwerk, pflege, runs, settings
+from thebrain import comments, config, laufwerk, pflege, prozess, runs, settings
 from thebrain.indexer import run_index
 
 SUNDAY = datetime(2030, 1, 6, 20, 0)      # ein Sonntag
@@ -252,7 +252,7 @@ class OrderTests(Base):
     def test_missing_claude_is_no_attempt(self):
         run_index(self.home, "ablage", today=date(2030, 1, 6))
         settings.save(self.home, {"claude_path": "/gibt/es/nicht"})
-        with self.assertRaises(claude_code.ClaudeCodeError):
+        with self.assertRaises(prozess.AiError):
             pflege.start(self.home, self.clock, config.get_vault(self.home, "ablage"), "Haus", reindex=lambda v: None)
         self.assertEqual(pflege.plan(self.home, "ablage", "Haus", self.clock())["lauf"], "")
 

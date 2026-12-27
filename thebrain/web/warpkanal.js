@@ -1,8 +1,9 @@
-// Das Ereignis „Der Warp-Kanal“ erklärt MCP-Server: Jeder ist eine Leitung zu einem anderen Dienst, durch die Claude fragt und Antworten
+// Das Ereignis „Der Warp-Kanal“ erklärt MCP-Server: Jeder ist eine Leitung zu einem anderen Dienst, durch die die KI fragt und Antworten
 // bekommt. Gezeigt werden die eigenen Verbindungen, ohne welche ein paar Beispiele.
 import { cross, pathAt, plus, smooth, times, unit, within } from './film.js';
 import { createStory } from './schauspiel.js';
 import { berth, placed } from './schiffe.js';
+import { ai, named } from './zustand.js';
 
 const UP = [0, 1, 0], NOSE = 15.8, SIZE = 0.15, REACH = 12; // Bug des Eilboten in m (die Spitze steckt im Tor), Halbmesser und Länge eines Kanals
 export const LONG = 82, HOLD = 66, MOST = 6;
@@ -57,13 +58,13 @@ const LINES = [
 ];
 
 const PURPOSES = [ // was hinter bekannten Namen steckt
-  [/kalender|calendar|fantastical|caldav/, 'Kennt deine Termine.'], [/gmail|mail|outlook|imap/, 'Liest deine E-Mails, wenn du danach fragst.'], [/git(hub|lab|ea)|\bgit\b/, 'Zeigt Claude Code und Aufgaben aus deinen Projekten.'],
+  [/kalender|calendar|fantastical|caldav/, 'Kennt deine Termine.'], [/gmail|mail|outlook|imap/, 'Liest deine E-Mails, wenn du danach fragst.'], [/git(hub|lab|ea)|\bgit\b/, 'Kennt Code und Aufgaben aus deinen Projekten.'],
   [/home.?assistant|\bha(os)?\b|smart.?home/, 'Weiß, was in deinem Haus an ist, und kann es schalten.'], [/paperless/, 'Findet eingescannte Unterlagen.'], [/drive|dropbox|onedrive|nextcloud|filesystem|files|dateien/, 'Kommt an Dateien, die nicht in deinem Brain liegen.'],
   [/slack|teams|discord|telegram|signal/, 'Kennt deine Nachrichten.'], [/notion|obsidian|confluence/, 'Schlägt in deinen anderen Notizen nach.'], [/chrome|browser|playwright|puppeteer/, 'Bedient einen Browser.'],
   [/postgres|mysql|sqlite|datenbank|database|supabase/, 'Fragt eine Datenbank.'], [/todo|reminder|erinner|things|asana|trello|jira|linear/, 'Kennt deine Aufgaben.'], [/figma|canva|blender/, 'Arbeitet mit Entwürfen und Modellen.'],
   [/fetch|search|suche|brave|tavily|exa\b/, 'Sucht und liest im Netz.'], [/memory|gedächtnis/, 'Merkt sich etwas zwischen zwei Gesprächen.'], [/ssh|docker|terminal|shell/, 'Führt Befehle auf einem Rechner aus.'],
 ];
-export const purposeOf = (name) => PURPOSES.find(([sign]) => sign.test(name.toLowerCase()))?.[1] ?? 'Was er kann, sagt er Claude selbst, sobald ein Gespräch beginnt.';
+export const purposeOf = (name) => PURPOSES.find(([sign]) => sign.test(name.toLowerCase()))?.[1] ?? `Was er kann, sagt er ${ai()} selbst, sobald ein Gespräch beginnt.`;
 const EXAMPLES = ['Kalender', 'E-Mail', 'Dateien', 'Smart Home'].map((name) => ({ name, example: true }));
 const NUMBERS = ['', 'eine', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
 
@@ -72,7 +73,7 @@ export function loadChannels(servers, shape) {
   const own = [...new Map((servers ?? []).map((s) => [s.name.toLowerCase(), s])).values()], list = (own.length ? own : EXAMPLES).slice(0, MOST), lanes = list.map((_, i) => laneOf(GATES[i], i)), [hero] = lanes;
   const count = NUMBERS[own.length] ?? String(own.length), said = !servers ? 'So sieht das mit vier Diensten aus. Jeder bekommt seinen eigenen Kanal.' : !own.length ? 'Noch hast du keine Verbindung. Mit vier Diensten sähe das so aus.'
     : own.length === 1 ? 'Eine Verbindung hast du. Kommen mehr dazu, bekommt jede ihren eigenen Kanal.' : `Du hast ${count} Verbindungen. ${own.length > MOST ? 'Sechs davon siehst du hier.' : 'Jede bekommt ihren eigenen Kanal.'}`;
-  const aloud = NUMBERS[own.length] === undefined ? 'Du hast eine ganze Menge Verbindungen. Sechs davon siehst du hier.' : undefined, lines = LINES.map(([from, to, text]) => (text ? [from, to, text] : [from, to, said, aloud]));
+  const aloud = NUMBERS[own.length] === undefined ? 'Du hast eine ganze Menge Verbindungen. Sechs davon siehst du hier.' : undefined, lines = LINES.map(([from, to, text]) => (text ? [from, to, named(text)] : [from, to, said, aloud]));
 
   // Weg der Frage: vom Kern zum Tor und durch den Kanal hinaus
   let seat = shape.seat(0);

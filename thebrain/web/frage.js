@@ -1,7 +1,7 @@
 // Frag dein Brain: Frage stellen, beim Lesen zusehen, Antwort mit ihren Seiten, Nachfragen und ins Brain übernehmen.
 import { $, api, ask, button, busy, gently, get, h, moment, notify, post, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, paintLinks } from './bereich.js';
-import { app, draft, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref, wording } from './zustand.js';
+import { ai, app, draft, go, inBrain, inVault, isBrain, isDevice, pageHref, questionHref, runHref, wording } from './zustand.js';
 
 const LONGEST = 2000;
 
@@ -39,10 +39,11 @@ function questionForm({ kept, previous, label, placeholder }) {
   return form;
 }
 
-/** Ohne Claude Code geht hier nichts: Dann steht hier, was zu tun ist. */
-export function claudeMissing() {
-  if (isDevice() || app.info.claude) return null;
-  return h('div.hinweis', h('p', wording('Claude Code fehlt auf diesem Mac.', 'Claude Code fehlt noch auf der NAS.'), ' Sternbasis nutzt es mit deinem Claude-Abo zum Lesen und Pflegen.'), h('a.knopf', { href: '#/einstellungen/claude' }, 'Einrichten'));
+/** Ohne das Programm der KI geht hier nichts: Dann steht hier, was zu tun ist. */
+export function aiMissing() {
+  const { da, programm } = app.info.ki;
+  if (isDevice() || da) return null;
+  return h('div.hinweis', h('p', wording(`${programm} fehlt auf diesem Mac.`, `${programm} fehlt noch auf der NAS.`), ` Sternbasis nutzt es mit deinem ${ai()}-Abo zum Lesen und Pflegen.`), h('a.knopf', { href: '#/einstellungen/ki' }, 'Einrichten'));
 }
 
 export async function openQuestions(room, { query, alive }) {
@@ -57,8 +58,8 @@ export async function openQuestions(room, { query, alive }) {
   }
 
   function draw() {
-    const where = isBrain() ? app.brain.name : app.vault?.name ?? 'deinem Brain', missing = claudeMissing();
-    show(room, h('h1', 'Frag dein Brain'), h('p', `Claude liest nur in ${where}. Du siehst, welche Seiten es liest, und die Antwort nennt sie.`), missing ??
+    const where = isBrain() ? app.brain.name : app.vault?.name ?? 'deinem Brain', missing = aiMissing();
+    show(room, h('h1', 'Frag dein Brain'), h('p', `${ai()} liest nur in ${where}. Du siehst, welche Seiten es liest, und die Antwort nennt sie.`), missing ??
       questionForm({ kept, label: 'Fragen', placeholder: 'Was möchtest du wissen?' }),
       !missing && !earlier.length && app.scene.written > 0 && h('div.faden.ideen', ideas().map((text) => h('button', { type: 'button', onclick: () => {
         const field = $('.fragefeld', room);
@@ -96,7 +97,7 @@ export async function openQuestion(room, { rest: id, alive }) {
     const running = entry.status === 'running', failed = !running && entry.status !== 'done';
     const other = entry.read.filter((page) => !entry.cited.includes(page));
     show(top, h('a.weg', { href: '#/fragen' }, 'Alle Fragen'), h('h1.frage', entry.frage),
-      running && h('p.leise.arbeitet', entry.step || 'Claude liest sich ein.'),
+      running && h('p.leise.arbeitet', entry.step || `${ai()} liest sich ein.`),
       failed && h('div.hinweis', h('p', entry.error || REASONS[entry.status] || 'Das hat nicht geklappt.'), button('Noch einmal fragen', again)));
     if (html !== entry.html) {
       answer.innerHTML = html = entry.html; // fertig und geprüft aus dem Kern (render.py)
@@ -123,7 +124,7 @@ export async function openQuestion(room, { rest: id, alive }) {
 
   async function adopt() {
     const run = await post(`/api/questions/${id}/adopt`);
-    notify('Claude trägt die Antwort ein.');
+    notify(`${ai()} trägt die Antwort ein.`);
     go(runHref(run.id));
   }
 

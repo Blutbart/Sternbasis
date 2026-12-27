@@ -1,6 +1,6 @@
-"""Die Aufträge der App an Claude, alle an einer Stelle. Nur Text, keine Logik.
+"""Die Aufträge der App an die KI, alle an einer Stelle. Nur Text, keine Logik.
 
-Pfade in den Aufträgen gelten ab dem Ordner des Brains, dort startet Claude. Das Datum kommt immer als Parameter.
+Pfade in den Aufträgen gelten ab dem Ordner des Brains, dort startet sie. Das Datum kommt immer als Parameter.
 Nutzer haben oft eigene Vorgaben wie „erst planen, dann abstimmen“ in ihrer CLAUDE.md; für diese Läufe stellt der
 Kopf klar, dass die Zustimmung schon vorliegt.
 """

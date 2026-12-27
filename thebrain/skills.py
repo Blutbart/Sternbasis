@@ -1,15 +1,18 @@
-"""Skills und MCP-Server, die Claude auf diesem Mac kennt, als schlichte Liste in den Einstellungen.
+"""Skills und MCP-Server, die Claude oder ChatGPT auf diesem Mac kennt, als schlichte Liste in den Einstellungen.
 
 Nur lesen, nur Namen und Beschreibungen. Befehle, Argumente, Adressen und Umgebungsvariablen der MCP-Server werden
-nie gelesen oder weitergegeben (dort stehen oft Schlüssel). Quellen:
+nie weitergegeben (dort stehen oft Schlüssel). Quellen bei Claude:
 - Skills: <Ordner>/.claude/skills/*/SKILL.md, dasselbe in Unterordnern (höchstens SUB_DEPTH Ebenen tief, ohne
   ausgeschlossene und versteckte Ordner) und ~/.claude/skills/*/SKILL.md. Skill-Ordner dürfen Verknüpfungen sein.
 - MCP: <Ordner>/.mcp.json und in Unterordnern, ~/.claude.json (allgemein, für den Ordner und für Ordner darin),
   Konfiguration der Claude-App
+Bei ChatGPT dasselbe Bild: Skills in .agents/skills, MCP-Server unter [mcp_servers] in .codex/config.toml, im Ordner, in
+Unterordnern und im Benutzerordner. Was jemand auf chatgpt.com verbunden hat, ist von hier aus nicht zu sehen.
 Ein Skill, der über Verknüpfungen an mehreren Stellen liegt, erscheint einmal mit allen Herkünften.
 """
 import json
 import os
+import tomllib
 import unicodedata
 from pathlib import Path
 
@@ -45,6 +48,16 @@ def _read_json(p: Path):
         return None
 
 
+def _read_toml(p: Path):
+    """Die MCP-Server aus einer config.toml, in der Form einer .mcp.json."""
+    try:
+        if not p.is_file() or p.is_symlink() or p.stat().st_size > JSON_MAX:
+            return None
+        return {"mcpServers": tomllib.loads(p.read_text(encoding="utf-8", errors="replace")).get("mcp_servers")}
+    except (OSError, ValueError):
+        return None
+
+
 def _skills(folder: Path, origin: str) -> list:
     out = []
     try:
@@ -73,16 +86,16 @@ def _skills(folder: Path, origin: str) -> list:
     return out
 
 
-def _subfolders(root: Path, exclude) -> list:
-    """Unterordner (relativ, ohne die Wurzel), in denen .claude/skills oder .mcp.json liegt."""
+def _subfolders(root: Path, exclude, skills_dir: str, servers_file: str) -> list:
+    """Unterordner (relativ, ohne die Wurzel), in denen Skills oder MCP-Server eingetragen sind."""
     match = rule_matcher(exclude or [])
     found, seen_dirs = [], 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, _ in os.walk(root, followlinks=False):
         rel = os.path.relpath(dirpath, root)
         rel = "" if rel == "." else Path(rel).as_posix()
         depth = 0 if not rel else rel.count("/") + 1
         seen_dirs += 1
-        if rel and (".mcp.json" in filenames or os.path.isdir(os.path.join(dirpath, ".claude", "skills"))):
+        if rel and any(os.path.exists(os.path.join(dirpath, name)) for name in (skills_dir, servers_file)):
             found.append(rel)
         if depth >= SUB_DEPTH or seen_dirs >= WALK_MAX_DIRS:
             dirnames[:] = []
@@ -107,18 +120,35 @@ def _servers(data, origin: str) -> list:
     return out
 
 
-def discover(vault_root, home_dir=None, exclude=None) -> list:
+def discover(vault_root, home_dir=None, exclude=None, ai: str = "claude") -> list:
     """Skills zuerst, dann MCP-Server, höchstens MAX_ITEMS: [{"kind", "name", "origin", "desc"}]. Gleiche Art und
     gleicher Name aus derselben Datei (oder bei MCP derselben Herkunft) erscheinen einmal. home_dir: Benutzerordner
-    (für Tests einstellbar). exclude: Ausschlüsse des Ordners (dort wird nicht gesucht)."""
+    (für Tests einstellbar). exclude: Ausschlüsse des Ordners (dort wird nicht gesucht). ai: „claude“ oder „chatgpt“."""
     root = Path(vault_root)
     home = Path(home_dir) if home_dir is not None else Path.home()
-    subs = _subfolders(root, exclude) if root.is_dir() else []
-    items = []
-    items += _skills(root / ".claude" / "skills", "Dieser Ordner")
+    return _merged(_of_chatgpt(root, home, exclude) if ai == "chatgpt" else _of_claude(root, home, exclude))
+
+
+def _all_skills(root: Path, home: Path, subs: list, folder: str) -> list:
+    out = _skills(root / folder, "Dieser Ordner")
     for rel in subs:
-        items += _skills(root / rel / ".claude" / "skills", "Ordner " + rel)
-    items += _skills(home / ".claude" / "skills", "Persönlich")
+        out += _skills(root / rel / folder, "Ordner " + rel)
+    return out + _skills(home / folder, "Persönlich")
+
+
+def _of_chatgpt(root: Path, home: Path, exclude) -> list:
+    skills_dir, servers_file = ".agents/skills", ".codex/config.toml"
+    subs = _subfolders(root, exclude, skills_dir, servers_file) if root.is_dir() else []
+    items = _all_skills(root, home, subs, skills_dir)
+    items += _servers(_read_toml(root / servers_file), f"Dieser Ordner ({servers_file})")
+    for rel in subs:
+        items += _servers(_read_toml(root / rel / servers_file), f"Ordner {rel} ({servers_file})")
+    return items + _servers(_read_toml(home / servers_file), "Codex")
+
+
+def _of_claude(root: Path, home: Path, exclude) -> list:
+    subs = _subfolders(root, exclude, ".claude/skills", ".mcp.json") if root.is_dir() else []
+    items = _all_skills(root, home, subs, ".claude/skills")
     items += _servers(_read_json(root / ".mcp.json"), "Dieser Ordner (.mcp.json)")
     for rel in subs:
         items += _servers(_read_json(root / rel / ".mcp.json"), f"Ordner {rel} (.mcp.json)")
@@ -134,7 +164,10 @@ def discover(vault_root, home_dir=None, exclude=None) -> list:
             if pkey.startswith(key.rstrip("/") + "/"):
                 rel = _nfc(pkey[len(key.rstrip("/")) + 1:])
                 items += _servers(cfg["projects"][pkey], f"Claude Code (Ordner {rel})")
-    items += _servers(_read_json(home.joinpath(*DESKTOP_CONFIG)), "Claude-App")
+    return items + _servers(_read_json(home.joinpath(*DESKTOP_CONFIG)), "Claude-App")
+
+
+def _merged(items: list) -> list:
     index, out = {}, []
     for it in items:
         real = it.pop("_real", None)

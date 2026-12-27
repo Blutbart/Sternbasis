@@ -85,7 +85,7 @@ def agents(name: str, purpose: str, areas, kind: str = "allgemein") -> str:
     own = [rule_line(13 + i, title, text) for i, (title, text) in enumerate(KIND_RULES[kind])]
     if own:
         parts.append(f"### {OWN_GROUP}\n\n" + "\n".join(own) + "\n")
-    return f"""# {name}: Regeln für Claude
+    return f"""# {name}: Regeln für die KI
 
 Dieser Ordner ist ein Brain nach dem Prinzip „LLM Wiki“ von Andrej Karpathy: Die Originale liegen unverändert in `raw/`, das Wissen daraus pflegst du in `wiki/`. Ich lese, frage und gebe dir Neues, du hältst Ordnung. Schreib einfach und auf Deutsch.
 
@@ -143,7 +143,7 @@ def core_page(page: str, name: str, purpose: str, areas, today: str) -> str:
     """Inhalt einer der vier Kernseiten."""
     if page == "start":
         zweck = purpose.strip() or "Worum es hier geht, steht in den Regeln (`AGENTS.md`)."
-        return _page("Start", today, f"{zweck}\n\n## Stand\n\n- Noch leer. Gib Claude eine erste Datei oder Notiz.\n\n"
+        return _page("Start", today, f"{zweck}\n\n## Stand\n\n- Noch leer. Gib der KI eine erste Datei oder Notiz.\n\n"
                                      f"## Was ansteht\n\n- Nichts.\n\n## {QUESTIONS}\n\n- Keine.\n\n"
                                      "Alles im Überblick: [[index]]. Chronik: [[log]]. Arbeitsweise: "
                                      "[[meine-arbeitsregeln]].\n")
@@ -155,7 +155,7 @@ def core_page(page: str, name: str, purpose: str, areas, today: str) -> str:
         return (f"# Log\n\nChronik, neue Einträge kommen ans Ende.\n\n## [{today}] regel | {name} angelegt\n\n"
                 "Regeln, Startseite, Index und Log sind angelegt.\n")
     if page == "meine-arbeitsregeln":
-        return _page("Meine Arbeitsregeln", today, "Was Claude über meine Arbeitsweise gelernt hat. Jede Regel mit Datum, "
+        return _page("Meine Arbeitsregeln", today, "Was die KI über meine Arbeitsweise gelernt hat. Jede Regel mit Datum, "
                                                    "neue ersetzen ältere zum selben Thema.\n\n- Noch keine.\n")
     raise ValueError("Unbekannte Seite.")
 

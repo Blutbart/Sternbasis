@@ -287,6 +287,38 @@ def search(home, vault_id: str, query: str, limit: int = 8) -> list:
              "ocr": int(r[1]) == 0 or (r[0], int(r[1])) in marked, "stage": stage, "marks": marks} for stage, marks, r in rows]
 
 
+def _known(home, vault_id: str, sql: str, values=()) -> list:
+    """Zeilen aus dem Zwischenspeicher, nur lesend. Fehlt er oder ist er gerade nicht lesbar, sind es keine."""
+    p = db_path(home, vault_id)
+    if not p.is_file():
+        return []
+    try:
+        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        try:
+            return con.execute(sql, values).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+
+
+def pages_of(home, vault_id: str, rel: str, st) -> "list | None":
+    """Schon gelesener Text einer Datei: [(Seite, Text)], bei Bildern ist die Seite 0. st: os.stat der Datei. None, wenn der
+    Zwischenspeicher sie nicht oder nur in einer älteren Fassung kennt."""
+    known = _known(home, vault_id, "SELECT size, mtime FROM pdfs WHERE path = ? AND error IS NULL", (rel,))
+    if not known or not _same(known[0], st):
+        return None
+    return [(int(page), text) for page, text in
+            _known(home, vault_id, "SELECT page, body FROM pdf_fts WHERE path = ? ORDER BY CAST(page AS INTEGER)", (rel,))]
+
+
+def all_pages(home, vault_id: str, folder: str) -> list:
+    """[(Pfad, Seite, Text)] aller gelesenen PDFs und Bilder in diesem Ordner."""
+    start = f"{folder}/" if folder else ""
+    return [(path, int(page), text) for path, page, text in
+            _known(home, vault_id, "SELECT path, page, body FROM pdf_fts ORDER BY path, CAST(page AS INTEGER)") if path.startswith(start)]
+
+
 def status(home, vault_id: str) -> dict:
     """Wie viele PDFs gelesen, mit Fehler übergangen; für die Einstellungen."""
     p = db_path(home, vault_id)

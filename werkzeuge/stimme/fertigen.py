@@ -3,6 +3,7 @@
 
 Aufruf: python3 werkzeuge/stimme/fertigen.py ORDNER_MIT_WAV   (je Satz <id>.wav, die Kennungen liefert saetze.mjs)
 Braucht node und ffmpeg. Schreibt thebrain/web/stimme/<id>.mp3 und stimme.json (Wortlaut → Datei, Sekunden).
+Es genügen die neuen Sätze: Was schon fertig ist, bleibt. Weg kommt nur, was so nicht mehr in der App steht.
 """
 import json
 import re
@@ -42,13 +43,16 @@ def main() -> None:
     there = [line for line in lines if (folder / f"{line['id']}.wav").is_file()]
     with ThreadPoolExecutor(4) as pool:
         lengths = list(pool.map(lambda line: finish(folder / f"{line['id']}.wav", OUT / f"{line['id']}.mp3"), there))
-    book = {line["text"]: [line["id"], length] for line, length in zip(there, lengths)}
+    old = json.loads((OUT / "stimme.json").read_text(encoding="utf-8")) if (OUT / "stimme.json").is_file() else {}
+    fresh = {line["text"]: [line["id"], length] for line, length in zip(there, lengths)}
+    book = {line["text"]: fresh.get(line["text"]) or old.get(line["text"]) for line in lines}
+    book = {text: entry for text, entry in book.items() if entry}
     (OUT / "stimme.json").write_text(json.dumps(book, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    known = {f"{line['id']}.mp3" for line in there}
-    for old in OUT.glob("*.mp3"):
-        if old.name not in known:
-            old.unlink()   # der Satz steht so nicht mehr in der App
-    print(f"{len(there)} von {len(lines)} Sätzen, {sum(lengths) / 60:.1f} Minuten, {sum(p.stat().st_size for p in OUT.iterdir()) / 1e6:.1f} MB")
+    known = {f"{name}.mp3" for name, _ in book.values()}
+    for file in OUT.glob("*.mp3"):
+        if file.name not in known:
+            file.unlink()   # der Satz steht so nicht mehr in der App
+    print(f"{len(there)} neu, {len(book)} von {len(lines)} Sätzen, {sum(length for _, length in book.values()) / 60:.1f} Minuten, {sum(p.stat().st_size for p in OUT.iterdir()) / 1e6:.1f} MB")
     for line, length in zip(there, lengths):
         if length > SLOT * line["platz"]:
             print(f"Zu lang: {length} s für {line['platz']} s: {line['text']}")

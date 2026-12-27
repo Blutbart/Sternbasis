@@ -10,11 +10,11 @@ import tarfile
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, anschluss, api, claude_laden, config, geraete, ort, server, trash
+from . import __version__, anschluss, api, config, geraete, laden, ort, server, trash
 
 log = logging.getLogger("thebrain")
 KEEP = 3        # so viele Sicherungen der App-Daten bleiben
-LEAVE_OUT = ("claude", "heim", "logs", "sicherungen", "tmp", "vor-update",      # lässt sich neu holen oder ändert sich nie
+LEAVE_OUT = ("claude", "codex", "heim", "logs", "sicherungen", "tmp", "vor-update",      # lässt sich neu holen oder ändert sich nie
              "anschluss", "geraete.json",       # sonst käme beim Zurückholen herein, wer inzwischen abgemeldet ist
              "pflege.json", "ruht")             # sonst liefe die Pflege dieser Woche noch einmal
 
@@ -65,7 +65,7 @@ def prepare(home: Path, now: datetime) -> None:
     saved = save_before_update(home, now)
     if saved:
         print(f"App-Daten der vorigen Version gesichert: vor-update/{saved}", flush=True)
-    os.environ["THEBRAIN_CLAUDE"] = str(claude_laden.place(home))
+    os.environ["THEBRAIN_CLAUDE"] = str(laden.CLAUDE.place(home))
 
 
 def _closed(home: Path) -> list:
@@ -85,7 +85,7 @@ def serve(home, clock=datetime.now, port: int = anschluss.PORT) -> int:
     door = server.make_nas_server(home, services, port)
     print(f"Sternbasis {__version__} läuft. Anschluss für den Mac: {door.server_address[1]}", flush=True)
     log.info("Version %s auf der NAS, Anschluss %s", __version__, door.server_address[1])
-    return server.run(home, door, services, (*server.own_jobs(home, services), lambda done: claude_laden.keep(home, done)))
+    return server.run(home, door, services, server.own_jobs(home, services))
 
 
 def pairing(home, now: datetime, everyone_out: bool = False) -> None:

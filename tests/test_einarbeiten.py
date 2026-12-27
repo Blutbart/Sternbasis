@@ -6,7 +6,7 @@ from datetime import date
 from tests.helpers import make_vault
 from tests.test_arbeit import WorkBase, answer
 from tests.test_claude_code import FakeEnv
-from thebrain import config, einarbeiten, runs, settings, sperren
+from thebrain import config, einarbeiten, prozess, runs, settings, sperren
 from thebrain.indexer import run_index
 
 
@@ -95,7 +95,7 @@ class IntegrateTests(WorkBase):
 
     def test_missing_claude_is_said_at_once(self):
         settings.save(self.home, {"claude_path": "/gibt/es/nicht"})
-        with self.assertRaisesRegex(einarbeiten.ClaudeCodeError, "nicht gefunden"):
+        with self.assertRaisesRegex(prozess.AiError, "nicht gefunden"):
             self.request(paths=["Haus/raw/notiz.md"])
         self.assertEqual(einarbeiten.waiting(self.home), [])
 

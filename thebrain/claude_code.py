@@ -1,12 +1,11 @@
-"""Claude Code finden und aufrufen: die einzige Stelle, über die die App mit Claude spricht.
+"""Claude Code finden und aufrufen: die einzige Stelle, über die die App mit Claude spricht. Schwester: codex.py.
 
 Regeln:
-- Der Auftrag geht immer über die Standardeingabe, nie über die Befehlszeile (dort wäre er für andere
-  Programme sichtbar und in der Länge begrenzt).
-- Claude Code läuft in einer eigenen Prozessgruppe; Abbrechen beendet die ganze Gruppe.
-- Die Umgebung enthält kein THEBRAIN_TOKEN. PATH wird um die üblichen Orte ergänzt (Apps vom Dock haben
-  nicht den PATH des Terminals).
 - Nie --bare (dann gelten weder die Abo-Anmeldung noch CLAUDE.md), nie --dangerously-skip-permissions.
+- Rechte je Stufe als feste Argumentliste (PERMISSIONS), nie mit Befehlen (Bash) oder Web-Werkzeugen. Immer
+  --permission-prompts none: Was eine Rückfrage bräuchte, wird abgelehnt. Bewusst ohne --allowedTools: Ein dort erlaubtes
+  Werkzeug gilt auch außerhalb des Startordners. Ohne die Liste bleiben Lesen und Ändern im Startordner.
+- Darin sperren die Muster aus sperren.py noch alles neben wiki/ gegen Änderungen und „Nicht einlesen“ auch gegen Lesen.
 
 Geprüft mit Claude Code 2.1.355: --output-format json liefert ein Objekt mit "structured_output" (bei
 --json-schema), "result", "is_error", "session_id", "permission_denials". stream-json liefert Zeilen mit
@@ -18,43 +17,32 @@ subtype "error_max_turns" und statt "result" eine Liste "errors".
 import json
 import os
 import re
-import signal
 import subprocess
-import sys
-import threading
 from pathlib import Path
 
-from . import claude_laden, ort, settings
+from . import laden, ort, prozess, settings, sperren
+from .prozess import AiError, short
 
+ID, NAME, PROGRAM = "claude", "Claude", "Claude Code"
+RESUMES = True          # Eine Nachfrage kann in derselben Sitzung weitergehen.
 DEFAULT_PATHS = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
-EXTRA_PATH = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
 LOGIN_SHELL = ("/bin/zsh", "-lc", "command -v claude")
-SECRET_ENV = ("THEBRAIN_TOKEN",)
-CAFFEINATE = "/usr/bin/caffeinate"
-KILL_GRACE = 5.0
 OUTPUT_MAX = 8 * 1024 * 1024
 PATH_KEYS = ("file_path", "path", "notebook_path")
+TOOLS_READ = "Read,Glob,Grep"
+PERMISSIONS = {
+    "lesen": ["--tools", TOOLS_READ, "--permission-mode", "manual"],
+    "bearbeiten": ["--tools", TOOLS_READ + ",Edit,Write", "--permission-mode", "acceptEdits"],
+}
+EXPECTED_MODE = {"lesen": ("manual", "default"), "bearbeiten": ("acceptEdits",)}
+BASE_ARGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
+             "--strict-mcp-config", "--disable-slash-commands"]
 _VERSION = re.compile(r"(\d+\.\d+\.\d+)")
+_SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$")
+_PATTERN = re.compile(r"/[^()\x00-\x1f]{1,1000}")
 
 
-class ClaudeCodeError(Exception):
-    pass
-
-
-def _executable(p: str) -> bool:
-    return bool(p) and os.path.isabs(p) and os.path.isfile(p) and os.access(p, os.X_OK)
-
-
-def default_runner(args, input_text=None, timeout=15):
-    try:
-        r = subprocess.run(args, input=input_text, capture_output=True, text=True, timeout=timeout,
-                           stdin=None if input_text is not None else subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return 127, ""
-    return r.returncode, r.stdout
-
-
-def find_claude(stored: dict, which=_executable, runner=default_runner, expand=os.path.expanduser):
+def find_claude(stored: dict, which=prozess.executable, runner=prozess.default_runner, expand=os.path.expanduser):
     """Pfad zu claude: Einstellung, Vorgabe des Containers, gemerkter Fund, übliche Orte, zuletzt die Anmelde-Shell. Sonst None."""
     own = (stored or {}).get("claude_path") or ""
     if own:
@@ -74,13 +62,13 @@ def find_claude(stored: dict, which=_executable, runner=default_runner, expand=o
     return None
 
 
-def locate(home, which=_executable, runner=default_runner) -> str:
-    """Pfad zu Claude Code oder ClaudeCodeError. Ein neuer Fund wird gemerkt, die Anmelde-Shell braucht nämlich lange."""
+def locate(home, which=prozess.executable, runner=prozess.default_runner) -> str:
+    """Pfad zu Claude Code oder AiError. Ein neuer Fund wird gemerkt, die Anmelde-Shell braucht nämlich lange."""
     stored = settings.load(home)
     path = find_claude(stored, which, runner)
     if not path:
-        raise ClaudeCodeError(ort.wording("Claude Code wurde auf diesem Mac nicht gefunden.", f"Claude Code fehlt noch auf der NAS. {claude_laden.problem}")
-                              + ort.wording(" Der Weg dorthin steht unter Einstellungen → Claude Code.", ""))
+        raise AiError(ort.wording("Claude Code wurde auf diesem Mac nicht gefunden.", f"Claude Code fehlt noch auf der NAS. {laden.CLAUDE.problem}")
+                              + ort.wording(" Der Weg dorthin steht unter Einstellungen → KI.", ""))
     if not stored["claude_path"] and path != stored["claude_found"]:
         try:
             settings.remember_found(home, path)
@@ -89,15 +77,22 @@ def locate(home, which=_executable, runner=default_runner) -> str:
     return path
 
 
-def version(path: str, runner=default_runner) -> str:
+def known(home) -> str:
+    """Der Pfad, soweit er ohne Suchen feststeht, sonst ""."""
+    stored = settings.load(home)
+    return stored["claude_path"] or (os.environ.get("THEBRAIN_CLAUDE", "") if ort.on_nas() else "") or stored["claude_found"]
+
+
+def version(path: str, runner=prozess.default_runner) -> str:
     """Versionsnummer wie „2.1.355“ oder "" (nicht ermittelbar)."""
     code, out = runner([path, "--version"], None)
     m = _VERSION.search(out or "") if code == 0 else None
     return m.group(1) if m else ""
 
 
-def signed_in(path: str, runner=default_runner):
-    """Ist Claude Code angemeldet? True, False oder None (nicht zu ermitteln). Mehr wird aus der Auskunft nicht gelesen."""
+def signed_in(home, path: str, runner=prozess.default_runner):
+    """Ist Claude Code angemeldet? True, False oder None (nicht zu ermitteln). Mehr wird aus der Auskunft nicht gelesen.
+    home braucht nur Codex."""
     _, out = runner([path, "auth", "status"], None)
     try:
         found = json.loads(out or "")
@@ -108,96 +103,12 @@ def signed_in(path: str, runner=default_runner):
 
 
 def child_env(path: str, env=None) -> dict:
-    """Umgebung für Claude Code: ohne Zugangsdaten der App, ohne eigenes Gedächtnis, PATH ergänzt."""
-    env = dict(os.environ if env is None else env)
-    for k in SECRET_ENV:
-        env.pop(k, None)
-    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"    # Sein Gedächtnis gilt je Repo und trüge Wissen von einem Brain ins nächste.
-    parts = [str(Path(path).parent)] if path else []
-    parts += [os.path.expanduser(p) for p in EXTRA_PATH]
-    parts += [p for p in env.get("PATH", "").split(os.pathsep) if p]
-    seen, clean = set(), []
-    for p in parts:
-        if p not in seen:
-            seen.add(p)
-            clean.append(p)
-    env["PATH"] = os.pathsep.join(clean)
-    return env
+    """Umgebung für Claude Code, ohne eigenes Gedächtnis: Das gilt je Repo und trüge Wissen von einem Brain ins nächste."""
+    return prozess.child_env(path, env, CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
 
 
 def _popen(path, cwd, args, popen, env=None):
-    if not _executable(path) and popen is subprocess.Popen:
-        raise ClaudeCodeError("Claude Code wurde nicht gefunden.")
-    try:
-        return popen([path, "-p", *args], cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                     stderr=subprocess.PIPE, start_new_session=True, env=child_env(path, env))
-    except OSError as e:
-        raise ClaudeCodeError(f"Claude Code ließ sich nicht starten: {e.strerror or e}") from None
-
-
-def kill_group(proc, grace: float = KILL_GRACE) -> None:
-    """SIGTERM an die ganze Prozessgruppe, nach grace Sekunden SIGKILL. Wartet mit wait().
-
-    Die Gruppe hat die Kennung des gestarteten Prozesses (start_new_session); so werden auch Kinder erreicht,
-    wenn der Hauptprozess schon beendet ist."""
-    own = os.getpgid(0)
-    group = proc.pid if proc.pid != own else None
-
-    def signal_group(sig):
-        if group is None:
-            return
-        try:
-            os.killpg(group, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
-    signal_group(signal.SIGTERM)
-    if group is None:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-    try:
-        proc.wait(timeout=grace)
-    except subprocess.TimeoutExpired:
-        pass
-    signal_group(signal.SIGKILL)  # auch Kinder, die SIGTERM überlebt haben
-    try:
-        proc.kill()
-    except OSError:
-        pass
-    proc.wait()
-    close_pipes(proc)
-
-
-def stop_group(proc, grace: float = KILL_GRACE) -> None:
-    """Wie kill_group, aber ohne zu warten (für einen anderen Faden, der den Prozess liest):
-    SIGTERM an die Gruppe sofort, SIGKILL nach grace Sekunden, falls dann noch jemand lebt."""
-    if proc.pid == os.getpgid(0):
-        return
-
-    def send(sig):
-        try:
-            os.killpg(proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
-    send(signal.SIGTERM)
-    t = threading.Timer(grace, send, args=(signal.SIGKILL,))
-    t.daemon = True
-    t.start()
-
-
-def close_pipes(proc) -> None:
-    for f in (proc.stdin, proc.stdout, proc.stderr):
-        try:
-            if f:
-                f.close()
-        except OSError:
-            pass
-
-
-def _short(text, limit=300) -> str:
-    text = " ".join(str(text or "").split())
-    return text[:limit]
+    return prozess.start([path, "-p", *args], cwd, child_env(path, env), PROGRAM, popen)
 
 
 # Was Claude Code meldet → (Grund, Satz für den Menschen, vielleicht ein anderer für die NAS). Der Grund entscheidet, ob ein
@@ -206,7 +117,7 @@ _REASONS = (
     ("login", re.compile(r"/login|not logged in|invalid api key|oauth token|authentication_error", re.I),
      "Claude Code ist auf diesem Mac nicht angemeldet. Öffne das Programm Terminal, gib „claude“ ein und melde dich an.",
      "Claude Code ist auf der NAS nicht angemeldet, oder der Schlüssel ist abgelaufen. Wie du einen neuen einträgst, steht "
-     "unter Einstellungen → Claude Code."),
+     "unter Einstellungen → KI."),
     ("limit", re.compile(r"usage limit|hit your limit|limit reached|rate_limit", re.I),
      "Dein Claude-Kontingent ist gerade aufgebraucht."),
     ("busy", re.compile(r"overloaded|\b529\b|\b50[0234]\b", re.I), "Claude ist gerade überlastet. Versuch es später noch einmal."),
@@ -219,7 +130,7 @@ _REASONS = (
 
 def explain(text: str) -> tuple:
     """(Grund, Meldung). Unbekanntes bleibt, wie es ist, mit leerem Grund."""
-    text = _short(text, 500)
+    text = short(text, 500)
     for reason, pattern, *messages in _REASONS:
         if pattern.search(text):
             message = ort.wording(messages[0], messages[-1])
@@ -234,88 +145,87 @@ def run_json(path: str, cwd, prompt: str, args: list, timeout: float, popen=subp
     proc = _popen(path, cwd, args, popen, env)
     if on_start:
         on_start(proc)
-    try:
-        out, err = proc.communicate(prompt.encode("utf-8"), timeout=timeout)
-    except subprocess.TimeoutExpired:
-        kill_group(proc)
-        raise ClaudeCodeError("Claude Code hat zu lange gebraucht und wurde abgebrochen.") from None
-    except BaseException:
-        kill_group(proc)
-        raise
-    close_pipes(proc)
-    if proc.returncode is not None and proc.returncode < 0:
-        raise ClaudeCodeError("Claude Code wurde abgebrochen.")
+    out, err = prozess.talk(proc, prompt, timeout, PROGRAM)
     try:
         data = json.loads(out[:OUTPUT_MAX].decode("utf-8", errors="replace") or "null")
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        detail = _short(err.decode("utf-8", errors="replace")) if err else ""
-        raise ClaudeCodeError("Claude Code hat keine lesbare Antwort geliefert." + (f" ({detail})" if detail else ""))
+        detail = short(err.decode("utf-8", errors="replace")) if err else ""
+        raise AiError("Claude Code hat keine lesbare Antwort geliefert." + (f" ({detail})" if detail else ""))
     if data.get("is_error") or proc.returncode not in (0, None) and "structured_output" not in data:
-        raise ClaudeCodeError(explain(data.get("result") or "")[1])
+        raise AiError(explain(data.get("result") or "")[1])
     return data
 
 
-def ask_json(path: str, cwd, system: str, text: str, schema: dict, timeout: float = 180, model: str = "",
+def ask_json(home, path: str, cwd, system: str, text: str, schema: dict, timeout: float = 180, model: str = "",
              popen=subprocess.Popen, on_start=None) -> dict:
-    """Eine einzelne Frage ohne Werkzeuge: Claude sieht nur den Text und antwortet nach dem Schema."""
+    """Eine einzelne Frage ohne Werkzeuge: Claude sieht nur den Text und antwortet nach dem Schema. home braucht nur Codex."""
     args = ["--output-format", "json", "--json-schema", json.dumps(schema, separators=(",", ":")), "--tools", "",
             "--no-session-persistence", "--permission-prompts", "none", "--strict-mcp-config", "--disable-slash-commands"]
     if model:
         args += ["--model", model]
     data = run_json(path, cwd, system + "\n\n" + text, args, timeout, popen, on_start)
-    return find_answer(data.get("structured_output"), data.get("result"))
+    return prozess.find_answer(data.get("structured_output"), data.get("result"), NAME)
 
 
-def try_out(path: str, cwd, timeout: float = 90, popen=subprocess.Popen) -> None:
+def try_out(home, path: str, timeout: float = 90, popen=subprocess.Popen) -> None:
     """Stellt Claude eine winzige Frage. Nur so zeigt sich, ob der Schlüssel der NAS wirklich gilt: „claude auth status“ sagt
-    auch bei einem falschen „angemeldet“. ClaudeCodeError, wenn keine Antwort kommt."""
-    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
-    ask_json(path, cwd, "Das ist eine Prüfung der Verbindung.", "Antworte mit ok = true.", schema, timeout, "haiku", popen)
+    auch bei einem falschen „angemeldet“. AiError, wenn keine Antwort kommt."""
+    ask_json(home, path, home, *prozess.TRY, timeout, "haiku", popen)
 
 
-def find_answer(structured, text) -> dict:
-    """Die Antwort nach Schema; fehlt sie, das letzte JSON-Objekt im Text. Sonst ClaudeCodeError."""
-    if isinstance(structured, dict):
-        return structured
-    text = str(text or "").strip()
-    fences = re.findall(r"```(?:json)?\s*\n(.*?)```", text, re.S)
-    for part in [text, *reversed(fences), text[text.find("{"):text.rfind("}") + 1]]:
-        try:
-            data = json.loads(part)
-        except ValueError:
-            continue
-        if isinstance(data, dict):
-            return data
-    raise ClaudeCodeError("Claude hat keine lesbare Antwort geliefert.")
+# --- Läufe ----------------------------------------------------------------------------------------
+def args(level: str, resume: str = "", model: str = "", max_turns: int = 0, schema=None, protect=(), hide=(), skip=()) -> list:
+    """protect sperrt Dateien und Ordner gegen Änderungen, hide auch gegen Lesen, skip nennt Regeldateien, die Claude Code
+    nicht von selbst laden soll."""
+    if level not in PERMISSIONS:
+        raise ValueError("Unbekannte Rechte-Stufe.")
+    out = [*BASE_ARGS, *PERMISSIONS[level]]
+    if resume:
+        if not isinstance(resume, str) or not _SESSION.match(resume):
+            raise ValueError("Ungültige Sitzung.")
+        out += ["--resume", resume]
+    if model:
+        if not prozess.MODEL.match(model):
+            raise ValueError("Ungültiges Modell.")
+        out += ["--model", model]
+    if max_turns:
+        out += ["--max-turns", str(int(max_turns))]
+    if schema:
+        out += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+    if skip:
+        out += ["--settings", json.dumps({"claudeMdExcludes": list(skip)})]
+    if protect or hide:
+        if not all(_PATTERN.fullmatch(p) for p in (*protect, *hide)):
+            raise ValueError("Ungültiger Pfad in der Sperre.")
+        out += ["--disallowedTools", *(f"Edit({p})" for p in protect), *(f"Read({p})" for p in hide)]
+    return out
 
 
-def start_stream(path: str, cwd, prompt: str, args: list, popen=subprocess.Popen, env=None):
-    """Startet `claude -p <args>` (stream-json), schreibt den Auftrag in die Standardeingabe und schließt sie.
-    Liefert den Prozess; die Ereignisse kommen zeilenweise aus proc.stdout."""
-    proc = _popen(path, cwd, args, popen, env)
-    try:
-        proc.stdin.write(prompt.encode("utf-8"))
-        proc.stdin.close()
-    except (BrokenPipeError, OSError):
-        pass
-    return proc
+def begin(home, path: str, folder, prompt: str, order: prozess.Order, popen=subprocess.Popen) -> prozess.Running:
+    """Startet einen Lauf in diesem Ordner. Was er darf, steht in `order`."""
+    proc = _popen(path, folder, args(
+        order.level, order.resume, order.model, order.turns, order.schema,
+        protect=sperren.WRITE if order.level == "bearbeiten" else (), hide=sperren.hidden(order.hidden, order.brain),
+        skip=_rules_above(folder) if order.alone else ()), popen)
+    prozess.feed(proc, prompt)
+
+    def parse(line) -> list:
+        events = parse_event(line)
+        for ev in list(events):
+            if ev["kind"] == "init" and ev["mode"] and ev["mode"] not in EXPECTED_MODE[order.level]:
+                events.append({"kind": "note", "text": f"Claude Code meldet den Rechte-Modus „{ev['mode']}“ statt "
+                               f"„{EXPECTED_MODE[order.level][0]}“. Was eine Freigabe bräuchte, wird abgelehnt."})
+        return events
+    return prozess.Running(proc, parse)
 
 
-def keep_awake(pid: int, popen=subprocess.Popen, platform: str = sys.platform, tool: str = CAFFEINATE):
-    """Solange der Prozess läuft, schläft der Mac nicht von selbst ein (Zuklappen und der Ruhezustand von Hand gehen
-    weiter). Das übernimmt das Bordmittel caffeinate, es endet mit dem Prozess. Ohne geht es auch, nur weniger sicher."""
-    if platform != "darwin" or not _executable(tool):
-        return None
-    try:
-        helper = popen([tool, "-i", "-w", str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        return None
-    waiting = threading.Thread(target=helper.wait, daemon=True)   # nimmt den beendeten Helfer ab
-    waiting.start()
-    return waiting
+def _rules_above(folder) -> list:
+    """Regeldateien, die Claude Code von selbst aus den Ordnern über dem Startordner lädt. Klammern und andere Zeichen, die in
+    einem Muster etwas bedeuten, ersetzt ein Stern: Mit Schrägstrich davor findet Claude Code 2.1.355 solche Ordner nicht."""
+    above = [re.sub(r"[^\w/. -]+", "*", str(p)).rstrip("/") for p in Path(folder).absolute().parents]
+    return [f"{p}/{name}" for p in above for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**")]
 
 
 def _target(inp) -> str:
@@ -326,7 +236,7 @@ def _target(inp) -> str:
             return inp[k][:4096]
     for k in ("pattern", "command", "url"):
         if isinstance(inp.get(k), str) and inp[k]:
-            return _short(inp[k], 200)
+            return short(inp[k], 200)
     return ""
 
 

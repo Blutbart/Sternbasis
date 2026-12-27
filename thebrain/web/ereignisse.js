@@ -9,11 +9,11 @@ import { app, go, inBrain, inVault, isBrain, isDevice, look, pageHref, remember 
 export const EVENTS = [
   { id: 'wurmloch', name: 'Das Wurmloch', about: 'Ein Frachter bringt etwas Neues. Du siehst, wo das Original bleibt und auf welche Seiten sein Wissen wandert.',
     load: async () => (await import('./wurmloch.js')).loadArrival(app.scene, app.stage.shape), next: ['Etwas Neues hineingeben', '#/eingang'] },
-  { id: 'warpkanal', name: 'Der Warp-Kanal', about: 'So holt sich Claude Auskunft von anderen Diensten. Jeder MCP-Server ist ein Kanal, und du siehst deine eigenen.',
+  { id: 'warpkanal', name: 'Der Warp-Kanal', about: 'So holt sich die KI Auskunft von anderen Diensten. Jeder MCP-Server ist ein Kanal, und du siehst deine eigenen.',
     load: async () => (await import('./warpkanal.js')).loadChannels(await toolsOf('mcp'), app.stage.shape), next: ['Deine Verbindungen ansehen', '#/einstellungen/skills'] },
   { id: 'fachleute', name: 'Die Fachleute', about: 'Kleine Schiffe legen an, jedes hat eine Anleitung dabei. Sie stehen für deine Skills.',
     load: async () => (await import('./fachleute.js')).loadExperts(await toolsOf('skill'), app.stage.shape), next: ['Zu deinen Skills', '#/einstellungen/skills'] },
-  { id: 'wartungstrupp', name: 'Der Wartungstrupp', about: 'Einmal in der Woche räumt Claude auf. Drohnen zeigen dir die fünf Aufgaben an der Außenhaut.',
+  { id: 'wartungstrupp', name: 'Der Wartungstrupp', about: 'Einmal in der Woche räumt die KI auf. Drohnen zeigen dir die fünf Aufgaben an der Außenhaut.',
     load: async () => (await import('./wartung.js')).loadCrew(app.scene, app.stage.shape, await careOf()), next: ['Zur Pflege', '#/pflege'] },
   { id: 'beiboot', name: 'Das Beiboot', about: 'Vor jeder Änderung legt ein Boot mit einer Abschrift ab. Geht etwas schief, kommt es zurück.',
     load: async () => (await import('./beiboot.js')).loadBoats(app.scene, app.stage.shape, await backupsOf()), next: ['Zu den Sicherungen', '#/einstellungen/sicherungen'] },
@@ -51,10 +51,10 @@ async function rulesOf() {
   }
 }
 
-/** Die MCP-Server (mcp) oder Skills (skill), die Claude kennt. null: Von hier aus lässt sich das nicht feststellen */
+/** Die MCP-Server (mcp) oder Skills (skill), die die KI kennt. null: Von hier aus lässt sich das nicht feststellen */
 async function toolsOf(kind) {
   try {
-    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}`)).filter((s) => s.kind === kind);
+    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}&ki=${app.info.ki.id}`)).filter((s) => s.kind === kind);
   } catch {
     return null;
   }

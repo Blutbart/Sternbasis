@@ -1,4 +1,4 @@
-"""Korrekturen einarbeiten: Claude schlägt Ersetzungen in genau einer Seite vor, der Mensch sieht Vorher und
+"""Korrekturen einarbeiten: Die KI schlägt Ersetzungen in genau einer Seite vor, der Mensch sieht Vorher und
 Nachher und übernimmt.
 
 - Die KI liefert nur JSON: Ersetzungen „Zeile von bis bis durch Text“, „bis = von − 1“ fügt ein, leerer Text löscht.
@@ -100,33 +100,33 @@ def apply_changes(raw: bytes, changes) -> bytes:
     lines = text.splitlines(keepends=True)
     n = len(lines)
     if not isinstance(changes, list) or not changes:
-        raise RevisionError("Claude hat keine Änderung vorgeschlagen.")
+        raise RevisionError("Die KI hat keine Änderung vorgeschlagen.")
     if len(changes) > CHANGES_MAX:
-        raise RevisionError(f"Claude hat zu viele Änderungen vorgeschlagen (höchstens {CHANGES_MAX}). Nichts geändert.")
+        raise RevisionError(f"Die KI hat zu viele Änderungen vorgeschlagen (höchstens {CHANGES_MAX}). Nichts geändert.")
     nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
     head = vorschlag.header_lines(lines)
     parsed = []
     for item in changes:
         if not isinstance(item, dict):
-            raise RevisionError("Die Antwort von Claude ist ungültig. Nichts geändert.")
+            raise RevisionError("Die Antwort der KI ist ungültig. Nichts geändert.")
         a, b, t = item.get("von_zeile"), item.get("bis_zeile"), item.get("text")
         if any(isinstance(x, bool) or not isinstance(x, int) for x in (a, b)) or not isinstance(t, str):
-            raise RevisionError("Die Antwort von Claude ist ungültig. Nichts geändert.")
+            raise RevisionError("Die Antwort der KI ist ungültig. Nichts geändert.")
         if "\x00" in t or len(t) > CHANGE_TEXT_MAX:
-            raise RevisionError("Claude hat einen zu langen Text vorgeschlagen. Nichts geändert.")
+            raise RevisionError("Die KI hat einen zu langen Text vorgeschlagen. Nichts geändert.")
         insert = b == a - 1
         if a < 1 or a > n + (1 if insert else 0) or b < a - 1 or b > n:
-            raise RevisionError(f"Claude wollte Zeile {a} bis {b} ändern, die Seite hat nur {n} Zeilen. Nichts geändert.")
+            raise RevisionError(f"Die KI wollte Zeile {a} bis {b} ändern, die Seite hat nur {n} Zeilen. Nichts geändert.")
         body = t.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
         if insert and not body.strip():
-            raise RevisionError("Claude wollte leeren Text einfügen. Nichts geändert.")
+            raise RevisionError("Die KI wollte leeren Text einfügen. Nichts geändert.")
         if head:
             touches_fence = (not insert and (a <= 1 <= b or a <= head <= b)) or (insert and a == 1)
             if touches_fence:
-                raise RevisionError("Claude wollte die Begrenzung --- des Kopfbereichs ändern. Nichts geändert.")
+                raise RevisionError("Die KI wollte die Begrenzung --- des Kopfbereichs ändern. Nichts geändert.")
             in_head = (a < head) if not insert else (a <= head)
             if in_head and any(_is_fence(x) for x in body.split("\n")):
-                raise RevisionError("Claude wollte eine Zeile --- in den Kopfbereich schreiben. Nichts geändert.")
+                raise RevisionError("Die KI wollte eine Zeile --- in den Kopfbereich schreiben. Nichts geändert.")
         parsed.append((a, b, insert, body))
     # keine Überschneidung: Ersetzungen belegen Zeilen, Einfügungen eine Lücke zwischen Zeilen
     used, gaps = set(), set()
@@ -138,7 +138,7 @@ def apply_changes(raw: bytes, changes) -> bytes:
         else:
             rng = set(range(a, b + 1))
             if rng & used:
-                raise RevisionError("Claude hat sich überschneidende Änderungen vorgeschlagen. Nichts geändert.")
+                raise RevisionError("Die KI hat sich überschneidende Änderungen vorgeschlagen. Nichts geändert.")
             used |= rng
     for a, b, insert, _ in parsed:
         if insert and any(lo <= a - 1 < hi for lo, hi in _spans(parsed)):
@@ -164,7 +164,7 @@ def apply_changes(raw: bytes, changes) -> bytes:
         if not new_lines or not _is_fence(new_lines[0]) or vorschlag.header_lines(new_lines) == 0:
             raise RevisionError("Der Kopfbereich wäre kaputt gegangen. Nichts geändert.")
     elif new_lines and new_lines[0].rstrip("\r\n").rstrip() == "---" and vorschlag.header_lines(new_lines):
-        raise RevisionError("Claude wollte einen Kopfbereich anlegen. Nichts geändert.")
+        raise RevisionError("Die KI wollte einen Kopfbereich anlegen. Nichts geändert.")
     return bom + result.encode("utf-8")
 
 
@@ -196,7 +196,7 @@ def propose(home, vault_id: str, root, rel: str, comment_dir: str, ids, extra, l
     prompt = build_request(text, items, vorschlag.rules_for(root, rel), list(link_titles or []), extra)
     answer = ask(prompt, SCHEMA, SYSTEM, (root / rel).parent)
     if not isinstance(answer, dict):
-        raise RevisionError("Die Antwort von Claude ist ungültig. Nichts geändert.")
+        raise RevisionError("Die Antwort der KI ist ungültig. Nichts geändert.")
     known = {c["id"] for c in items}
     done = [k for k in dict.fromkeys(answer.get("erledigt") or []) if isinstance(k, str) and k in known]
     skipped = [{"id": x["id"], "grund": str(x.get("grund") or "")[:REASON_MAX]}

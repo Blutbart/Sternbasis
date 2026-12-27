@@ -1,7 +1,7 @@
-"""Neues hineingeben: Dateien und Notizen landen unverändert in `raw/`, das Einarbeiten übernimmt Claude (arbeit.py).
+"""Neues hineingeben: Dateien und Notizen landen unverändert in `raw/`, das Einarbeiten übernimmt die KI (arbeit.py).
 
 - Eine vorhandene Datei wird nie überschrieben; liegt derselbe Inhalt schon in `raw/`, kommt keine zweite dazu.
-- Office-Dateien kann Claude Code nicht lesen: Ihr Text kommt über buero.py in den Auftrag.
+- Office-Dateien kann die KI nicht lesen: Ihr Text kommt über buero.py in den Auftrag.
 """
 import hashlib
 import os

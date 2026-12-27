@@ -47,7 +47,7 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual([groups.count(g) for g in dict.fromkeys(groups)][:3], [4, 4, 4])
 
     def test_names_purpose_and_areas(self):
-        self.assertTrue(self.text.startswith("# Zuhause: Regeln für Claude\n"))
+        self.assertTrue(self.text.startswith("# Zuhause: Regeln für die KI\n"))
         self.assertIn("**Worum es geht:** Haus, Garten und Verträge.", self.text)
         self.assertIn("  - `geld-und-vertraege/`: Geld und Verträge\n", self.text)
         self.assertEqual(rules.about(self.text), {"name": "Zuhause", "purpose": "Haus, Garten und Verträge."})
@@ -243,6 +243,22 @@ class VaultCheckTests(unittest.TestCase):
         self.assertEqual(res["file"], "Zuhause/CLAUDE.md")
         self.assertNotIn("claude", self.state(res))
         self.assertEqual(len(res["rules"]), 14)
+
+    def test_rules_for_an_ai_that_does_not_load_them_itself(self):
+        """Von außen nach innen, jede Datei einmal, ohne Ausgeschlossenes und ohne etwas von außerhalb."""
+        make_vault(self.root, {"CLAUDE.md": "# Oben\n\n@Privat/geheim.md\n@../fremd.md\n@mehr.md\n", "mehr.md": "Kurz antworten.\n", "Privat/geheim.md": "Tagebuch\n",
+                               "Zuhause/CLAUDE.md": "@AGENTS.md\n", "Verein/AGENTS.md": "Regeln des Vereins\n"})
+        (self.root.parent / "fremd.md").write_text("Von draußen\n", encoding="utf-8")
+        text = rules.loaded(self.root, "Zuhause", ["Privat/"])
+        self.assertLess(text.index("## Aus CLAUDE.md"), text.index("## Aus Zuhause/AGENTS.md"))
+        self.assertIn("Kurz antworten.", text)
+        self.assertEqual(text.count("Nichts löschen"), rules.loaded(self.root, "Zuhause", alone=True).count("Nichts löschen"), "nicht doppelt")
+        for missing in ("Tagebuch", "Von draußen", "Regeln des Vereins", "## Aus Zuhause/CLAUDE.md"):
+            self.assertNotIn(missing, text)
+        alone = rules.loaded(self.root, "Zuhause", alone=True)
+        self.assertNotIn("Kurz antworten.", alone)
+        self.assertTrue(alone.startswith("## Aus Zuhause/AGENTS.md"))
+        self.assertEqual(rules.loaded(self.root / "Privat", ""), "")
 
     def test_missing_core_pages(self):
         (self.root / "Zuhause/wiki/log.md").unlink()

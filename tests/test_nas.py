@@ -1,34 +1,22 @@
-"""Container auf der NAS: vorbereiten, Claude Code laden, koppeln, und was in Dockerfile und compose.yml stehen muss."""
-import base64
+"""Container auf der NAS: vorbereiten, koppeln, und was in Dockerfile und compose.yml stehen muss."""
 import contextlib
-import hashlib
 import io
 import os
 import re
 import shutil
 import tarfile
 import tempfile
-import threading
 import unicodedata
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from tests.test_ort import on_nas
-from thebrain import __main__, __version__, anschluss, claude_code, claude_laden, config, nas, ort
+from tests.helpers import on_nas
+from thebrain import __main__, __version__, anschluss, config, laden, nas, ort
 
 NAS = Path(__file__).resolve().parent.parent / "nas"
 NOW = datetime(2030, 1, 6, 9, 0, 0)
-
-
-def package(name=claude_laden.INSIDE, data=b"#!/bin/sh\necho 1\n", kind=tarfile.REGTYPE):
-    out = io.BytesIO()
-    with tarfile.open(fileobj=out, mode="w:gz") as archive:
-        info = tarfile.TarInfo(name)
-        info.size, info.type, info.linkname = len(data) if kind == tarfile.REGTYPE else 0, kind, "/etc/passwd"
-        archive.addfile(info, io.BytesIO(data) if info.size else None)
-    return out.getvalue()
 
 
 class Base(unittest.TestCase):
@@ -39,88 +27,6 @@ class Base(unittest.TestCase):
         self.home.mkdir()
 
 
-class LoadingTests(Base):
-    def setUp(self):
-        super().setUp()
-        self.addCleanup(setattr, claude_laden, "problem", "")
-        self.data, self.asked = package(), []
-        self.expect(self.data)
-
-    def expect(self, data):
-        patch = mock.patch.dict(claude_laden.PACKAGES, {"test": ("linux-test", base64.b64encode(hashlib.sha512(data).digest()).decode())}, clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def fetch(self, url, timeout):
-        self.asked.append(url)
-        return io.BytesIO(self.data)
-
-    def load(self):
-        return claude_laden.load(self.home, "test", self.fetch)
-
-    def left(self):
-        return sorted(p.name for p in (self.home / "claude").iterdir())
-
-    def test_loads_once(self):
-        path = self.load()
-        self.assertEqual((path, path.stat().st_mode & 0o777), (claude_laden.place(self.home), 0o755))
-        self.assertEqual(self.load(), path)
-        self.assertEqual(self.asked, [claude_laden.URL.format("linux-test", claude_laden.VERSION)])
-        self.assertEqual(self.left(), [claude_laden.VERSION])
-
-    def test_half_a_program_is_loaded_again(self):
-        """Der Strom fiel aus, kurz nachdem es fertig schien."""
-        path = self.load()
-        whole = path.read_bytes()
-        for rest in (b"", whole[:3]):
-            path.write_bytes(rest)
-            self.assertEqual(self.load().read_bytes(), whole)
-        path.with_name("fertig.json").unlink()
-        self.load()
-        self.assertEqual(len(self.asked), 4)
-
-    def test_older_version_goes_when_the_new_one_is_there(self):
-        old = self.home / "claude" / "1.0.0"
-        old.mkdir(parents=True)
-        self.data = b"kaputt"
-        with self.assertRaisesRegex(OSError, "Prüfsumme"):
-            self.load()
-        self.assertEqual(self.left(), ["1.0.0"], "der alte Stand bleibt, solange der neue fehlt")
-        self.data = package()
-        self.load()
-        self.assertEqual(self.left(), [claude_laden.VERSION])
-
-    def test_takes_only_what_it_expects(self):
-        for data in (package("package/anderes"), package(kind=tarfile.SYMTYPE)):
-            self.data = data
-            self.expect(data)
-            with self.assertRaises((OSError, KeyError)):
-                self.load()
-            self.assertEqual(self.left(), [])
-
-    def test_unknown_processor(self):
-        with self.assertRaisesRegex(OSError, "Prozessor"):
-            claude_laden.load(self.home, "riscv64", self.fetch)
-
-    def test_tries_again_and_says_so(self):
-        on_nas(self)
-        seen, done = [], threading.Event()
-
-        def fetch(url, timeout):
-            if len(seen) < 2:
-                raise OSError("kein Netz.")
-            return io.BytesIO(self.data)
-
-        def wait(seconds):
-            with self.assertRaisesRegex(claude_code.ClaudeCodeError, "kein Netz. Er versucht es weiter"):
-                claude_code.locate(self.home, which=lambda p: False, runner=lambda *a: (1, ""))
-            seen.append(seconds)
-        with mock.patch.object(done, "wait", wait), mock.patch("platform.machine", return_value="test"), self.assertLogs("thebrain", "INFO"):
-            claude_laden.keep(self.home, done, fetch)
-        self.assertEqual((seen, claude_laden.problem), ([60, 600], ""))
-        self.assertTrue(claude_laden.place(self.home).is_file())
-
-
 class PrepareTests(Base):
     def saved(self):
         folder = self.home / "vor-update"
@@ -129,7 +35,7 @@ class PrepareTests(Base):
     def test_saves_only_before_another_version(self):
         self.assertEqual(nas.save_before_update(self.home, NOW), "", "beim allerersten Start gibt es nichts zu sichern")
         self.assertEqual(nas.save_before_update(self.home, NOW), "")
-        for path in ("vaults.json", "geraete.json", "anschluss/macs.json", "pflege.json", "settings.json", "vaults/a/index.sqlite", "vaults/a/growth.json", "pdftext/a.sqlite", "claude/2/claude",
+        for path in ("vaults.json", "geraete.json", "anschluss/macs.json", "pflege.json", "settings.json", "vaults/a/index.sqlite", "vaults/a/growth.json", "pdftext/a.sqlite", "claude/2/claude", "codex/heim/auth.json",
                      "sicherungen/a/x.md", "tmp/x", "heim/.claude.json"):
             p = self.home / path
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -156,7 +62,7 @@ class PrepareTests(Base):
         left.mkdir(parents=True)
         nas.prepare(self.home, NOW)
         self.assertEqual((left.exists(), (self.home / "heim").is_dir()), (False, True))
-        self.assertEqual(os.environ["THEBRAIN_CLAUDE"], str(claude_laden.place(self.home)))
+        self.assertEqual(os.environ["THEBRAIN_CLAUDE"], str(laden.CLAUDE.place(self.home)))
 
     def test_only_the_owner_looks_in(self):
         self.home.chmod(0o755)
@@ -243,11 +149,6 @@ class FileTests(unittest.TestCase):
         for name in re.findall(r"^\| (`[^|]+`) \|", guide, re.M):
             for key in re.findall(r"`(\w+)`", name):
                 self.assertIn(f"\n{key}=", (NAS / "env.beispiel").read_text(encoding="utf-8"), key)
-
-    def test_checksums_are_complete(self):
-        self.assertEqual(set(claude_laden.PACKAGES), {"x86_64", "aarch64"})
-        for _, digest in claude_laden.PACKAGES.values():
-            self.assertEqual(len(base64.b64decode(digest)), 64)
 
     def test_no_secrets_travel_into_the_image(self):
         for name in (".gitignore", ".dockerignore"):

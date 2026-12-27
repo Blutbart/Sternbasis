@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import make_vault
+from tests.helpers import make_vault, on_nas
 from tests.test_oberflaeche import WindowBase
-from tests.test_ort import on_nas
 from thebrain import hilfsprogramm, ort, pdftext, trash, vaultwrite
 
 HELPER = str(Path(hilfsprogramm.__file__))

@@ -1,7 +1,7 @@
-// Neues hineingeben: Dateien ablegen oder etwas aufschreiben. Das Original landet unverändert in raw/, Claude arbeitet es ein.
+// Neues hineingeben: Dateien ablegen oder etwas aufschreiben. Das Original landet unverändert in raw/, die KI arbeitet es ein.
 import { $, api, basename, button, bytes, h, icon, notify, plural, post, shell, show, tellShell } from './basis.js';
-import { claudeMissing } from './frage.js';
-import { app, choose, draft, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
+import { aiMissing } from './frage.js';
+import { ai, app, choose, draft, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
 
 const LARGEST = 100 * 1024 * 1024; // dieselbe Grenze wie im Kern (eingang.py)
 const STATES = { liegt: 'liegt in raw', bekannt: 'lag schon in raw', kommt: 'wird abgelegt' };
@@ -70,7 +70,7 @@ export function acceptDrops() {
     const entries = [...e.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()), files = [...e.dataTransfer.files].filter((_, i) => !entries[i]?.isDirectory);
     if (entries.some((entry) => entry?.isDirectory)) notify('Ganze Ordner bindest du oben beim Namen des Brains unter „Ordner einbinden“ ein.');
     if (!files.length) return;
-    if (!isBrain()) return notify('Wähle zuerst oben ein Brain. Dann weiß Claude, wohin das Neue gehört.');
+    if (!isBrain()) return notify(`Wähle zuerst oben ein Brain. Dann weiß ${ai()}, wohin das Neue gehört.`);
     if (route().name !== 'eingang') go('#/eingang');
     add(files);
   });
@@ -89,7 +89,7 @@ export function openInbox(room, { alive }) {
 
   function choice() {
     const brains = app.info.vaults.flatMap((vault) => vault.brains.filter((b) => b.kind === 'brain').map((brain) => ({ vault, brain })));
-    if (!small || brains.length < 2) return h('p.leise', 'Es kommt in ', h('b', app.brain.name), '. Das Original bleibt unverändert in raw, Claude schreibt daraus die passenden Seiten.');
+    if (!small || brains.length < 2) return h('p.leise', 'Es kommt in ', h('b', app.brain.name), `. Das Original bleibt unverändert in raw, ${ai()} schreibt daraus die passenden Seiten.`);
     return h('label.felder', 'Es kommt in ', h('select', { onchange: (e) => {
       const { vault, brain } = brains[e.target.value];
       choose(vault.id, brain.id);
@@ -120,7 +120,7 @@ export function openInbox(room, { alive }) {
     if (!paths.length) throw new Error('Leg zuerst etwas hinein.');
     const { run, wartet } = await post(url, { brain: id, paths });
     items.forEach((item) => { if (paths.includes(item.path)) item.done = true; });
-    notify(wartet ? 'Claude arbeitet gerade. Das Neue kommt gleich danach dran.' : 'Claude arbeitet es ein.');
+    notify(wartet ? `${ai()} arbeitet gerade. Das Neue kommt gleich danach dran.` : `${ai()} arbeitet es ein.`);
     if (small) return void setTimeout(() => tellShell('closeCapture'), 900);
     if (run && alive()) go(runHref(run.id));
     else drawList();
@@ -130,7 +130,7 @@ export function openInbox(room, { alive }) {
     if (!text.value.trim() && !here().length) throw new Error('Leg zuerst etwas hinein.');
     await keepText();
     await arrived();
-    notify('Liegt in raw. Claude arbeitet es beim nächsten Lauf ein.');
+    notify(`Liegt in raw. ${ai()} arbeitet es beim nächsten Lauf ein.`);
     if (small) setTimeout(() => tellShell('closeCapture'), 900);
   }
 
@@ -144,7 +144,7 @@ export function openInbox(room, { alive }) {
   }
 
   const drawTarget = () => show(target, choice());
-  show(room, h('h1', 'Neues hineingeben'), !small && claudeMissing(), target,
+  show(room, h('h1', 'Neues hineingeben'), !small && aiMissing(), target,
     h('button.ablage', { type: 'button', onclick: () => picker.click() }, icon('plus'), h('span', h('b', small ? 'Dateien ablegen' : 'Dateien hier ablegen'), h('small', 'oder klicken und auswählen'))), picker,
     title, text, list, actions);
   draw = drawList;

@@ -20,8 +20,11 @@ private let readyPrefix = "THEBRAIN_READY port="
 // das deutlich länger als später, deshalb großzügige Zeitlimits.
 private let startTimeout: TimeInterval = 45
 private let uiTimeout: TimeInterval = 25   // so lange darf die Oberfläche nach der Bereitmeldung des Kerns brauchen
-// Arbeitet Claude noch, beendet ihn der Kern erst (3 s) und prüft danach die Dateien nach (10 s)
+// Arbeitet die KI noch, beendet der Kern sie erst (3 s) und prüft danach die Dateien nach (10 s)
 private let stopTimeout: TimeInterval = 15
+
+// Welche KI einen Lauf erledigt, siehe ki.py
+private func aiName(_ id: Any?) -> String { id as? String == "chatgpt" ? "ChatGPT" : "Claude" }
 
 // Farbe der Bühne (--stage in web/app.css), damit Titelleiste und Oberfläche eine Fläche sind
 private func stage(_ rgb: Int) -> NSColor {
@@ -292,15 +295,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    // Arbeitet Claude noch, fragt die App vor dem Beenden nach. Der Kern bricht den Lauf dann geordnet ab.
+    // Arbeitet die KI noch, fragt die App vor dem Beenden nach. Der Kern bricht den Lauf dann geordnet ab.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if forceQuit { return .terminateNow }
-        // Läuft Sternbasis auf der NAS, arbeitet Claude dort weiter, auch wenn der Mac aus ist.
+        // Läuft Sternbasis auf der NAS, arbeitet die KI dort weiter, auch wenn der Mac aus ist.
         guard let pulse = ask("/api/pulse"), pulse["ort"] as? String != "nas",
               let runs = pulse["runs"] as? [[String: Any]], !runs.isEmpty else { return .terminateNow }
         showWindow()
         let alert = NSAlert()
-        alert.messageText = "Claude arbeitet noch. Trotzdem beenden?"
+        alert.messageText = "\(aiName(runs.first?["ki"])) arbeitet noch. Trotzdem beenden?"
         if let work = runs.first(where: { $0["kind"] as? String != "frage" }) {
             let title = work["title"] as? String ?? "Der Lauf"
             alert.informativeText = "„\(title)“ bricht dann ab. Die Sicherung von vorher ist da, und einen Wochenlauf holt die App beim nächsten Start nach."
@@ -331,9 +334,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return box.value
     }
 
-    // Claude ist fertig und die App liegt nicht vorne: Das Dock-Symbol hüpft einmal, dazu Marke und Mitteilung
+    // Ein Lauf ist fertig und die App liegt nicht vorne: Das Dock-Symbol hüpft einmal, dazu Marke und Mitteilung
     // (wenn erlaubt).
-    private func runDone(title: String, status: String, notify: Bool) {
+    private func runDone(title: String, status: String, ai: String, notify: Bool) {
         if NSApp.isActive { return }
         NSApp.dockTile.badgeLabel = "1"
         NSApp.requestUserAttention(.informationalRequest)
@@ -342,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }  // nicht erlaubt (z. B. unsignierte App): Marke und Hüpfen bleiben
             let content = UNMutableNotificationContent()
-            content.title = title.isEmpty ? "Claude ist fertig" : "\(title): Claude ist fertig"
+            content.title = title.isEmpty ? "\(ai) ist fertig" : "\(title): \(ai) ist fertig"
             content.body = status
             center.add(UNNotificationRequest(identifier: "thebrain-run", content: content, trigger: nil))
         }
@@ -791,7 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
         case "runDone":
             runDone(title: String((body["title"] as? String ?? "").prefix(200)), status: body["status"] as? String ?? "",
-                    notify: body["notify"] as? Bool ?? false)
+                    ai: aiName(body["ki"]), notify: body["notify"] as? Bool ?? false)
         case "copy": copyToPasteboard(body["text"] as? String ?? "")
         default: break
         }

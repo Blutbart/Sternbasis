@@ -12,13 +12,19 @@ RUN_MINUTES = (5, 120)
 PATH_MAX = 1024
 # Kurznamen, die Claude Code selbst auflöst („claude --model sonnet“). Leer = was dort eingestellt ist.
 MODELS = ("", "haiku", "sonnet", "opus", "fable")
+# Codex kennt keine Kurznamen. Leer = was OpenAI für das Konto vorsieht.
+GPT_MODELS = ("", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra")
+AIS = ("claude", "chatgpt")
 DEFAULTS = {
+    "ki": "claude",         # wer liest und schreibt, siehe ki.py
     "claude_path": "",      # leer = automatisch suchen
     "claude_found": "",     # zuletzt gefundener Pfad
     "run_minutes": 30,      # Höchstdauer eines Laufs
     "notify": True,         # Mitteilung, wenn ein Lauf fertig ist
     "model_ask": "sonnet",  # Fragen: soll zügig antworten
     "model_care": "",       # Wochenlauf und Einarbeiten
+    "gpt_ask": "",          # dasselbe für ChatGPT
+    "gpt_care": "",
 }
 
 _lock = threading.Lock()
@@ -49,7 +55,8 @@ def _valid(key: str, v):
         return v
     if key == "notify" and isinstance(v, bool):
         return v
-    if key in ("model_ask", "model_care") and isinstance(v, str) and v in MODELS:
+    allowed = {"ki": AIS, "model_ask": MODELS, "model_care": MODELS, "gpt_ask": GPT_MODELS, "gpt_care": GPT_MODELS}.get(key, ())
+    if isinstance(v, str) and v in allowed:
         return v
     raise ValueError(f"Ungültige Einstellung „{str(key)[:40]}“.")
 

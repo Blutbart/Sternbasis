@@ -225,7 +225,7 @@ class MacFilesTests(unittest.TestCase):
         quit_fn = swift_function("applicationShouldTerminate")
         self.assertIn("if forceQuit { return .terminateNow }", quit_fn)   # Abmelden, Signal: ohne Nachfrage
         self.assertIn('ask("/api/pulse")', quit_fn)
-        self.assertIn("Claude arbeitet noch. Trotzdem beenden?", quit_fn)
+        self.assertIn('\\(aiName(runs.first?["ki"])) arbeitet noch. Trotzdem beenden?', quit_fn)
         self.assertIn(".terminateCancel", quit_fn)
         # Anfrage an den eigenen Kern mit eigenem Cookie, ohne fremde
         for part in ('"http://127.0.0.1:\\(port)', "tb_\\(port)=\\(token)", "httpShouldHandleCookies = false"):

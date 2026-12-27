@@ -18,16 +18,16 @@ class SettingsTests(ApiBase):
         self.refused(400, "PUT", "/api/settings", {"claude_found": "/x"})
 
     def test_claude_check(self):
-        got = self.post("/api/claude/check")
+        got = self.post("/api/ki/check")
         self.assertEqual((got["version"], got["angemeldet"], got["error"]), ("2.1.355", True, ""))
         self.assertTrue(got["path"].endswith("/claude"))
         self.assertNotIn("example.org", str(got), "nur ob, nicht wer")
         FakeEnv(self, FAKE_CLAUDE_LOGGED_IN="0")
-        self.assertIs(self.post("/api/claude/check")["angemeldet"], False)
+        self.assertIs(self.post("/api/ki/check")["angemeldet"], False)
 
     def test_claude_is_missing(self):
         self.call("PUT", "/api/settings", {"claude_path": "/gibt/es/nicht"})
-        got = self.post("/api/claude/check")
+        got = self.post("/api/ki/check")
         self.assertEqual((got["path"], got["version"], got["angemeldet"]), ("", "", None))
         self.assertIn("nicht gefunden", got["error"])
 

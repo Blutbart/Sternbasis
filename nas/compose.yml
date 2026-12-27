@@ -12,7 +12,7 @@ services:
       THEBRAIN_ADRESSE: ${ADRESSE:?fehlt in .env}
       THEBRAIN_NAMEN: ${NAMEN:-}
       THEBRAIN_PAPIERKORB_NAS: ${PAPIERKORB:?fehlt in .env}
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}     # nur für Claude
     volumes:
       - ${APPDATEN:?fehlt in .env}:/daten
       - ${PAPIERKORB}:/papierkorb

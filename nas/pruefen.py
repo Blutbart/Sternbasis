@@ -18,7 +18,7 @@ from pathlib import Path
 NAS = Path(__file__).resolve().parent
 sys.path.insert(0, str(NAS.parent))
 
-from thebrain import claude_laden, leitung  # noqa: E402
+from thebrain import laden, leitung  # noqa: E402
 
 KEY = "sk-ant-oat01-erfunden-" + "x" * 40
 
@@ -94,8 +94,18 @@ def main() -> None:
         nas.ask("POST", "/api/v/probe/trash/remove", {"ids": ["Haus/wiki/weg"], "expected": {n["path"]: n["fp"] for n in plan["notes"]}})
         expect((work / "papierkorb" / "weg.md").is_file() and not (brain / "wiki" / "weg.md").exists(), "Gelöschtes liegt im Papierkorb neben den App-Daten")
 
-        got = wait_for(lambda: (lambda c: c if c["path"] else None)(nas.ask("POST", "/api/claude/check")), "Claude Code ist geladen und geprüft", 300)
-        expect(got["version"] == claude_laden.VERSION and got["schluessel"]["da"], f"Claude Code {got['version']} startet, der Schlüssel ist da")
+        ready = lambda: (lambda c: c if c["da"] else None)(nas.ask("POST", "/api/ki/check"))
+        got = wait_for(ready, "Claude Code ist geladen und geprüft", 300)
+        expect(got["version"] == laden.CLAUDE.version and got["schluessel"]["da"], f"Claude Code {got['version']} startet, der Schlüssel ist da")
+        nas.ask("PUT", "/api/settings", {"ki": "chatgpt"})
+        got = wait_for(ready, "Nach dem Umstellen auf ChatGPT ist Codex geladen und geprüft", 300)
+        expect(got["version"] == laden.CODEX.version and got["angemeldet"] is False, f"Codex {got['version']} startet und weiß, dass noch niemand angemeldet ist")
+        docker("run", "--rm", "--read-only", "--tmpfs", "/tmp:exec,mode=1777", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+               "-u", f"{os.getuid()}:{os.getgid()}", "-v", f"{NAS.parent}:/quelle:ro", "-v", f"{laden.CODEX.place(work / 'daten').parent}:/codex:ro", "-w", "/quelle",
+               "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", "-e", "THEBRAIN_CODEX_ECHT=/codex/codex",
+               args.abbild, "python3", "-m", "unittest", "tests.test_codex_echt")
+        say("Die Sperren halten im Container, geprüft mit dem echten Codex gegen einen nachgebauten Dienst")
+        nas.ask("PUT", "/api/settings", {"ki": "claude"})
 
         expect(not docker("exec", "the-brain", "sh", "-c", "touch /app/x /brains/x 2>/dev/null; ls /app/x /brains/x 2>/dev/null", check=False).strip(),
                "Der Container kann nur in seine eigenen Ordner schreiben")
@@ -106,7 +116,7 @@ def main() -> None:
         logs = docker("logs", "the-brain") + "".join(f.read_text(encoding="utf-8") for f in (work / "daten" / "logs").iterdir())
         secret = leitung.load(work / "mac")["schluessel"]
         expect(KEY not in logs and secret not in logs and line.split(":")[3] not in logs, "Kein Schlüssel steht im Protokoll")
-        kept = "".join(f.read_text(encoding="utf-8", errors="ignore") for f in (work / "daten").rglob("*.json") if "claude" not in f.parts)
+        kept = "".join(f.read_text(encoding="utf-8", errors="ignore") for f in (work / "daten").rglob("*.json") if not {"claude", "codex"} & set(f.parts))
         expect(KEY not in kept and secret not in kept, "Kein Schlüssel steht in den App-Daten")
 
         begin = time.monotonic()

@@ -3,7 +3,7 @@ import { $, $$, ApiError, ago, api, basename, button, busy, copy, diffView, get,
 import { colorOf, dot, paintLinks, workOn } from './bereich.js';
 import { openMenu } from './app.js';
 import { openFind, patterns } from './finden.js';
-import { app, areaHref, draft, fileUrl, go, inVault, isDevice, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
+import { ai, app, areaHref, draft, fileUrl, go, inVault, isDevice, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
 
 const IMAGES = /\.(png|jpe?g|gif|webp|avif|heic)$/i;
 const HOMES = { core: ['#/', 'Kern des Brains', 'var(--kern)'], source: ['#/quellen', 'Quellen', 'var(--quelle)'], archive: ['#/archiv', 'Archiv', 'var(--b-rest)'],
@@ -14,7 +14,7 @@ export async function openPage(room, { rest: id, query, alive }) {
   if (!alive()) return null;
   const kept = draft(`seite/${id}`);
   let form = kept.form?.text?.trim() ? kept.form : null; // Eingabe einer Korrektur: { quote, line, line_end, text, fp: Stand der Seite dabei }
-  let proposal = null; // Vorschlag von Claude oder { job }, solange er entsteht
+  let proposal = null; // Vorschlag der KI oder { job }, solange er entsteht
   let properties = false;
   const point = () => app.scene.byId.get(id) ?? app.scene.byPath.get(`${id}.md`) ?? null;
   const reading = h('div.lesen'), below = h('div');
@@ -125,12 +125,12 @@ export async function openPage(room, { rest: id, query, alive }) {
       return res.comments.find((c) => !known.has(c.id)).id;
     };
     return h('div.eintrag', form.quote && h('blockquote', form.quote), field,
-      h('p.leise', '„Jetzt zeigen“: Claude schlägt die Änderung vor, du siehst Vorher und Nachher. „Für den Wochenlauf merken“: Claude erledigt es beim nächsten Lauf.'),
+      h('p.leise', `„Jetzt zeigen“: ${ai()} schlägt die Änderung vor, du siehst Vorher und Nachher. „Für den Wochenlauf merken“: ${ai()} erledigt es beim nächsten Lauf.`),
       h('div.reihe', button('Jetzt zeigen', async () => propose([await add()])),
         button('Für den Wochenlauf merken', async () => {
           await add();
           draw();
-          notify('Gemerkt. Claude kümmert sich beim nächsten Lauf darum.');
+          notify(`Gemerkt. ${ai()} kümmert sich beim nächsten Lauf darum.`);
         }, { kind: 'still' }),
         button('Abbrechen', () => setForm(null), { kind: 'text' })));
   }
@@ -154,14 +154,14 @@ export async function openPage(room, { rest: id, query, alive }) {
       draw();
     };
     if (proposal.job) {
-      return h('section.korrektur', h('h2', 'Claude schreibt einen Vorschlag'), h('p.leise.arbeitet', 'Das dauert meist unter einer Minute. An der Seite ändert sich noch nichts.'),
+      return h('section.korrektur', h('h2', `${ai()} schreibt einen Vorschlag`), h('p.leise.arbeitet', 'Das dauert meist unter einer Minute. An der Seite ändert sich noch nichts.'),
         h('div.reihe', button('Abbrechen', () => post(`/api/jobs/${proposal.job}/stop`), { kind: 'still' })));
     }
     const missed = proposal.nicht_umgesetzt.map((x) => h('p.hinweis', x.grund));
     if (!proposal.id) {
-      return h('section.korrektur', h('h2', 'Claude würde nichts ändern'), h('p', proposal.hinweis || 'Auf der Seite steht es schon so.'), missed, h('div.reihe', button('Zurück', back, { kind: 'still' })));
+      return h('section.korrektur', h('h2', `${ai()} würde nichts ändern`), h('p', proposal.hinweis || 'Auf der Seite steht es schon so.'), missed, h('div.reihe', button('Zurück', back, { kind: 'still' })));
     }
-    return h('section.korrektur', h('h2', 'Vorschlag von Claude'), proposal.hinweis && h('p', proposal.hinweis), diffView(proposal.diff), missed,
+    return h('section.korrektur', h('h2', `Vorschlag von ${ai()}`), proposal.hinweis && h('p', proposal.hinweis), diffView(proposal.diff), missed,
       h('div.reihe', button('Übernehmen', async () => {
         const undo = inVault('undo'), done = await post(inVault('corrections/accept'), { id: proposal.id });
         proposal = null;
