@@ -13,7 +13,7 @@ Eine Anweisung im Auftrag ersetzen die Sperren nicht, und die Nachprüfung (prue
 import re
 import unicodedata
 
-from .scan import is_path
+from .scan import fits, read_rule
 
 _LAST = "\uffee"      # bis hierher reichen die Bereiche, danach kommen nur noch Sonderzeichen
 BESIDE_WIKI = (
@@ -32,26 +32,22 @@ _SPECIAL = re.compile(r"[()\[\]!#$\\\x00-\x1f]")
 
 
 def hidden(rules, brain: str) -> list:
-    """Muster für alles, was unter „Nicht einlesen“ steht (Schreibweise wie in config), ab dem Ordner des Brains.
+    """Muster für alles, was unter „Nicht einlesen“ steht (Schreibweise: scan.read_rule), ab dem Ordner des Brains.
     Sonderzeichen werden zu „?“, das für ein beliebiges Zeichen steht: Lieber ist etwas zu viel gesperrt als zu wenig."""
-    out, prefix = [], unicodedata.normalize("NFC", f"{brain}/" if brain else "")
+    out, own = [], unicodedata.normalize("NFC", brain).casefold().split("/") if brain else []
     for rule in rules:
-        rule = unicodedata.normalize("NFC", rule.strip())
-        if is_path(rule):
-            path = rule.strip("/")
-            if not path.startswith(prefix):
-                continue      # liegt neben dem Brain
-            found = "/" + _literal(path[len(prefix):])
-            patterns = [found + "/**"] if rule.endswith("/") else [found, found + "/**"]
-        elif rule.endswith("/"):
-            patterns = ["/**/" + _literal(rule.strip("/")) + "/**"]
-        elif rule:
-            patterns = ["/**/" + _SPECIAL.sub("?", _CHOICE.sub("?", rule))]
-        else:
-            continue
-        out += [p for p in dict.fromkeys(x for p in patterns for x in (p, unicodedata.normalize("NFD", p))) if p not in out]
-    return out
+        parts, only = read_rule(rule) or ([], False)
+        for rest in _inside(parts, own):
+            for names in (_SPECIAL.sub("?", "/".join(rest)), _SPECIAL.sub("?", _CHOICE.sub("?", "/".join(rest)))):
+                for p in ([f"/{names}"] if not only else []) + [f"/{names}/**"]:
+                    out += [p, unicodedata.normalize("NFD", p)]
+    return list(dict.fromkeys(out))
 
 
-def _literal(name: str) -> str:
-    return _SPECIAL.sub("?", name.replace("*", "?"))
+def _inside(rule: list, brain: list) -> list:
+    """Was von der Regel noch übrig ist, wenn man im Brain steht. Leer, wenn sie dort nichts mehr trifft."""
+    if not (rule and brain):
+        return [rule] if rule else []
+    if rule[0] == "**":
+        return _inside(rule[1:], brain) + _inside(rule, brain[1:])
+    return _inside(rule[1:], brain[1:]) if fits(brain[0], rule[0].casefold()) else []

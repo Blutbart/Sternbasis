@@ -284,7 +284,8 @@ async function take(answer) {
   for (const vault of app.info.vaults) Object.assign(vault, answer.vaults[vault.id]);
   const other = !app.vault?.running && (app.vault?.gen ?? '') !== app.scene.gen;
   const moved = answer.notstand !== (app.info.notstand !== undefined); // die NAS ist weg oder wieder da
-  if (unknown || other || moved) await reload();
+  const loaded = answer.da !== undefined && answer.da !== app.info.ki.da; // das Programm der KI ist fertig geladen oder nicht mehr da
+  if (unknown || other || moved || loaded) await reload();
   if (moved) notify(answer.notstand ? 'Mit der NAS geht gerade nichts. Lesen und suchen geht weiter.' : 'Die NAS ist wieder da.');
   const mine = app.runs.filter(ofBrain), points = mine.flatMap((run) => run.changed).map((id) => app.scene.byId.get(id)).filter(Boolean);
   app.stage.setWork(mine.some((run) => !run.checking), points);

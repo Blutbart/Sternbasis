@@ -4,7 +4,8 @@ import struct
 import unicodedata
 import unittest
 
-from thebrain import sperren
+from thebrain import pruefung, sperren
+from thebrain.scan import rule_matcher
 
 NFD = lambda text: unicodedata.normalize("NFD", text)
 
@@ -63,12 +64,25 @@ class ReadTests(unittest.TestCase):
         return any(matches(p, rel) for p in sperren.hidden(rules, brain))
 
     def test_forms_of_the_rules(self):
-        """„/pfad/“ gilt ab dem eingebundenen Ordner, „name/“ überall, alles andere für den Dateinamen."""
+        """„/pfad/“ gilt ab dem eingebundenen Ordner, alles andere überall, mit „/“ am Ende nur für Ordner."""
         self.assertEqual(sperren.hidden(["/Haus/wiki/Alt/", "Privat/", "*.geheim.md", ""], "Haus"),
-                         ["/wiki/Alt/**", "/**/Privat/**", "/**/*.geheim.md"])
+                         ["/wiki/Alt/**", "/**/Privat/**", "/**/*.geheim.md", "/**/*.geheim.md/**"])
         self.assertEqual(sperren.hidden(["/Garten/wiki/", "/Haus/"], "Haus"), [], "liegt neben dem Brain oder ist es selbst")
         self.assertEqual(sperren.hidden(["/Kommentare/"], ""), ["/Kommentare/**"])
-        self.assertEqual(sperren.hidden(["Haus/Privat/", "Haus/wiki/a.md"], "Haus"), ["/Privat/**", "/wiki/a.md", "/wiki/a.md/**"])
+        self.assertEqual(sperren.hidden(["Haus/Privat/"], "Haus"), ["/Privat/**", "/**/Haus/Privat/**"])
+        self.assertEqual(sperren.hidden(["Haus/Privat/"], "Familie/Haus"), ["/Privat/**", "/**/Haus/Privat/**"])
+
+    def test_the_same_as_everywhere_else(self):
+        """Was die App selbst nicht einliest (scan.rule_matcher), ist auch für Claude gesperrt, und umgekehrt."""
+        rules = ("Haus/Privat/", "raw/privat/", "/Haus/wiki/geheim.md", "Privat", "Privat/**", "**/Privat/", "Haus/**/Alt/", "raw/*.pdf",
+                 "Priv*/", "Notizen (alt)/", "./Privat/", "*.tmp.md", "/Haus/raw/")
+        paths = ("Privat/a.md", "wiki/Privat/tief/a.md", "raw/privat/a.md", "raw/a.md", "raw/scan.pdf", "raw/tief/scan.pdf", "wiki/geheim.md",
+                 "wiki/tief/geheim.md", "wiki/Alt/a.md", "wiki/tief/Alt/a.md", "Notizen (alt)/a.md", "wiki/x.tmp.md", "wiki/start.md")
+        for brain in ("Haus", ""):
+            for rule in rules:
+                for rel in paths:
+                    inside = rule_matcher([pruefung.key(rule)])(pruefung.key(f"{brain}/{rel}" if brain else rel))
+                    self.assertEqual(self.hidden(rel, [rule], brain), inside, (brain, rule, rel))
 
     def test_what_they_hide(self):
         rules = ["/Haus/wiki/Alt/", "Privat/", "*.geheim.md"]
@@ -79,8 +93,9 @@ class ReadTests(unittest.TestCase):
 
     def test_special_characters(self):
         """Klammern beenden die Regel oder bedeuten eine Auswahl, deshalb steht dort „?“ für ein beliebiges Zeichen."""
-        self.assertEqual(sperren.hidden(["Notizen (alt)/", "/a[1]/b#c/", "[!a]*.md", "$x/"], ""),
-                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/**/?*.md", "/**/?x/**"])
+        self.assertEqual(sperren.hidden(["Notizen (alt)/", "/a[1]/b#c/", "$x/"], ""),
+                         ["/**/Notizen ?alt?/**", "/a?1?/b?c/**", "/a?/b?c/**", "/**/?x/**"])
+        self.assertIn("/**/?*.md", sperren.hidden(["[!a]*.md"], ""))
         self.assertTrue(self.hidden("wiki/Notizen (alt)/x.md", ["Notizen (alt)/"]))
 
     def test_umlauts_in_both_spellings(self):

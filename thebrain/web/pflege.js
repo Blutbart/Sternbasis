@@ -2,7 +2,7 @@
 import { $, ago, basename, bytes, button, dayOf, gently, get, h, lasting, listed, longDate, moment, notify, plural, post, api, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
 import { aiMissing } from './frage.js';
-import { ai, app, draft, go, inBrain, inVault, pageHref, remember, remembered, runHref, wording } from './zustand.js';
+import { ai, app, draft, go, inBrain, inVault, nameOf, pageHref, remember, remembered, runHref, wording } from './zustand.js';
 
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const idOf = (path) => path.replace(/\.md$/i, '');
@@ -50,7 +50,7 @@ export async function openCare(room, { alive }) {
   // --- Lauf und Zeitplan ---------------------------------------------------------------------------------------------------
   function runCard() {
     if (active) {
-      return h('section.lauf', h('strong', active.checking ? 'Der Lauf wird geprüft' : active.title), h('p.leise.arbeitet', active.step || `${ai()} liest sich ein.`),
+      return h('section.lauf', h('strong', active.checking ? 'Der Lauf wird geprüft' : active.title), h('p.leise.arbeitet', active.step || `${nameOf(active.ki)} liest sich ein.`),
         h('div.reihe', h('a.knopf', { href: runHref(active.id) }, 'Zusehen')));
     }
     const { run } = care, start = button('Jetzt aufräumen', begin, { kind: run ? 'still' : '' });
@@ -248,7 +248,7 @@ export async function openRun(room, { rest: id, alive }) {
 
   function runningView() {
     const list = steps.filter((s) => s.kind === 'tool' || s.kind === 'text').slice(-6);
-    return [h('h1', run.title), h('p.leise.arbeitet', run.checking ? `${ai()} ist fertig. Die App prüft, ob keine Seite fehlt und die Originale unverändert sind.` : `Läuft seit ${moment(run.started).split(', ').at(-1)}.`),
+    return [h('h1', run.title), h('p.leise.arbeitet', run.checking ? `${nameOf(run.ki)} ist fertig. Die App prüft, ob keine Seite fehlt und die Originale unverändert sind.` : `Läuft seit ${moment(run.started).split(', ').at(-1)}.`),
       h('ol.schritte', list.map((s, i) => h(i === list.length - 1 && !run.checking ? 'li.jetzt' : 'li', s.text.length > 220 ? `${s.text.slice(0, 220)} …` : s.text))),
       run.changed.length > 0 && [h('h2', 'Schon geändert'), h('div.faden', run.changed.map(inside).map((page) => h('a', { href: pageHref(page), 'data-note': page }, dot(app.scene.byId.has(page) ? colorOf(app.scene.byId.get(page)) : 'var(--b-rest)'), titleOf(page))))],
       !run.checking && h('div.reihe', button('Abbrechen', () => post(`/api/runs/${id}/stop`), { kind: 'still' })),

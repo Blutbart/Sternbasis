@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import laden, ort, prozess, settings, sperren
 from .prozess import AiError, short
+from .scan import rule_matcher
 
 ID, NAME, PROGRAM = "claude", "Claude", "Claude Code"
 RESUMES = True          # Eine Nachfrage kann in derselben Sitzung weitergehen.
@@ -203,11 +204,17 @@ def args(level: str, resume: str = "", model: str = "", max_turns: int = 0, sche
     return out
 
 
+def _shown(order: prozess.Order) -> list:
+    """Die Regeln, die in diesem Lauf gelten. Eine Ausnahme für eine einzelne Datei kennt Claude Code nicht, deshalb entfällt für
+    sie die ganze Regel."""
+    return [rule for rule in order.hidden if not any(map(rule_matcher([rule]), order.needs))]
+
+
 def begin(home, path: str, folder, prompt: str, order: prozess.Order, popen=subprocess.Popen) -> prozess.Running:
     """Startet einen Lauf in diesem Ordner. Was er darf, steht in `order`."""
     proc = _popen(path, folder, args(
         order.level, order.resume, order.model, order.turns, order.schema,
-        protect=sperren.WRITE if order.level == "bearbeiten" else (), hide=sperren.hidden(order.hidden, order.brain),
+        protect=sperren.WRITE if order.level == "bearbeiten" else (), hide=sperren.hidden(_shown(order), order.brain),
         skip=_rules_above(folder) if order.alone else ()), popen)
     prozess.feed(proc, prompt)
 

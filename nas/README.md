@@ -96,6 +96,8 @@ sed -i 's/^VERSION=.*/VERSION=1.4.0/' .env
 docker compose pull && docker compose up -d
 ```
 
+Starte danach Sternbasis am Mac neu, falls das Fenster offen war. Es zeigt sonst noch die alten Seiten.
+
 Vor dem ersten Start mit einer neuen Version sichert der Container seine App-Daten nach `daten/vor-update`. Die letzten drei bleiben.
 
 **Zurück zur vorigen Version:** Trag in der `.env` die alte Nummer ein und hol dann die App-Daten dazu zurück:

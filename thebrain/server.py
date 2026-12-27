@@ -26,7 +26,7 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote
 
 # api_app und api_arbeit melden ihre Adressen beim Laden an.
-from . import __version__, anschluss, api, api_app, api_arbeit, arbeit, config, einarbeiten, einlesen, geraete, ki, laden, leitung, pflege, runs, trash, watch
+from . import __version__, anschluss, api, api_app, api_arbeit, arbeit, codex, config, einarbeiten, einlesen, geraete, ki, laden, leitung, pflege, runs, trash, watch
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
@@ -153,7 +153,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         if isinstance(code, int) and code >= 400:   # ohne das hinter dem „?“, dort kann ein Schlüssel stehen
-            log.info("%s %s %s", code, self.command, self.path.partition("?")[0][:200])
+            # Eine unlesbare Anfrage hat noch keinen Weg.
+            log.info("%s %s %s", code, getattr(self, "command", None) or "-", getattr(self, "path", "").partition("?")[0][:200])
 
     # --- Ausgabe
     def _head(self, status: int, ctype: str = "", length=None, extra=None, csp: str = CSP) -> None:
@@ -406,6 +407,7 @@ class Background:
 
     def __init__(self, home, services: api.Services):
         self.home, self.clock, self.opened = Path(home), services.clock, services.clock()
+        codex.end_old(home)
         self.late = self.opened     # ab dann wird wieder geschaut, ob etwas nachzuholen ist
 
     def _folder(self, vid: str) -> config.VaultConfig:

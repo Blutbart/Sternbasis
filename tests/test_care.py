@@ -33,11 +33,28 @@ class RuleMatcherTests(unittest.TestCase):
         self.assertTrue(m("x/notiz.tmp.md"))
         self.assertFalse(m("x/notiz.md"))
         self.assertFalse(rule_matcher([])("raw/a.md"))
-        m = rule_matcher(["Haus/Privat/", "/Haus/wiki/geheim.md"])      # ein Schrägstrich in der Mitte zählt wie einer vorn
-        for rel, hit in (("Haus/Privat/a.md", True), ("Haus/Privat/", True), ("Haus/wiki/geheim.md", True), ("Haus/wiki/offen.md", False),
-                         ("Garten/Haus/Privat/a.md", False)):
-            self.assertEqual(m(rel), hit, rel)
         self.assertTrue(rule_matcher(["/Mein Brain/raw/"])("Mein Brain/raw/a.md"))
+
+    def test_every_form_works(self):
+        """Ein Eintrag, der still nichts bewirkt, wäre das Schlimmste: Der Mensch hält den Ordner dann für gesperrt."""
+        for rule, yes, no in (
+                ("Haus/Privat/", ("Haus/Privat/a.md", "Haus/Privat/", "Garten/Haus/Privat/tief/a.md"), ("Haus/a.md", "Privat/a.md", "Haus/Privat")),
+                ("raw/privat/", ("Haus/raw/privat/a.md", "raw/privat/a.md"), ("Haus/raw/a.md",)),       # so gemeint: in jedem Brain
+                ("/Haus/wiki/geheim.md", ("Haus/wiki/geheim.md",), ("Haus/wiki/offen.md", "Garten/Haus/wiki/geheim.md")),
+                ("Privat", ("Privat/a.md", "Haus/wiki/Privat/tief/a.md", "Haus/Privat"), ("Haus/Privatpost.md", "privat.md")),
+                ("Privat/**", ("Privat/a.md", "Haus/Privat/tief/a.md"), ("Haus/a.md",)),
+                ("**/Privat/", ("Privat/a.md", "Haus/Privat/a.md"), ("Haus/a.md",)),
+                ("Haus/**/Alt/", ("Haus/Alt/a.md", "Haus/wiki/tief/Alt/a.md"), ("Garten/Alt/a.md",)),
+                ("raw/*.pdf", ("Haus/raw/scan.pdf", "raw/scan.pdf"), ("Haus/raw/tief/scan.pdf", "Haus/raw/a.md")),
+                ("Priv*/", ("Haus/Privat/a.md",), ("Haus/Privatpost.md",)),
+                ("Notizen [alt]/", ("Notizen [alt]/a.md",), ("Notizen/a.md",)),
+                ("./Privat/", ("Haus/Privat/a.md",), ("a.md",)),
+                ("/", (), ("a.md", "Haus/a.md"))):
+            m = rule_matcher([rule])
+            for rel in yes:
+                self.assertTrue(m(rel), (rule, rel))
+            for rel in no:
+                self.assertFalse(m(rel), (rule, rel))
 
 
 class SourceHelperTests(unittest.TestCase):

@@ -28,7 +28,7 @@ from .pruefung import key
 from .scan import rule_matcher
 
 OUT_MAX = 22_000            # Zeichen je Antwort: mehr als rund 10.000 Wortstücke schneidet Codex mitten im Text ab
-LINE_MAX = 4_000
+LINE_MAX = 4_000            # Längere Zeilen kommen umbrochen, außer auf Seiten, die hier jemand ändern darf
 LIST_MAX = 400
 HITS_MAX = 100
 HIT_CHARS = 300
@@ -39,6 +39,7 @@ IMAGE_MAX = 5 * 1024 * 1024
 SEARCH_SECONDS = 30
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 OFFICE = (".docx", ".xlsx", ".pptx")
+RULE_NAMES = ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md")
 LOCKED = "Gesperrt: "         # damit beginnt jede Antwort auf etwas Verbotenes
 ENOUGH = "Die Obergrenze an Schritten ist erreicht. Lies nichts mehr, sondern schließ jetzt ab: "
 PROTOCOL = "2025-06-18"
@@ -89,7 +90,8 @@ class Bench:
         self.may_write, self.most = job["level"] == "bearbeiten", int(job["calls"])
         self.home, self.vault, self.stop = job["home"], job["vault"], stop
         # Ohne Groß- und Kleinschreibung: Auf dem Mac ist „privat“ derselbe Ordner wie „Privat“.
-        self._matches = rule_matcher([key(r.strip()) for r in job["hidden"]])
+        self._matches = rule_matcher([key(r) for r in job["hidden"]])
+        self._needs = set(map(key, job["needs"]))       # hat der Mensch selbst übergeben
         self.calls, self.seen = 0, {}       # seen: Schlüssel der Seite → [Fingerabdruck, gelesen bis Zeile, Zeilen]
         self.tools = (*READ_TOOLS, *(WRITE_TOOLS if self.may_write else ()))
 
@@ -114,6 +116,8 @@ class Bench:
             return _say(str(e)), True
         except OSError as e:
             return _say(laufwerk.sentence(e)), True
+        except Exception:  # noqa: BLE001 – eine einzige kaputte Datei darf nicht den ganzen Lauf beenden
+            return _say("Das ging nicht. Versuch es anders oder lass es weg."), True
 
     # --- Pfade ------------------------------------------------------------------------------------------------------
     def _parts(self, value: str) -> list:
@@ -134,10 +138,10 @@ class Bench:
         for k, part in enumerate(parts):
             names = os.listdir(cur) if cur.is_dir() else []
             name = part if part in names else next((n for n in sorted(names) if unicodedata.normalize("NFC", n) == part), None)
-            if name is None and os.path.lexists(cur / part):        # auf dem Mac zählt Groß- und Kleinschreibung nicht
-                name = next((n for n in sorted(names) if key(n) == key(part)), None)
-                if name is None:
-                    raise Refused("Dieser Pfad ist ungültig.", locked=True)
+            # „Quellen“ und „quellen“ sind auf dem Mac dasselbe. Auf der NAS entstünde sonst ein zweiter Ordner daneben.
+            name = name or next((n for n in sorted(names) if key(n) == key(part)), None)
+            if name is None and os.path.lexists(cur / part):
+                raise Refused("Dieser Pfad ist ungültig.", locked=True)
             if name is None:
                 return "/".join([*found, *parts[k:]]), cur.joinpath(*parts[k:]), parts[k:]
             cur /= name
@@ -157,7 +161,8 @@ class Bench:
         return f"{self.brain}/{rel}" if self.brain and rel else self.brain or rel
 
     def _hidden(self, rel: str, folder: bool = False) -> bool:
-        return self._matches(key(self._in_vault(rel)) + ("/" if folder else ""))
+        path = key(self._in_vault(rel))
+        return path not in self._needs and self._matches(path + ("/" if folder else ""))
 
     def _existing(self, value: str, folder: bool = False) -> tuple:
         rel, path, missing = self._find(value)
@@ -203,38 +208,48 @@ class Bench:
             if b"\x00" in data[:8192]:
                 raise Refused(f"„{rel}“ ist keine Textdatei. Für dieses Format gibt es hier kein Werkzeug.")
             text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
-            self._remember(rel, before, ab, text)
-        return self._piece(rel, text, ab)
+            if self._may_change(rel):
+                self._remember(rel, before, ab, text)
+        return self._piece(rel, self._lines_of(rel, text), ab)
+
+    def _may_change(self, rel: str) -> bool:
+        return self.may_write and key(rel).startswith("wiki/") and key(rel).endswith(".md")
+
+    def _lines_of(self, rel: str, text: str) -> list:
+        """Die Zeilen, wie sie hier zählen. Ein Mitschnitt ist oft eine einzige lange Zeile und wäre sonst nie ganz zu lesen. Wer
+        eine Seite ändert, braucht sie dagegen Zeichen für Zeichen."""
+        lines = text.split("\n")
+        return lines if self._may_change(rel) else [piece for line in lines for piece in _folded(line)]
 
     def _remember(self, rel: str, fp: str, start: int, text: str) -> None:
-        """Bis zu welcher Zeile kennt die KI diese Fassung? Nur was sie ganz kennt, darf sie ersetzen."""
-        known = self.seen.get(key(rel))
+        """Bis zu welcher Zeile kennt die KI diese Fassung? Nur was sie ganz kennt, darf sie ersetzen. Eine gekürzte Zeile kennt sie
+        nicht."""
+        known, lines = self.seen.get(key(rel)), text.split("\n")
         until = known[1] if known and known[0] == fp else 0
-        last = self._last(text.split("\n"), start)
-        self.seen[key(rel)] = [fp, max(until, last) if start <= until + 1 else until, text.count("\n") + 1]
+        last = self._last(lines, start)
+        last = next((n - 1 for n in range(start, last + 1) if len(lines[n - 1]) > OUT_MAX), last)
+        self.seen[key(rel)] = [fp, max(until, last) if start <= until + 1 else until, len(lines)]
 
     @staticmethod
     def _last(lines: list, start: int) -> int:
         """Die letzte Zeile, die ab start noch in eine Antwort passt."""
         size, last = 0, start - 1
         for line in lines[start - 1:]:
-            size += min(len(line), LINE_MAX) + 1
+            size += min(len(line), OUT_MAX) + 1
             if size > OUT_MAX and last >= start:
                 break
             last += 1
         return last
 
-    def _piece(self, rel: str, text: str, start: int) -> list:
-        if not text.strip():
+    def _piece(self, rel: str, lines: list, start: int) -> list:
+        if not any(map(str.strip, lines)):
             return _say(f"(„{rel}“ ist leer.)")
-        lines = text.split("\n")
         if not 1 <= start <= len(lines):
             raise Refused(f"„{rel}“ hat {len(lines)} Zeilen.")
         last = self._last(lines, start)
-        cut = [n for n in range(start, last + 1) if len(lines[n - 1]) > LINE_MAX]
-        out = _say("\n".join(line[:LINE_MAX] for line in lines[start - 1:last]))
-        if cut:
-            out += _say(f"(Zu lange Zeilen sind gekürzt: {', '.join(map(str, cut[:20]))}.)")
+        out = _say("\n".join(line[:OUT_MAX] for line in lines[start - 1:last]))
+        if len(lines[start - 1]) > OUT_MAX:     # eine so lange Zeile kommt immer allein
+            out += _say(f"(Zeile {start} ist zu lang und steht hier nur bis zum {OUT_MAX}. Zeichen.)")
         if last < len(lines):
             out += _say(f"(Zeile {start} bis {last} von {len(lines)}. Weiter mit ab={last + 1}.)")
         return out
@@ -298,17 +313,19 @@ class Bench:
         rows, more = [], 0
         with _limit(SEARCH_SECONDS):
             for place, line in self._lines(rel, top):
-                if hit(line):
-                    if len(rows) < HITS_MAX:
-                        rows.append(f"{place}: {' '.join(line.split())[:HIT_CHARS]}")
-                    else:
-                        more += 1
+                found = hit(line)
+                if found and len(rows) < HITS_MAX:
+                    start = max(0, found.start() - HIT_CHARS // 3) if len(line) > HIT_CHARS else 0
+                    rows.append(f"{place(found.start())}: {'…' * bool(start)}{' '.join(line[start:start + HIT_CHARS].split())}")
+                elif found:
+                    more += 1
         if not rows:
             return _say("Nichts gefunden.")
         return _say("\n".join(rows)[:OUT_MAX] + (f"\n(und {more} weitere Stellen)" if more else ""))
 
     def _lines(self, rel: str, top: Path):
-        """(Stelle, Zeile) aller Texte in diesem Ordner."""
+        """(Stelle, Zeile) aller Texte in diesem Ordner. Stelle macht aus der Fundstelle in der Zeile „Datei:Zeile“, so gezählt wie
+        in lesen."""
         for p, path in self._walk(rel, top):
             try:
                 if path.suffix.lower() in (*IMAGES, *OFFICE, ".pdf") or path.stat().st_size > SEARCH_MAX:
@@ -317,14 +334,17 @@ class Bench:
             except OSError:
                 continue
             if b"\x00" not in data[:8192]:
-                for n, line in enumerate(unicodedata.normalize("NFC", data.decode("utf-8", errors="replace")).splitlines(), 1):
-                    yield f"{p}:{n}", line
+                count = 1
+                for line in unicodedata.normalize("NFC", data.decode("utf-8-sig", errors="replace")).replace("\r\n", "\n").split("\n"):
+                    pieces = self._lines_of(p, line)
+                    yield lambda at, first=count, pieces=pieces: f"{p}:{first + _piece_at(pieces, at)}", line
+                    count += len(pieces)
         skip = len(self.brain) + 1 if self.brain else 0
         for path, page, body in pdftext.all_pages(self.home, self.vault, self._in_vault(rel)):
             p = path[skip:]
             if not self._hidden(p) and not any(part.startswith(".") for part in p.split("/")):
                 for line in body.splitlines():
-                    yield f"{p} (Seite {page})" if page else p, line
+                    yield lambda at: f"{p} (Seite {page})" if page else p, line
 
     # --- Schreiben ---------------------------------------------------------------------------------------------------
     def _page(self, value: str) -> tuple:
@@ -338,6 +358,9 @@ class Bench:
             raise Refused("Das steht unter „Nicht einlesen“.", locked=True)
         if not missing and not stat.S_ISREG(os.lstat(path).st_mode):
             raise Refused(f"„{rel}“ ist keine Seite.", locked=True)
+        # Solche Dateien liest eine KI von selbst als Anweisung. „claude.md“ kann dagegen eine Seite über Claude sein.
+        if path.name in RULE_NAMES or missing and key(path.name) in map(key, RULE_NAMES):
+            raise Refused("Regeln für die KI ändert nur der Mensch.", locked=True)
         if self.stop is not None and (self.stop.exists() or not self.stop.parent.exists()):
             raise Refused("Der Lauf ist zu Ende.", locked=True)
         return rel, path, bool(missing)
@@ -399,6 +422,25 @@ class Bench:
 
 def _say(text: str) -> list:
     return [{"type": "text", "text": text}]
+
+
+def _folded(line: str) -> list:
+    """Eine zu lange Zeile in Stücken, möglichst an einem Leerzeichen getrennt. Es geht kein Zeichen verloren."""
+    out = []
+    while len(line) > LINE_MAX:
+        cut = line.rfind(" ", LINE_MAX // 2, LINE_MAX) + 1 or LINE_MAX
+        out.append(line[:cut])
+        line = line[cut:]
+    return [*out, line]
+
+
+def _piece_at(pieces: list, at: int) -> int:
+    """In welchem Stück liegt dieses Zeichen?"""
+    for n, piece in enumerate(pieces):
+        at -= len(piece)
+        if at < 0:
+            return n
+    return len(pieces) - 1
 
 
 def _small(data: bytes) -> None:

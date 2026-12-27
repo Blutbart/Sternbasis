@@ -70,7 +70,7 @@ Das folgt der Idee [„LLM Wiki“](https://gist.github.com/karpathy/442a6bf5559
 
 - Deine Seiten liegen nur in deinem Ordner. Ohne die App kannst du sie mit jedem Schreibprogramm weiter nutzen.
 - Suche, Sicherungen und Einstellungen liegen auf deinem Mac unter `~/Library/Application Support/The Brain 2.0`.
-- Stellst du eine Frage oder startest einen Lauf, gehen die nötigen Seiten über dein eigenes Konto an den Anbieter, den du gewählt hast: mit Claude an Anthropic, mit ChatGPT an OpenAI. Sonst fragt die App nur einmal am Tag bei GitHub nach einer neuen Version, und das lässt sich abschalten.
+- Stellst du eine Frage oder startest einen Lauf, gehen die nötigen Seiten über dein eigenes Konto an den Anbieter, den du gewählt hast: mit Claude an Anthropic, mit ChatGPT an OpenAI. Einmal am Tag fragt die App bei GitHub nach einer neuen Version, das lässt sich abschalten. Programme, die sie für die KI selbst holt (Codex für ChatGPT, auf der NAS auch Claude Code), lädt sie von registry.npmjs.org. Sonst schickt sie nichts ins Netz.
 - Die App speichert keine Passwörter. Mit Claude meldest du dich in Claude Code an, auf der NAS steht der Schlüssel dafür nur in deiner `.env`. Mit ChatGPT meldest du dich auf der Seite von OpenAI an, die Anmeldung bleibt auf deinem Mac oder deiner NAS.
 - Die KI führt in den Läufen der App keine Befehle aus und sucht nicht im Internet. Originale und Regeln sind dabei gesperrt.
 
@@ -98,7 +98,7 @@ Der Kern läuft auch ohne Fenster, mit Python 3.11 oder neuer aus dem Quellordne
 ```
 python3 -m thebrain vault add <Pfad> [--name NAME]        # Ordner einbinden
 python3 -m thebrain vault list                            # eingebundene Ordner
-python3 -m thebrain vault exclude <Kennung> --add REGEL   # „/Archiv/“, „.git/“ oder „*.tmp.md“ nicht einlesen
+python3 -m thebrain vault exclude <Kennung> --add REGEL   # „/Haus/Archiv/“, „Entwürfe/“ oder „*.tmp.md“ nicht einlesen
 python3 -m thebrain vault remove <Kennung>                # austragen, der Ordner bleibt
 python3 -m thebrain index <Kennung>                       # einlesen
 python3 -m thebrain search <Kennung> <Suchtext>           # suchen

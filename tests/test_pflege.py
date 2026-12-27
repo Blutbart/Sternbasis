@@ -232,6 +232,16 @@ class OrderTests(Base):
         self.assertIn("- `wiki/technik/ofen.md`: `[[gibtsnicht]]`", prompt)
         self.assertNotIn("Haus/", prompt, "Claude startet im Ordner des Brains")
 
+    def test_corrections_of_closed_pages_stay_here(self):
+        """Erst eine Korrektur melden, dann den Ordner sperren: Das Zitat darf trotzdem nicht in den Auftrag."""
+        old = comments.list_for(self.root, "Kommentare", "Haus/wiki/technik/zaun.md", "")
+        comments.add(self.root, "Kommentare", "Haus/wiki/technik/zaun.md", "", "", None, None, "Die PIN ist 4711.", self.clock(), old["fp"])
+        config.update_vault(self.home, "ablage", {"exclude": ["technik/zaun.md"]})
+        run_index(self.home, "ablage", today=date(2030, 1, 6))
+        prompt, corrections = pflege.order(self.home, config.get_vault(self.home, "ablage"), "Haus", date(2030, 1, 6))
+        self.assertEqual(corrections, {})
+        self.assertNotRegex(prompt, "4711|zaun")
+
     def test_whole_folder_has_no_care(self):
         run_index(self.home, "ablage", today=date(2030, 1, 6))
         with self.assertRaises(LookupError):

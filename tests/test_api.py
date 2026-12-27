@@ -166,10 +166,12 @@ class PulseTests(ApiBase):
         einarbeiten.remember(self.home, "ablage", "Haus", ["Haus/raw/rechnung.pdf"])
         pulse = self.get("/api/pulse", device="g1")
         self.assertEqual(pulse["runs"], [{
-            "id": run["id"], "vault": "ablage", "brain": "Haus", "kind": "pflege", "title": "Wochenlauf",
+            "id": run["id"], "vault": "ablage", "brain": "Haus", "kind": "pflege", "title": "Wochenlauf", "ki": "claude",
             "started": run["started"], "checking": False, "step": "Ändert wiki/technik/ofen.md",
             "read": ["Haus/wiki/dach"], "changed": ["Haus/wiki/technik/ofen"]}])
         self.assertEqual(pulse["waiting"], [{"vault": "ablage", "brain": "Haus", "count": 1, "grund": ""}])
+        self.assertNotIn("da", pulse, "ob das Programm der KI bereitliegt, geht kein Gerät etwas an")
+        self.assertIs(self.get("/api/pulse")["da"], self.get("/api/app")["ki"]["da"])
 
 
 class BrainTests(ApiBase):

@@ -167,7 +167,8 @@ class ModuleTests(unittest.TestCase):
             self.assertTrue(fits, f"{name}: {method} {path}")
             met.update((r.method, r.path) for r in fits[:1])
         self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met,
-                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest")}, "die fragt nur die Mac-App selbst (vermittler.py, leitung.py)")
+                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest"),        # fragt nur die Mac-App selbst (vermittler.py, leitung.py)
+                          ("POST", "/api/claude/check"), ("POST", "/api/claude/try")})      # fragt nur ein Fenster mit den Seiten von 1.3.0
 
 
 class SafetyTests(unittest.TestCase):

@@ -3,6 +3,7 @@
 Hier steht, was beim Bedienen schiefgehen kann: verlorene Eingaben, Klicks ins Leere, Fokus, der weg ist.
 """
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ from tests.helpers import make_vault
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
 from tests.test_server import TOKEN, ServerBase
-from thebrain import api, config, einlesen, geraete, runs, settings, state
+from thebrain import api, config, einlesen, geraete, laden, runs, settings, state
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "thebrain" / "web"
@@ -651,14 +652,16 @@ class AiTests(WindowBase):
           await until(() => text('.pruef')?.includes('Nicht angemeldet'));
           press('Mit einem Code anmelden');
           await until(() => $('.code'));
-          seen.push(text('.code'), $('.anleitung a').href);
+          const said = () => text('[role=status]'), at = () => document.activeElement.textContent;
+          seen.push(text('.code'), $('.anleitung a').href, said(), at());
           press('Abbrechen');
           await until(() => text('.pruef')?.includes('Nicht angemeldet'));
-          seen.push(!$('.code'));
+          seen.push(!$('.code'), said(), at());
           press('Mit einem Code anmelden');
           await until(() => $('.code'));
           writeFileSync({json.dumps(str(self.confirm))}, '');
           await until(() => text('.pruef').includes('AngemeldetSternbasis'));
+          seen.push(said(), at());
           press('Verbindung prüfen');
           await until(() => text('.teil').includes('ChatGPT hat geantwortet.'));
           seen.push($$('select option').map((o) => o.value).filter((v) => v.startsWith('gpt')).length, text('.teil').includes('Claude Code'));
@@ -666,13 +669,57 @@ class AiTests(WindowBase):
           seen.push(text('#tafel').includes('Claude'));
           await goTo('#/einstellungen/claude');
           await until(() => text('.pruef'));
+          press('Verbindung prüfen');
+          await until(() => text('.teil').includes('ChatGPT hat geantwortet.'));
           press('Abmelden');
           await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          seen.push(text('.teil').includes('hat geantwortet'));
           radio('Claude').click();
           await until(() => text('.teil').includes('Claude Code'));
           return [...seen, text('.teil').includes('Codex')];""", "#/einstellungen/ki")
-        self.assertEqual(out, [False, "ABCD-12345", "https://auth.openai.com/codex/device", True, 6, False, False, False])
+        self.assertEqual(out, [False, "ABCD-12345", "https://auth.openai.com/codex/device", "Der Code ist da.", "Abbrechen",
+                               True, "", "Bei ChatGPT anmelden", "Du bist bei ChatGPT angemeldet.", "Abmelden", 6, False, False, False, False])
         self.assertEqual(settings.load(self.home)["ki"], "claude")
+
+    def test_an_answer_belongs_to_who_was_asked(self):
+        out = self.window("""await until(() => $$('button').some((b) => b.textContent === 'Verbindung prüfen'));
+          press('Verbindung prüfen');
+          const asked = text('[role=status]');
+          $$('fieldset label').find((l) => l.textContent === 'ChatGPT').querySelector('input').click();
+          await until(() => text('.pruef')?.includes('Nicht angemeldet'));
+          await quiet();
+          return [asked, text('[role=status]')];""", "#/einstellungen/ki")
+        self.assertEqual(out, ["Claude bekommt eine winzige Frage.", ""])
+
+    def test_what_still_runs_keeps_its_name(self):
+        """Umgestellt während eines Laufs: Den bringt Claude noch zu Ende."""
+        self.script({"hang": True})
+        out = self.window("""const send = (method, path, body) => fetch(path, { method, headers: { 'X-TheBrain': '1' }, body: JSON.stringify(body) });
+          await send('POST', '/api/v/ablage/care/start', { brain: 'Haus' });
+          await send('PUT', '/api/settings', { ki: 'chatgpt' });
+          const { reload } = await import('./app.js');
+          await reload();
+          await beat();
+          press('Sternbasis neu starten');
+          await quiet();
+          return text('dialog');""", "#/einstellungen/app", mac=True)
+        self.assertIn("Claude arbeitet gerade.", out)
+
+    def test_the_program_arrives_while_a_page_is_open(self):
+        """Nach einem Update lädt die App Codex im Hintergrund. Ist es da, verschwindet der Hinweis von selbst."""
+        there = os.environ["THEBRAIN_CODEX"]
+        os.environ["THEBRAIN_CODEX"] = ""
+        settings.save(self.home, {"ki": "chatgpt"})
+        loaded, ready = self.home.parent / "geladen", laden.Program.ready
+        with mock.patch.object(laden.Program, "ready", lambda program, home: loaded.exists() or ready(program, home)), \
+                mock.patch.object(laden.Program, "place", lambda program, home: Path(there)):
+            out = self.window(f"""const {{ writeFileSync }} = await import('node:fs');
+              const seen = [text('#tafel').includes('Codex fehlt'), Boolean($('.fragefeld'))];
+              writeFileSync({json.dumps(str(loaded))}, '');
+              await beat();
+              await until(() => $('.fragefeld'));
+              return [...seen, text('#tafel').includes('Codex fehlt')];""", "#/fragen")
+        self.assertEqual(out, [True, False, False])
 
     def test_every_place_names_the_chosen_one(self):
         """Mit ChatGPT kommt Claude nur noch dort vor, wo es wirklich um Claude geht: in der Auswahl und in der Hilfe."""
@@ -695,7 +742,7 @@ class AiTests(WindowBase):
             seen.push(text('#tafel').includes('Claude oder ChatGPT'), text('#tafel').includes('Claude einarbeitet'), text('#tafel').includes('ChatGPT einarbeitet'));
             await goTo('#/hilfe/ki');
             await until(() => $('.lesen'));
-            seen.push(text('.lesen').includes('Claude Code. Am Mac'));
+            seen.push(text('.lesen').includes('Claude Code. Am Mac'), text('#m-chatgpt'), text('#m-claude'));
           };
           await read();
           await goTo('#/einstellungen/ki');
@@ -703,7 +750,49 @@ class AiTests(WindowBase):
           await until(() => text('.pruef')?.includes('Codex'));
           await read();
           return seen;""")
-        self.assertEqual(out, [True, True, False, True] + [True, False, True, True])
+        both = [True, "ChatGPT anmelden", "Claude anmelden"]
+        self.assertEqual(out, [True, True, False, *both, True, False, True, *both])
+
+
+class VersionTests(WindowBase):
+    """Das Fenster am Mac zeigt die Seiten der NAS. Eine von beiden ist schon weiter."""
+    ANSWER = """const { loadInfo } = await import('./zustand.js'), { reload } = await import('./app.js'), real = globalThis.fetch;
+      let change = (info) => info, loads = 0;
+      globalThis.fetch = async (path, ...rest) => {
+        const answer = await real(path, ...rest);
+        return path === '/api/app' ? new Response(JSON.stringify(change(await answer.json())), { headers: answer.headers }) : answer;
+      };
+      location.reload = () => { loads += 1; };
+      const other = (info) => ({ ...info, version: '99.0.0' });"""
+
+    def test_another_version_loads_its_own_pages(self):
+        out = self.window(self.ANSWER + """await reload();
+          const seen = [loads];
+          change = other;
+          reload();
+          await until(() => loads);
+          return [...seen, loads];""")
+        self.assertEqual(out, [0, 1])
+
+    def test_nothing_typed_gets_lost(self):
+        out = self.window(self.ANSWER + """type('.fragefeld', 'Wann war das Dach dran?');
+          change = other;
+          await reload();
+          return [loads, $('.fragefeld').value];""", "#/fragen")
+        self.assertEqual(out, [0, "Wann war das Dach dran?"])
+
+    def test_a_core_that_knows_only_claude(self):
+        """Die NAS läuft noch mit 1.3.0: Sie nennt keine KI, nur den Pfad zu Claude Code."""
+        out = self.window(self.ANSWER + """const seen = [];
+          for (const claude of ['/usr/bin/claude', '']) {
+            change = ({ ki, ...info }) => ({ ...info, claude });
+            await loadInfo();
+            await goTo('#/pflege');
+            await goTo('#/fragen');
+            seen.push(Boolean($('.fragefeld')), text('#tafel').includes('Claude Code fehlt'));
+          }
+          return seen;""")
+        self.assertEqual(out, [True, False, False, True])
 
 
 class ChoiceTests(WindowBase):

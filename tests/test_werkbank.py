@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unicodedata
 import unittest
+import zipfile
 from pathlib import Path
 
 from tests.helpers import make_vault
@@ -30,9 +31,9 @@ class Base(unittest.TestCase):
         self.root, self.home = make_vault(self.base / "ablage", FILES), self.base / "daten"
         self.bench = self.open()
 
-    def open(self, level="bearbeiten", brain="Haus", hidden=("Privat/", "*.geheim.md"), calls=600, stop=None):
-        return werkbank.Bench({"root": str(self.root), "brain": brain, "level": level, "hidden": list(hidden), "calls": calls,
-                               "home": str(self.home), "vault": "ablage"}, stop)
+    def open(self, level="bearbeiten", brain="Haus", hidden=("Privat/", "*.geheim.md"), needs=(), calls=600, stop=None):
+        return werkbank.Bench({"root": str(self.root), "brain": brain, "level": level, "hidden": list(hidden), "needs": list(needs),
+                               "calls": calls, "home": str(self.home), "vault": "ablage"}, stop)
 
     def call(self, name, **args):
         """(Text der Antwort, ging es schief?)"""
@@ -87,6 +88,32 @@ class ReadTests(Base):
         self.assertNotRegex(self.good("auflisten") + self.good("auflisten", muster="*") + self.good("auflisten", ordner="wiki"), "Privat|geheim|versteckt|git")
         self.assertEqual(self.good("suchen", text="geheim"), "Nichts gefunden.")
 
+    def test_what_was_handed_in_is_open(self):
+        """Die Ausnahme gilt für genau diese Datei, nicht für alles, was dieselbe Regel sperrt."""
+        self.bench = self.open(hidden=("raw/", "Privat/"), needs=("Haus/raw/beleg.md",))
+        self.assertIn("Ofenbauer", self.good("lesen", seite="raw/beleg.md"))
+        for path in ("raw/bild.png", "raw/daten.bin", "Privat/tagebuch.md"):
+            self.locked("lesen", seite=path)
+        self.locked("auflisten", ordner="raw")
+        self.assertNotIn("raw", self.good("auflisten"))
+        self.locked("schreiben", seite="raw/beleg.md", inhalt="x")
+
+    def test_a_folder_without_slash_is_closed_too(self):
+        for rule in ("Privat", "Haus/Privat", "**/privat/**"):
+            self.bench = self.open(hidden=(rule,))
+            self.locked("lesen", seite="Privat/tagebuch.md")
+
+    def test_a_broken_file_does_not_end_the_run(self):
+        whole = io.BytesIO()
+        with zipfile.ZipFile(whole, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", "<w>" + "".join(f"<p>{n * 7919}</p>" for n in range(500)) + "</w>")
+        data = bytearray(whole.getvalue())
+        data[300:812] = bytes(512)
+        (self.root / "Haus/raw/kaputt.docx").write_bytes(data)
+        self.bad("ließ sich nicht lesen", "lesen", seite="raw/kaputt.docx")
+        self.bad("Versuch es anders", "suchen", text="(" * 5000 + ")" * 5000, regex=True)
+        self.good("lesen", seite="wiki/start.md")
+
     def test_links_are_not_followed(self):
         os.symlink(self.root / "Garten", self.root / "Haus/wiki/garten")
         os.symlink("/etc/passwd", self.root / "Haus/wiki/pw.md")
@@ -117,10 +144,26 @@ class ReadTests(Base):
         self.assertEqual(got, lines)
         self.bad("hat 1000 Zeilen", "lesen", seite="wiki/lang.md", ab=1001)
         self.bad("hat 1000 Zeilen", "lesen", seite="wiki/lang.md", ab=0)
-        (self.root / "Haus/wiki/breit.md").write_text("y" * 50_000 + "\nEnde\n", encoding="utf-8")
-        text = self.good("lesen", seite="wiki/breit.md")
-        self.assertIn("Ende", text)
-        self.assertIn("gekürzt: 1.", text)
+
+    def test_one_very_long_line(self):
+        """Mitschnitte und Diktate sind oft eine einzige Zeile. Auch die muss sich ganz lesen lassen."""
+        words = " ".join(f"Wort{n}" for n in range(8000)) + " Schlusssatz"
+        for path, level in (("Haus/raw/mitschnitt.txt", "bearbeiten"), ("Haus/wiki/lang.md", "lesen")):
+            self.bench = self.open(level)
+            (self.root / path).write_text(f"Anfang\n{words}\nEnde\n", encoding="utf-8")
+            got, start = "", 1
+            while start:
+                body, more, note = self.good("lesen", seite=path.removeprefix("Haus/"), ab=start).partition("\n(Zeile ")
+                got += body
+                start = int(note.split("ab=")[1].split(".")[0]) if more else 0
+            self.assertEqual(got.replace("\n", ""), f"Anfang{words}Ende", path)
+            for wanted in ("Wort4711 ", "Schlusssatz"):
+                place, _, text = self.good("suchen", text=wanted, ordner=path.split("/")[1]).partition(": ")
+                self.assertIn(wanted, text)
+                self.assertLess(len(text), 350)
+                self.assertIn(wanted, self.good("lesen", seite=place.rpartition(":")[0], ab=int(place.rpartition(":")[2])).split("\n")[0])
+        (self.root / "Haus/raw/dicht.txt").write_text("y" * 50_000, encoding="utf-8")        # ohne jedes Leerzeichen
+        self.assertEqual(len(self.good("lesen", seite="raw/dicht.txt").partition("\n(Zeile")[0].replace("\n", "")), 5 * werkbank.LINE_MAX)
 
     def test_other_kinds(self):
         self.assertEqual(self.bench.call("lesen", {"seite": "raw/bild.png"})[0][0]["mimeType"], "image/png")
@@ -215,6 +258,36 @@ class WriteTests(Base):
         self.good("aendern", seite="wiki/lang.md", alt="Zeile 5 ", neu="Zeile fünf ")
         self.bad("kennst du erst", "schreiben", seite="wiki/lang.md", inhalt="kurz")
 
+    def test_a_long_paragraph_does_not_get_lost(self):
+        """Ein Absatz ist in Markdown eine Zeile. Wer sie nur gekürzt gesehen hat, würde beim Ersetzen den Rest wegwerfen."""
+        paragraph = "Satz mit Inhalt. " * 600
+        (self.root / "Haus/wiki/absatz.md").write_text(f"# A\n\n{paragraph}\n\nEnde\n", encoding="utf-8")
+        self.assertIn(paragraph, self.good("lesen", seite="wiki/absatz.md"))
+        self.good("schreiben", seite="wiki/absatz.md", inhalt=f"# B\n\n{paragraph}\n")
+        (self.root / "Haus/wiki/riesig.md").write_text("# A\n" + "z" * (werkbank.OUT_MAX + 1) + "\nEnde\n", encoding="utf-8")
+        self.good("lesen", seite="wiki/riesig.md")
+        self.assertIn("ist zu lang", self.good("lesen", seite="wiki/riesig.md", ab=2))
+        self.good("lesen", seite="wiki/riesig.md", ab=3)
+        self.bad("kennst du erst 1 von 4 Zeilen", "schreiben", seite="wiki/riesig.md", inhalt="kurz")
+        self.good("aendern", seite="wiki/riesig.md", alt="Ende", neu="Schluss")
+
+    def test_folders_have_one_spelling(self):
+        """Auf dem Mac ist „Quellen“ derselbe Ordner wie „quellen“, auf der NAS entstünde ein zweiter."""
+        make_vault(self.root, {"Haus/wiki/Quellen/a.md": "# A\n"})
+        self.assertEqual(self.good("schreiben", seite="Wiki/quellen/neu.md", inhalt="x"), "Angelegt: wiki/Quellen/neu.md")
+        self.bad("Lies .* zuerst", "schreiben", seite="wiki/quellen/A.md", inhalt="x")
+        self.assertEqual(sorted(p.name for p in (self.root / "Haus").glob("[Ww]iki")), ["wiki"])
+        self.assertEqual(sorted(p.name for p in (self.root / "Haus/wiki").glob("[Qq]*")), ["Quellen"])
+
+    def test_no_rules_in_the_wiki(self):
+        """Eine CLAUDE.md in wiki/ läse Claude Code beim nächsten Mal als Anweisung. Eine Seite über Claude darf es geben."""
+        make_vault(self.root, {"Haus/wiki/werkzeuge/claude.md": "# Claude\n", "Haus/wiki/alt/CLAUDE.md": "# Alt\n"})
+        for path in ("wiki/CLAUDE.md", "wiki/technik/AGENTS.md", "wiki/technik/Agents.md", "wiki/claude.local.md", "wiki/alt/CLAUDE.md"):
+            self.call("lesen", seite=path)
+            self.locked("schreiben", seite=path, inhalt="x")
+        self.good("lesen", seite="wiki/werkzeuge/claude.md")
+        self.good("aendern", seite="wiki/werkzeuge/claude.md", alt="# Claude", neu="# Claude Code")
+
     def test_someone_else_was_there(self):
         self.good("lesen", seite="wiki/start.md")
         (self.root / "Haus/wiki/start.md").write_text("# Von Hand, Alt.\n", encoding="utf-8")
@@ -307,8 +380,8 @@ class TalkTests(Base):
     def test_as_its_own_program(self):
         """So, wie Codex sie startet: mit fast leerer Umgebung. Auf SIGTERM hört sie nicht mitten im Schreiben auf."""
         place = codex._workplace(self.home)
-        job = {"root": str(self.root), "brain": "Haus", "level": "bearbeiten", "hidden": [], "calls": 9, "home": str(self.home), "vault": "ablage",
-               "umgebung": {"THEBRAIN_ORT": "nas"}}
+        job = {"root": str(self.root), "brain": "Haus", "level": "bearbeiten", "hidden": [], "needs": [], "calls": 9, "home": str(self.home),
+               "vault": "ablage", "umgebung": {"THEBRAIN_ORT": "nas"}}
         file = codex._write_json(place / "auftrag.json", job)
         proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from thebrain.werkbank import main; main(sys.argv[2])",
                                  str(Path(werkbank.__file__).resolve().parent.parent), file], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={})

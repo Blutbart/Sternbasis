@@ -99,11 +99,18 @@ class AskTests(Base):
         FakeEnv(self, THEBRAIN_CODEX=self.path)
         self.assertEqual(codex.locate(self.home), self.path)
 
+    def test_the_version_needs_no_secrets(self):
+        seen = {}
+        self.assertEqual(codex.version(self.path, lambda args, text, env: seen.update(env) or (0, "codex-cli 0.180.0")), "0.180.0")
+        self.assertFalse(set(codex.SECRET) & set(seen))
+
     def test_reasons(self):
         for text, reason in (("unexpected status 401 Unauthorized: Incorrect API key", "login"), ("Error: Not logged in. Run `codex login`", "login"),
                              ("Your access token could not be refreshed. Please sign in again.", "login"), ("You’ve hit your usage limit.", "limit"),
                              ("The model does not exist", "model"), ("unexpected status 503: overloaded", "busy"),
-                             ("stream disconnected before completion", "offline"), ("etwas anderes", "")):
+                             ("We’re currently experiencing high demand, which may cause temporary errors.", "busy"),
+                             ("workspace routing discovery failed", "offline"), ("stream disconnected before completion", "offline"),
+                             ("Your refresh token was revoked. Please log out and sign in again.", "login"), ("etwas anderes", "")):
             self.assertEqual(codex.explain(text)[0], reason, text)
         on_nas(self)
         self.assertIn("Ist die NAS online?", codex.explain("Connection failed")[1])
@@ -164,7 +171,7 @@ class RunTests(Base):
         self.assertEqual((self.root / "Haus/wiki/start.md").read_text(encoding="utf-8"), "# Start\n\nNeu.\n")
         self.assertEqual((self.root / "Haus/raw/beleg.md").read_text(encoding="utf-8"), "Original\n")
         self.assertEqual([(e["name"], e["target"]) for e in events if e["kind"] == "tool"],
-                         [("Read", "wiki/start.md"), ("Edit", "wiki/start.md"), ("Write", "raw/beleg.md"), ("Grep", "gibt es nicht (")])
+                         [*[("Read", "wiki/start.md")] * 2, ("Edit", "wiki/start.md"), ("Write", "raw/beleg.md"), ("Grep", "gibt es nicht (")])
         self.assertEqual([e["text"] for e in events if e["kind"] == "text"], ["Ich lese."])
         self.assertEqual(events[-1]["answer"], {"ok": True})
         self.assertEqual(events[-1]["denials"], [{"tool": "Write", "target": "raw/beleg.md"}, {"tool": "tool_call", "target": "exec_command"}])
@@ -210,6 +217,29 @@ class RunTests(Base):
             self.assertEqual({p.name for p in self.workplaces()}, {"belegt", place.name})
         self.assertEqual(stat.S_IMODE(place.stat().st_mode), 0o700)
         codex._clear(place)
+
+    def test_after_a_crash_the_old_run_writes_nothing(self):
+        """Die App stürzt ab und startet neu. Codex von damals lebt vielleicht noch und denkt gerade nach."""
+        codex.end_old(self.home)        # beim allerersten Start gibt es den Ordner noch nicht
+        old = self.home / "codex" / "lauf" / "alt"
+        old.mkdir(parents=True)
+        place = codex._workplace(self.home)
+        make = lambda folder: werkbank.Bench({"root": str(self.root), "brain": "Haus", "level": "bearbeiten", "hidden": [], "needs": [], "calls": 9,
+                                              "home": str(self.home), "vault": "ablage"}, folder / werkbank.STOP)
+        old.mkdir(exist_ok=True)
+        left, current = make(old), make(place)
+        codex.end_old(self.home)
+        self.assertTrue(left.call("schreiben", {"seite": "wiki/neu.md", "inhalt": "x"})[1])
+        self.assertFalse(current.call("schreiben", {"seite": "wiki/neu.md", "inhalt": "x"})[1])
+        codex._clear(place)
+
+    def test_one_file_is_an_exception(self):
+        """„Neues hineingeben“ öffnet genau diese Datei, und nichts, was nur dieselbe Regel sperrt."""
+        (self.root / "Haus/raw/arztbrief.md").write_text("Geheim\n", encoding="utf-8")
+        self.script(*({"call": ["lesen", {"seite": f"raw/{name}.md"}]} for name in ("beleg", "arztbrief")), {"answer": {"ok": True}})
+        events = self.run_order(self.order(hidden=("raw/",), needs=("Haus/raw/beleg.md",)))
+        self.assertEqual([e["target"] for e in events if e["kind"] == "tool"], ["raw/beleg.md"])
+        self.assertEqual(events[-1]["denials"], [{"tool": "Read", "target": "raw/arztbrief.md"}])
 
 
 class ReaderTests(unittest.TestCase):
@@ -280,7 +310,9 @@ class SignInTests(Base):
         self.confirm.touch()
         for text, words in (("Error logging in with device code: device auth timed out after 15 minutes", "Der Code ist abgelaufen."),
                             ("Error: device code login is not enabled for this Codex server.", "Sicherheitseinstellungen von ChatGPT"),
-                            ("error sending request for url", "Keine Verbindung zu ChatGPT."), ("Was ist das?", "nicht geklappt. (Was ist das?)")):
+                            ("error sending request for url", "Keine Verbindung zu ChatGPT."), ("Was ist das?", "nicht geklappt. (Was ist das?)"),
+                            ("https://auth.openai.com/oauth/authorize?x=true On a remote machine? Use `codex login --device-auth` instead. "
+                             "Error logging in: Sign-in failed: User denied", "nicht geklappt. (Sign-in failed: User denied)")):
             FakeEnv(self, FAKE_CODEX_LOGIN=text)
             self.sign_in.start(self.home, self.path, True)
             self.assertIn(words, self.until(lambda s: not s["laeuft"])["fehler"])

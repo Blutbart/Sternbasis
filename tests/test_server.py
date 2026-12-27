@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,21 @@ class StartTests(ApiBase):
             self.addCleanup(srv.server_close)   # Er lauscht schon, nimmt aber noch nichts an: Alle müssen warten können.
             for _ in range(40):
                 self.addCleanup(socket.create_connection(srv.server_address[:2], timeout=2).close)
+
+
+class NonsenseTests(ServerBase):
+    def test_a_request_nobody_can_read(self):
+        """Suchprogramme im Heimnetz schicken allerlei. Das gibt eine Zeile im Protokoll und keinen Absturz im Faden."""
+        port = self.open(server.make_device_server(self.home, self.services, 0, "127.0.0.1"))
+        with mock.patch.object(threading, "excepthook") as crashed, mock.patch.object(socketserver.BaseServer, "handle_error") as failed:
+            for raw in (b"QUATSCH\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n", b"\x16\x03\x01\x02\r\n\r\n", b"GET " + b"/" * 70_000 + b"\r\n\r\n"):
+                with self.assertLogs("thebrain", "INFO") as said, socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+                    c.sendall(raw)
+                    self.assertTrue(c.recv(100))
+                    while c.recv(4096):
+                        pass
+                self.assertRegex(said.output[0], "INFO:thebrain:[45]\\d\\d ")
+        self.assertFalse(crashed.called or failed.called)
 
 
 class AnswerTests(ServerBase):

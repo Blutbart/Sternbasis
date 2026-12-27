@@ -5,6 +5,7 @@ Fällt das Laufwerk dabei weg, kommt DriveGone (laufwerk.py) und nie eine halbe 
 import fnmatch
 import hashlib
 import os
+import re
 import stat
 import unicodedata
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from typing import Sequence
 
 from .laufwerk import Reading
 
+_WILD = re.compile(r"[*?\[]")
 ASSET_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")
 
 
@@ -38,37 +40,52 @@ def _nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-def is_path(rule: str) -> bool:
-    """Gilt die Regel ab dem eingebundenen Ordner? Ein Schrägstrich vorn oder in der Mitte genügt, wie in einer .gitignore."""
-    return "/" in rule.rstrip("/")
+def read_rule(rule: str) -> "tuple | None":
+    """Ein Eintrag aus „Nicht einlesen“ als (Teile, nur Ordner?), None ohne Inhalt. Die Schreibweise ist die einer .gitignore, nur
+    ein Schrägstrich in der Mitte bindet nicht an den Anfang: Lieber ist etwas zu viel ausgeschlossen als zu wenig.
+
+    „/pfad/“ = nur ab dem eingebundenen Ordner, „name“ und „pfad/name“ = überall, mit „/“ am Ende nur Ordner. In den Teilen steht
+    „**“ für beliebig viele Ordner, * ? und [ ] gelten innerhalb eines Namens."""
+    rule = _nfc(rule.strip())
+    parts, only = [p for p in rule.split("/") if p not in ("", ".")], rule.endswith("/")
+    if not parts:
+        return None
+    while len(parts) > 1 and parts[-1] == "**":
+        parts, only = parts[:-1], True
+    return (parts if rule.startswith("/") or parts[0] == "**" else ["**", *parts]), only
 
 
-def _split_rules(exclude: Sequence[str]):
-    paths, dir_names, file_patterns = set(), set(), []
-    for rule in exclude:
-        if is_path(rule):
-            paths.add(_nfc(rule.strip("/")))
-        elif rule.endswith("/"):
-            dir_names.add(_nfc(rule.rstrip("/")))
-        elif rule:
-            file_patterns.append(_nfc(rule))
-    return paths, dir_names, file_patterns
+def fits(name: str, wanted: str) -> bool:
+    """Ein Ordner darf auch wirklich „Notizen [alt]“ heißen."""
+    return name == wanted or fnmatch.fnmatchcase(name, wanted)
+
+
+def _along(parts: list, rule: list) -> bool:
+    """Passt die Regel auf diesen Pfad oder auf einen Ordner darüber?"""
+    if not rule:
+        return True
+    if rule[0] == "**":
+        return any(_along(parts[k:], rule[1:]) for k in range(len(parts) + 1))
+    return bool(parts) and fits(parts[0], rule[0]) and _along(parts[1:], rule[1:])
 
 
 def rule_matcher(rules: Sequence[str]):
-    """Prüffunktion für Pfade im Ordner nach der Schreibweise der Ausschlüsse (auch für ausgeblendete Funde):
-    „/pfad/“ oder „ordner/pfad“ = ab dem eingebundenen Ordner, „name/“ = Ordnername überall, sonst Muster für den Dateinamen."""
-    paths, dir_names, patterns = _split_rules([_nfc(r.strip()) for r in rules if isinstance(r, str)])
+    """Prüffunktion für Pfade im eingebundenen Ordner nach den Einträgen von „Nicht einlesen“, siehe read_rule. Ein Ordner endet
+    dabei mit „/“. Was in einem ausgeschlossenen Ordner liegt, ist es auch."""
+    folders, names, other = set(), set(), []
+    for rule in rules:
+        parts, only = isinstance(rule, str) and read_rule(rule) or ([], False)
+        if len(parts) == 2 and parts[0] == "**" and not _WILD.search(parts[1]):
+            (folders if only else names).add(parts[1])      # fast alle Einträge sehen so aus, und es gibt sehr viele Dateien
+        elif parts:
+            other.append((parts, only))
 
     def match(rel: str) -> bool:
         parts = _nfc(rel).split("/")
         dirs = parts[:-1]
-        if any(d in dir_names for d in dirs):
+        if not (folders.isdisjoint(dirs) and names.isdisjoint(parts)):
             return True
-        for k in range(1, len(parts) + 1):
-            if "/".join(parts[:k]) in paths:
-                return True
-        return any(fnmatch.fnmatchcase(parts[-1], p) for p in patterns)
+        return any(_along(dirs if only or not parts[-1] else parts, rule) for rule, only in other)
     return match
 
 
@@ -95,12 +112,12 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
     root = Path(root)
     if not root.is_dir():
         raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
-    paths, dir_names, patterns = _split_rules(exclude)
+    hidden = rule_matcher(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
     notes, assets, originals, skipped, disk_paths, stats = [], [], [], [], {}, {}
     reading, start = Reading(root), None
     if top:
-        start = None if rule_matcher(exclude)(f"{top}/") else _inner_folder(reading, top)
+        start = None if hidden(f"{top}/") else _inner_folder(reading, top)
         if start is None:
             return ScanResult()
 
@@ -111,7 +128,7 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
         kept = []
         for d in sorted(dirnames):
             rel = f"{rel_dir}/{_nfc(d)}" if rel_dir else _nfc(d)
-            if _nfc(d) in dir_names or rel in paths:
+            if hidden(rel + "/"):
                 continue
             full = os.path.join(dirpath, d)
             if os.path.islink(full):
@@ -123,7 +140,7 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
         for f in sorted(filenames):
             nf = _nfc(f)
             rel = f"{rel_dir}/{nf}" if rel_dir else nf
-            if rel in extra or rel in paths or any(fnmatch.fnmatchcase(nf, p) for p in patterns):
+            if rel in extra or hidden(rel):
                 continue
             if f.endswith(".icloud"):
                 skipped.append((rel, "icloud-platzhalter"))

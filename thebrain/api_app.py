@@ -16,9 +16,13 @@ NO_LIMIT = (float("inf"), float("inf"))
 # --- Einstellungen der App ------------------------------------------------------------------------------------------
 @route("PUT", "/api/settings")
 def settings_save(c: Call) -> dict:
-    return settings.save(c.home, c.body)
+    out = settings.save(c.home, c.body)
+    if out["ki"] != "chatgpt":
+        ki.sign_in.stop()       # sonst wartete die Anmeldung unsichtbar weiter
+    return out
 
 
+@route("POST", "/api/claude/check")     # so fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
 @route("POST", "/api/ki/check")
 def ki_check(c: Call) -> dict:
     """Liegt das Programm der gewählten KI bereit, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?
@@ -37,6 +41,7 @@ def ki_check(c: Call) -> dict:
     return {**out, "angemeldet": ai.signed_in(c.home, path)}
 
 
+@route("POST", "/api/claude/try")
 @route("POST", "/api/ki/try")
 def ki_try(c: Call) -> dict:
     """Stellt der KI eine winzige Frage und meldet, ob eine Antwort kam."""

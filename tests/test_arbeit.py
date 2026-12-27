@@ -207,6 +207,27 @@ class ResultTests(WorkBase):
         self.assertEqual(got["seiten"], [])
         self.assertTrue(got["pruefung"]["ok"])
 
+    def test_moves_keep_out_of_what_is_not_read_in(self):
+        """Lesen darf die KI eine gesperrte Seite nicht. Über das Verschieben käme sie sonst trotzdem ans Licht."""
+        make_vault(self.root, {"Haus/wiki/Privat/tagebuch.md": "# Geheim\n"})
+        config.update_vault(self.home, "ablage", {"exclude": ["Privat/"]})
+        run = self.run_steps(answer(verschieben=[
+            {"von": "wiki/Privat/tagebuch.md", "nach": "wiki/offen.md", "warum": "x"},
+            {"von": "wiki/privat/tagebuch.md", "nach": "wiki/offen.md", "warum": "x"},
+            {"von": "wiki/technik/ofen.md", "nach": "wiki/Privat/ofen.md", "warum": "x"}]))
+        got = run["meta"]["ergebnis"]
+        self.assertEqual((got["verschoben"], [m["grund"] for m in got["nicht_verschoben"]]), ([], ["Das steht unter „Nicht einlesen“."] * 3))
+        self.assertTrue((self.root / "Haus/wiki/Privat/tagebuch.md").is_file() and (self.root / "Haus/wiki/technik/ofen.md").is_file())
+        self.assertTrue(got["pruefung"]["ok"])
+
+    def test_moves_into_the_folder_that_is_there(self):
+        """Der Auftrag nennt wiki/archiv. Heißt der Ordner „Archiv“, soll auf der NAS kein zweiter entstehen."""
+        make_vault(self.root, {"Haus/wiki/Archiv/alt.md": "# Alt\n"})
+        run = self.run_steps(answer(verschieben=[{"von": "wiki/technik/ofen.md", "nach": "wiki/archiv/technik/ofen.md", "warum": "alt"}]))
+        self.assertEqual(run["meta"]["ergebnis"]["verschoben"],
+                         [{"von": "Haus/wiki/technik/ofen.md", "nach": "Haus/wiki/Archiv/technik/ofen.md", "warum": "alt"}])
+        self.assertEqual([p.name for p in (self.root / "Haus/wiki").glob("[Aa]rchiv")], ["Archiv"])
+
     def test_finds_losses(self):
         """Claude kann das alles nicht, ein anderes Programm zur selben Zeit schon."""
         run = self.run_steps({"rm": "wiki/technik/boiler.md"}, {"write": ["raw/rechnung.pdf", "kaputt"]},

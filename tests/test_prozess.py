@@ -71,6 +71,16 @@ class StartTests(unittest.TestCase):
         with self.assertRaisesRegex(prozess.AiError, "Codex wurde abgebrochen"):
             prozess.talk(proc, "", 60, "Codex")
 
+    def test_talk_reports_a_stop(self):
+        """Codex und Claude Code fangen SIGTERM ab und enden mit 1 oder 143. Wer abbricht, soll keinen Fehler sehen."""
+        code = "import signal, sys\nsignal.signal(signal.SIGTERM, lambda *a: sys.exit(1))\nprint('da', flush=True)\nsignal.pause()"
+        proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=True)
+        proc.stdout.read(1)
+        prozess.stop_group(proc)
+        with self.assertRaisesRegex(prozess.AiError, "Codex wurde abgebrochen"):
+            prozess.talk(proc, "", 60, "Codex")
+
 
 if __name__ == "__main__":
     unittest.main()

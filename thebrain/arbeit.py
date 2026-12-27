@@ -25,7 +25,7 @@ from pathlib import Path
 from . import auftraege, backup, comments, config, einlesen, ki, laufwerk, prozess, pruefung, runs, settings, trash
 from . import vaultwrite as vw
 from .pruefung import join, key
-from .scan import rule_matcher
+from .scan import disk_name, rule_matcher
 
 TITLES = {"pflege": "Wochenlauf", "eingang": "Neues einarbeiten", "antwort": "Antwort eintragen",
           "uebernehmen": "Ins Brain übernehmen"}
@@ -54,7 +54,6 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
     ai, stored = ki.chosen(home), settings.load(home)
     path = ai.locate(home)
     exclude, made = config.effective_exclude(vault), []
-    shown = [rule for rule in exclude if not any(map(rule_matcher([rule]), needs))]
 
     def save_first():
         with _files:
@@ -75,7 +74,7 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
                 _again(reindex, vault.id)
 
     try:
-        order = prozess.Order("bearbeiten", str(root), vault.id, brain, tuple(shown), turns=TURNS.get(kind, TURNS_OTHER),
+        order = prozess.Order("bearbeiten", str(root), vault.id, brain, tuple(exclude), tuple(needs), turns=TURNS.get(kind, TURNS_OTHER),
                               schema=auftraege.WORK_SCHEMA, model=ki.model(stored, "care"))
         run = runs.start(home, clock, ai, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
                          kind=kind, order=order, minutes=stored["run_minutes"], before=save_first, after=check,
@@ -229,17 +228,32 @@ def _asked(reading: laufwerk.Reading, rel: str, e: Exception) -> str:
     return CHANGED_SINCE if isinstance(e, vw.WriteConflict) else laufwerk.sentence(e)[:300]
 
 
+def _as_on_disk(reading: laufwerk.Reading, rel: str) -> str:
+    """Derselbe Pfad, aber mit den Namen vorhandener Ordner: „wiki/archiv“ ist „wiki/Archiv“, auch auf der NAS."""
+    *folders, name = rel.split("/")
+    done = []
+    for part in folders:
+        found = disk_name(reading, os.path.join(reading.root, *done), part, same=key)
+        if found is None:
+            break
+        done.append(unicodedata.normalize("NFC", found))
+    return "/".join([*done, *folders[len(done):], name])
+
+
 def _move(reading: laufwerk.Reading, vault, brain: str, wiki: str, wanted, saved, touched) -> tuple:
     """Verschiebt, was die KI nennt. Liefert ({Pfad jetzt: Pfad vorher}, {Pfad jetzt: warum}, abgelehnt). Was ein früherer
     Versuch schon verschoben hat, zählt mit."""
     root, came, why, refused = Path(vault.path), {}, {}, []
+    hidden = rule_matcher([key(r) for r in config.effective_exclude(vault)])
     names = {key(p): p for p in [*touched, *saved]}      # so heißen die Seiten wirklich, die KI schreibt sie manchmal anders
     for item in wanted:
         old, new = (_page(brain, wiki, item.get(k)) for k in ("von", "nach"))
-        old = names.get(key(old), old)
+        old, new = names.get(key(old), old), _as_on_disk(reading, new)
         try:
             if not (old.startswith(wiki + "/") and new.startswith(wiki + "/")):
                 raise ValueError("Verschoben wird nur innerhalb von wiki.")
+            if hidden(key(old)) or hidden(key(new)):        # sonst käme eine gesperrte Seite so ans Licht
+                raise ValueError("Das steht unter „Nicht einlesen“.")
             if trash.is_protected(old) or trash.is_protected(new):
                 raise ValueError("Die Grundseiten bleiben, wo sie sind.")
             if _there(reading, old):

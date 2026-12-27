@@ -1,7 +1,7 @@
 // Listen in der Tafel: ein Bereich, alle Seiten, Quellen, Originale und Archiv.
 import { $$, ago, basename, button, h, notify, plural, post, show, today } from './basis.js';
 import { areaColor } from './farben.js';
-import { ai, app, findPage, go, inVault, isBrain, isDevice, originalHref, pageHref, pages, runHref } from './zustand.js';
+import { ai, app, busyAi, findPage, go, inVault, isBrain, isDevice, originalHref, pageHref, pages, runHref } from './zustand.js';
 
 const ORDERS = [
   ['neu', 'Neueste', (a, b) => b.updated - a.updated],
@@ -111,5 +111,5 @@ export function openShelf(room, { name }) {
 export async function workOn() {
   const { run, wartet } = await post(inVault('inbox/work'), { brain: app.brain.id });
   if (run) go(runHref(run.id));
-  else notify(wartet ? `${ai()} arbeitet gerade. Das Neue kommt gleich danach dran.` : 'Es ist schon alles eingearbeitet.');
+  else notify(wartet ? `${busyAi()} arbeitet gerade. Das Neue kommt gleich danach dran.` : 'Es ist schon alles eingearbeitet.');
 }

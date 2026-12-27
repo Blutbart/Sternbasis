@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
-from . import (__version__, backup, brains, care, comments, config, einarbeiten, einlesen, ki, laufwerk, ort, pdftext,
+from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, ki, laufwerk, ort, pdftext,
                pflege, prozess, runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .graph import LinkIndex
@@ -269,7 +269,8 @@ def app_view(c: Call) -> dict:
     if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
         out.update(notstand=_oldest_read(c, vaults), nas_grund=c.services.nas.refused)
     if not c.device:
-        out.update(settings=settings.load(c.home), trash=c.services.trash is not None)
+        out.update(settings=settings.load(c.home), trash=c.services.trash is not None,
+                   claude=claude_code.known(c.home))    # fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
         if ort.on_nas():
             out.update(ruht=pflege.resting(c.home))
             if out["ki"]["id"] == "claude":     # ChatGPT meldet sich ohne Schlüssel an
@@ -280,7 +281,7 @@ def app_view(c: Call) -> dict:
 def _running(run) -> dict:
     s = run.spec
     page = lambda rel: posixpath.splitext(f"{s['brain']}/{rel}" if s["brain"] not in ("", brains.FOLDER) else rel)[0]
-    return {"id": run.id, "vault": s["vault"], "brain": s["brain"], "kind": s["kind"], "title": s["title"],
+    return {"id": run.id, "vault": s["vault"], "brain": s["brain"], "kind": s["kind"], "title": s["title"], "ki": s["ki"],
             "started": run.started.isoformat(timespec="seconds"), "checking": run.status != "running",
             "step": runs.step(run.events), "read": [page(p) for p in run.read[-200:]],
             "changed": [page(p) for p in run.changed[-200:]]}
@@ -288,12 +289,13 @@ def _running(run) -> dict:
 
 @route("GET", "/api/pulse", device=True)
 def pulse(c: Call) -> dict:
-    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut die KI gerade?"""
+    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut die KI gerade? da: Das Programm der KI liegt bereit."""
     return {"vaults": {v.id: {**einlesen.progress(c.home, v.id), "reachable": einlesen.reachable(v.path)}
                        for v in c.vaults()},
             "runs": [_running(r) for r in runs.active() if c.sees(r.spec["vault"], r.spec["brain"])], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
             "waiting": [{"vault": w["vault"], "brain": w["brain"], "count": len(w["dateien"]), "grund": w["grund"]}
-                        for w in einarbeiten.waiting(c.home) if c.sees(w["vault"], w["brain"])]}
+                        for w in einarbeiten.waiting(c.home) if c.sees(w["vault"], w["brain"])],
+            **({} if c.device else {"da": ki.about(c.home)["da"]})}
 
 
 @route("PUT", "/api/state")

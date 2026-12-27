@@ -108,7 +108,7 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", alone: 
             prompt = auftraege.ask(today, question, whole, (old["frage"], old["antwort"]))
     else:
         prompt = auftraege.ask(today, question, whole)
-    order = prozess.Order("lesen", vault.path, vault.id, prefix.rstrip("/"), tuple(config.effective_exclude(vault)), alone, TURNS,
+    order = prozess.Order("lesen", vault.path, vault.id, prefix.rstrip("/"), tuple(config.effective_exclude(vault)), alone=alone, turns=TURNS,
                           model=ki.model(stored, "ask"), resume=resume)
 
     def keep(run):

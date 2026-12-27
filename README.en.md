@@ -72,7 +72,7 @@ This follows Andrej Karpathy's ["LLM Wiki"](https://gist.github.com/karpathy/442
 
 - Your pages stay in your folder. You can keep using them with any editor, even without the app.
 - Search index, backups and settings are kept on your Mac in `~/Library/Application Support/The Brain 2.0`.
-- When you ask a question or start a run, the pages it needs go through your own account to the provider you chose: Anthropic for Claude, OpenAI for ChatGPT. Apart from that, the app only asks GitHub for a new version once a day, and you can switch that off.
+- When you ask a question or start a run, the pages it needs go through your own account to the provider you chose: Anthropic for Claude, OpenAI for ChatGPT. Once a day the app asks GitHub for a new version, and you can switch that off. Programs it fetches for the AI itself (Codex for ChatGPT, on the NAS also Claude Code) come from registry.npmjs.org. It sends nothing else to the internet.
 - The app stores no passwords. With Claude you sign in through Claude Code. With ChatGPT you sign in on OpenAI's page, and the sign-in stays on your Mac or NAS.
 - In the app's runs the AI executes no commands and does not search the internet. Originals and rules are locked.
 

@@ -81,12 +81,13 @@ def locate(home) -> str:
     if given():
         return given()
     if not laden.CODEX.ready(home):
-        raise AiError(f"Codex, das Programm für ChatGPT, fehlt noch. {laden.CODEX.problem}".rstrip())
+        coming = ort.wording("Die App lädt es gleich.", "Der Container lädt es gleich.")
+        raise AiError(f"Codex, das Programm für ChatGPT, fehlt noch. {laden.CODEX.problem or coming}")
     return str(laden.CODEX.place(home))
 
 
 def version(path: str, runner=prozess.default_runner) -> str:
-    code, out = runner([path, "--version"], None)
+    code, out = runner([path, "--version"], None, env=prozess.child_env(path, None, SECRET))
     m = _VERSION.search(out or "") if code == 0 else None
     return m.group(1) if m else ""
 
@@ -139,12 +140,13 @@ def sign_out(home, path: str, runner=prozess.default_runner) -> None:
 # Was Codex meldet → (Grund, Satz für den Menschen, vielleicht ein anderer für die NAS). Siehe claude_code.py.
 _REASONS = (
     ("login", re.compile(r"\b401\b|unauthorized|not logged in|codex login|refresh token|sign in again|log ?in again|token .{0,40}expired", re.I),
-     "ChatGPT ist nicht angemeldet, oder die Anmeldung ist abgelaufen. Unter Einstellungen → KI meldest du dich an."),
+     "ChatGPT ist nicht angemeldet, oder die Anmeldung gilt nicht mehr. Unter Einstellungen → KI meldest du dich neu an. Steht dort "
+     "noch „Angemeldet“, klick zuerst auf „Abmelden“."),
     ("limit", re.compile(r"usage limit|rate limit|\b429\b|quota", re.I), "Dein ChatGPT-Kontingent ist gerade aufgebraucht."),
     ("model", re.compile(r"model.{0,120}(?:does not exist|not supported|not available|not found)|model_not_found", re.I),
      "Dieses Modell gibt es mit deinem Konto nicht. Wähl unter Einstellungen → KI ein anderes."),
-    ("busy", re.compile(r"overloaded|at capacity|\b50[0234]\b", re.I), "ChatGPT ist gerade überlastet. Versuch es später noch einmal."),
-    ("offline", re.compile(r"connection failed|error sending request|reconnecting|dns|network|timed? ?out|stream disconnected", re.I),
+    ("busy", re.compile(r"overloaded|at capacity|high demand|\b50[0234]\b", re.I), "ChatGPT ist gerade überlastet. Versuch es später noch einmal."),
+    ("offline", re.compile(r"connection failed|error sending request|routing discovery failed|reconnecting|dns|network|timed? ?out|stream disconnected", re.I),
      "Keine Verbindung zu ChatGPT. Ist der Mac online?", "Keine Verbindung zu ChatGPT. Ist die NAS online?"),
 )
 
@@ -175,6 +177,17 @@ def _workplace(home) -> Path:
     _private(folder)
     (folder / "leer").mkdir()
     return folder
+
+
+def end_old(home) -> None:
+    """Beim Start: Stürzte die App mitten in einem Lauf ab, schreibt ein übrig gebliebenes Codex ab jetzt nichts mehr."""
+    with _lock:
+        old = [p for p in (Path(home) / "codex" / "lauf").glob("*") if p.is_dir() and p.name not in _mine]
+    for folder in old:
+        try:
+            (folder / werkbank.STOP).touch()
+        except OSError:
+            pass
 
 
 def _quiet(folder: Path) -> bool:
@@ -266,7 +279,7 @@ def begin(home, path: str, folder, prompt: str, order: prozess.Order, popen=subp
     place = _workplace(home)
     try:
         job = {"root": str(order.root or folder), "brain": order.brain, "level": order.level, "hidden": list(order.hidden),
-               "calls": (order.turns or 200) * CALLS_PER_TURN, "home": str(home), "vault": order.vault,
+               "needs": list(order.needs), "calls": (order.turns or 200) * CALLS_PER_TURN, "home": str(home), "vault": order.vault,
                "umgebung": {k: os.environ[k] for k in PASS_ON if k in os.environ}}
         bench = werkbank.Bench(job)
         start = ["-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from thebrain.werkbank import main; main(sys.argv[2])",
@@ -433,6 +446,7 @@ class SignIn:
 
 
 def _sign_in_error(text: str) -> str:
+    text = text.rpartition("Error logging in:")[2] or text      # davor stehen der Link und Tipps fürs Terminal
     if re.search(r"expired|auth timed out", text, re.I):
         return "Der Code ist abgelaufen. Fang noch einmal an."
     if re.search(r"device code login is not enabled", text, re.I):

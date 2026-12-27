@@ -17,9 +17,11 @@ import platform
 import shutil
 import tarfile
 import threading
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import config, ort
 
@@ -146,10 +148,15 @@ def keep(home, done: threading.Event, wanted, fetch=urllib.request.urlopen, mach
                 log.info("%s %s liegt bereit: %s", program.title, program.version, program.load(home, machine, fetch))
                 program.problem, whole, failed = "", program, None
             except (OSError, tarfile.TarError, KeyError, EOFError) as e:
-                log.error("%s ließ sich nicht laden: %s", program.title, e)
-                program.problem = (ort.wording("Die App", "Der Container") + f" konnte es nicht laden: {str(e).rstrip('.')}. "
-                                   + ort.wording("Sie", "Er") + " versucht es weiter.")
-                failed, again = program, AGAIN[min(tries, len(AGAIN) - 1)]
-                tries += 1
+                who, again_who = ort.wording("Die App", "Der Container"), ort.wording("Sie", "Er")
+                if offline := isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError):
+                    program.problem = f"{who} erreicht {urlsplit(program.url).hostname} gerade nicht. {again_who} versucht es jede Minute wieder."
+                else:
+                    program.problem = f"{who} konnte es nicht laden: {str(e).rstrip('.')}. {again_who} versucht es weiter."
+                if not (offline and failed is program):     # ohne Netz stünde sonst jede Minute dasselbe im Protokoll
+                    log.error("%s ließ sich nicht laden: %s", program.title, e)
+                # Ohne Verbindung kostet ein Versuch nichts. Alles andere hat vielleicht schon hundert Megabyte geladen.
+                failed, again = program, AGAIN[0 if offline else min(tries, len(AGAIN) - 1)]
+                tries += not offline
         done.wait(LOOK)
         again -= LOOK

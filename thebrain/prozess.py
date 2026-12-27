@@ -34,7 +34,8 @@ class Order:
     root: str = ""              # der eingebundene Ordner
     vault: str = ""             # seine Kennung
     brain: str = ""             # das Brain darin, "" = der ganze Ordner
-    hidden: tuple = ()          # Regeln aus „Nicht einlesen“, Schreibweise wie in config, ab dem eingebundenen Ordner
+    hidden: tuple = ()          # Regeln aus „Nicht einlesen“, Schreibweise siehe scan.read_rule
+    needs: tuple = ()           # Dateien, die es trotzdem lesen soll, ab dem eingebundenen Ordner
     alone: bool = False         # Regeldateien außerhalb des Brains bleiben ungelesen
     turns: int = 0              # Obergrenze an Schritten, 0 = keine
     schema: "dict | None" = None
@@ -113,7 +114,7 @@ def talk(proc, prompt: str, timeout: float, name: str) -> tuple:
         kill_group(proc)
         raise
     close_pipes(proc)
-    if proc.returncode is not None and proc.returncode < 0:
+    if getattr(proc, "stopped", False) or proc.returncode is not None and proc.returncode < 0:
         raise AiError(f"{name} wurde abgebrochen.")
     return out or b"", err or b""
 
@@ -157,6 +158,7 @@ def stop_group(proc, grace: float = KILL_GRACE) -> None:
     SIGTERM an die Gruppe sofort, SIGKILL nach grace Sekunden, falls dann noch jemand lebt."""
     if proc.pid == os.getpgid(0):
         return
+    proc.stopped = True         # Beide Programme fangen SIGTERM ab und enden danach mit einem gewöhnlichen Fehler.
 
     def send(sig):
         try:

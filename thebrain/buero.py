@@ -160,8 +160,7 @@ def text(path):
     try:
         with zipfile.ZipFile(path) as z:
             out = reader(z)
-    except (_Bad, OSError, ValueError, zipfile.BadZipFile, ElementTree.ParseError, RuntimeError, NotImplementedError,
-            EOFError, IndexError):
+    except Exception:  # noqa: BLE001 – die Datei kommt von außen, und beim Auspacken gibt es sehr viele Arten zu scheitern
         return None
     if not out.strip():
         return None

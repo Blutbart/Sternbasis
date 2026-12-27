@@ -1,7 +1,7 @@
 // Neues hineingeben: Dateien ablegen oder etwas aufschreiben. Das Original landet unverändert in raw/, die KI arbeitet es ein.
 import { $, api, basename, button, bytes, h, icon, notify, plural, post, shell, show, tellShell } from './basis.js';
 import { aiMissing } from './frage.js';
-import { ai, app, choose, draft, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
+import { ai, app, busyAi, choose, draft, go, inBrain, inVault, isBrain, isDevice, originalHref, remember, route, runHref } from './zustand.js';
 
 const LARGEST = 100 * 1024 * 1024; // dieselbe Grenze wie im Kern (eingang.py)
 const STATES = { liegt: 'liegt in raw', bekannt: 'lag schon in raw', kommt: 'wird abgelegt' };
@@ -120,7 +120,7 @@ export function openInbox(room, { alive }) {
     if (!paths.length) throw new Error('Leg zuerst etwas hinein.');
     const { run, wartet } = await post(url, { brain: id, paths });
     items.forEach((item) => { if (paths.includes(item.path)) item.done = true; });
-    notify(wartet ? `${ai()} arbeitet gerade. Das Neue kommt gleich danach dran.` : `${ai()} arbeitet es ein.`);
+    notify(wartet ? `${busyAi()} arbeitet gerade. Das Neue kommt gleich danach dran.` : `${ai()} arbeitet es ein.`);
     if (small) return void setTimeout(() => tellShell('closeCapture'), 900);
     if (run && alive()) go(runHref(run.id));
     else drawList();

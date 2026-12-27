@@ -202,6 +202,14 @@ class RunTests(unittest.TestCase):
         self.assertEqual((e["stdin"], e["argv"]), ("Auftrag", ["-p", *claude_code.args("bearbeiten", protect=sperren.WRITE)]))
 
 
+class OrderTests(unittest.TestCase):
+    def test_what_was_handed_in_is_open(self):
+        """Claude Code kennt keine Ausnahme für eine Datei. Es entfällt nur die Regel, die sie sperrt."""
+        order = prozess.Order("bearbeiten", brain="Haus", hidden=("Haus/raw/", "Privat/", "*.pdf"), needs=("Haus/raw/neu.md",))
+        self.assertEqual(claude_code._shown(order), ["Privat/", "*.pdf"])
+        self.assertEqual(claude_code._shown(prozess.Order(hidden=("raw/",))), ["raw/"])
+
+
 class ParseTests(unittest.TestCase):
     def test_parse_event_kinds(self):
         P = claude_code.parse_event

@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -161,6 +162,19 @@ class KeepingTests(Base):
         self.assertEqual(set(seen[:-1]), {"Der Container konnte es nicht laden: kein Netz. Er versucht es weiter."})
         self.assertEqual([line.split(":")[0] for line in said], ["ERROR", "ERROR", "INFO"])
         self.assertTrue(self.program.ready(self.home))
+
+    def test_without_a_network_it_tries_every_minute(self):
+        """Am Mac wartet jemand vor dem Bildschirm. Eine Stunde Pause nach einem Zug durch den Tunnel wäre zu lang."""
+        def fetch(url, timeout):
+            self.asked.append(url)
+            if len(self.asked) < 6:
+                raise urllib.error.URLError("[Errno -2] Name or service not known")
+            return self.fetch(url, timeout)
+        self.program.url = "https://registry.example/{0}/{1}"
+        seen, said = self.keep(lambda: self.program, fetch, 1 + 5 * 60 // laden.LOOK)
+        self.assertEqual(seen[-1], "")
+        self.assertEqual(set(seen[:-1]), {"Die App erreicht registry.example gerade nicht. Sie versucht es jede Minute wieder."})
+        self.assertEqual([line.split(":")[0] for line in said], ["ERROR", "INFO"])
 
     def test_loads_only_what_is_wanted(self):
         """Umgestellt wird im laufenden Betrieb, geladen dann gleich."""

@@ -15,6 +15,13 @@ export const app = {
 export const isDevice = () => Boolean(app.info?.device); // iPhone oder iPad: ansehen und fragen, nichts ändern
 export const wording = (mac, nas) => (app.info?.ort === 'nas' ? nas : mac); // der Satz, der dort stimmt, wo der Kern läuft
 export const ai = () => app.info?.ki?.name ?? 'Claude'; // wer hier liest und schreibt: „Claude“ oder „ChatGPT“
+const NAMES = { claude: 'Claude', chatgpt: 'ChatGPT' };
+export const nameOf = (id) => NAMES[id] ?? 'Claude'; // Läufe von vor 1.4.0 nennen keine KI, damals gab es nur Claude
+/** Wer gerade arbeitet. Nach dem Umstellen bringt die bisherige KI ihren Lauf noch zu Ende. */
+export const busyAi = () => {
+  const run = app.runs.find(({ kind }) => kind !== 'frage') ?? app.runs[0];
+  return run ? nameOf(run.ki) : ai();
+};
 export const named = (text) => text.replaceAll('Claude', ai()); // für feste Texte, die schon vor der Antwort des Kerns dastehen
 export const isBrain = () => app.brain?.kind === 'brain'; // sonst „Ganzer Ordner“
 export const look = () => app.info.state.appearance;
@@ -83,10 +90,17 @@ export function draft(place) {
   return started.get(key);
 }
 
+/** Steht irgendwo noch etwas Angefangenes? Es ginge verloren, wenn sich die Seite neu lädt. */
+const unsent = () => [...started.values()].some(({ text, form, answers }) => [text, form?.text, form?.name].some((typed) => typed?.trim()) || answers?.size);
+
 // --- Laden -----------------------------------------------------------------------------------------------------------------
+let version; // des Kerns, von dem diese Seite stammt
+
 export async function loadInfo() {
   const old = app.info;
   app.info = await get('/api/app');
+  app.info.ki ??= { id: 'claude', name: 'Claude', programm: 'Claude Code', da: Boolean(app.info.claude) }; // auf der NAS läuft noch 1.3.0
+  if (app.info.version !== (version ??= app.info.version) && !unsent()) await new Promise(() => location.reload()); // dazu gehören andere Seiten
   if (old && isDevice()) app.info.state = old.state;
   choose(app.vault?.id ?? app.info.state.active_vault, app.brain?.id ?? app.info.state.active_brain);
 }

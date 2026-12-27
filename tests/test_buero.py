@@ -73,6 +73,14 @@ class OfficeTests(unittest.TestCase):
                            ("e.docx", pack({"word/document.xml": f'<!DOCTYPE x [<!ENTITY a "b">]><w:document {W}/>'}))):
             self.assertIsNone(self.text(name, data), name)
 
+    def test_a_flipped_bit_is_only_unreadable(self):
+        """Sonst scheitert daran der ganze Wochenlauf."""
+        whole = docx("".join(para(f"Absatz {n * 7919}") for n in range(300)))
+        for at in range(100, len(whole), 97):
+            broken = bytearray(whole)
+            broken[at:at + 40] = bytes(40)
+            self.text(f"k{at}.docx", bytes(broken))
+
     def test_limits(self):
         got = self.text("lang.docx", docx("".join(para("x" * 1000) for _ in range(100))))
         self.assertLessEqual(len(got), buero.TEXT_MAX + 100)

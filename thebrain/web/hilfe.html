@@ -117,7 +117,7 @@
     <li><strong>Steuern.</strong> Unten hältst du an und springst zu einem anderen Abschnitt. Das Kreuz bringt dich jederzeit zurück zur Station. Auf der Reise springst du mit dem Pfeil daneben zum nächsten Flug. An den Stellen zum Umsehen wartet sie eine Weile auf dich und fliegt dann von selbst weiter.</li>
     <li><strong>Umsehen.</strong> Ziehen dreht den Blick, Scrollen holt ihn näher. Lässt du los, findet die Kamera auf ihren Weg zurück.</li>
     <li><strong>Nachlesen.</strong> Klick an, was dich interessiert. Ein Feld des Schilds zeigt die Regel im Wortlaut deines Brains, ein Licht am Wurmloch seine Seite. Von dort kannst du sie öffnen.</li>
-    <li><strong>Vorlesen.</strong> Die Sprechblase neben der Steuerung lässt den Lotsen selbst sprechen, auf der großen Reise und in jedem Ereignis. Ab Werk ist er stumm. Hältst du an, schweigt er. Springst du, spricht er dort weiter. Braucht ein Satz länger, wartet das Bild auf ihn. Es ist eine KI-Stimme, ihre Aufnahmen liegen in der App. Ins Internet geht dafür nichts. Deine eigenen Namen und Seitentitel spricht sie nicht, die stehen nur im Bild. Bleibt es auf dem iPhone still, steht es vermutlich auf lautlos.</li>
+    <li><strong>Vorlesen.</strong> Die Sprechblase neben der Steuerung lässt den Lotsen selbst sprechen, auf der großen Reise und in jedem Ereignis. Ab Werk ist er stumm. Hältst du an, schweigt er. Springst du, spricht er dort weiter. Braucht ein Satz länger, wartet das Bild auf ihn. Es ist eine KI-Stimme, ihre Aufnahmen liegen in der App. Ins Internet geht dafür nichts. Deine eigenen Namen und Seitentitel spricht sie nicht, die stehen nur im Bild. Dasselbe gilt für Sätze, in denen ChatGPT vorkommt. Bleibt es auf dem iPhone still, steht es vermutlich auf lautlos.</li>
     <li><strong>Geräusche.</strong> Ab Werk ist es still. Der Lautsprecher neben der Steuerung schaltet leise Klänge ein: Triebwerke, Funken, das Summen der Station. Die App merkt sich das, du findest beide Schalter auch unter <span data-ort="#/einstellungen/aussehen">Einstellungen, Aussehen</span>. Spricht der Lotse, treten die Geräusche zurück.</li>
   </ul>
   <p>An deinen Seiten ändert ein Ereignis nichts. Ist auf deinem Gerät „Bewegung reduzieren“ eingeschaltet, steht die Kamera in jeder Einstellung still.</p>
@@ -279,7 +279,7 @@
     <li>Komm zurück und klick auf „Verbindung prüfen“. ChatGPT bekommt dann eine winzige Frage.</li>
   </ol>
   <p data-fest>Dein Passwort sieht Sternbasis dabei nie. Die Anmeldung gilt nur für diese App und bleibt auf dem Mac oder der NAS. „Abmelden“ löscht sie dort wieder.</p>
-  <h3 id="m-claude">Claude anmelden</h3>
+  <h3 id="m-claude" data-fest>Claude anmelden</h3>
   <ol data-fest>
     <li>Installier am Mac das Programm Claude Code nach der Anleitung auf claude.com/claude-code.</li>
     <li>Öffne das Terminal, gib <code>claude</code> ein und melde dich mit deinem Claude-Abo an.</li>
@@ -366,10 +366,12 @@
   </table>
   <h3>Was Claude zu sehen bekommt</h3>
   <p data-fest>Fragen, Läufe und Korrekturen übergibt die App an die KI, die du gewählt hast. Sie liest die Seiten und Originale, die sie dafür braucht, und schickt sie über dein Konto an ihren Hersteller: Claude an Anthropic, ChatGPT an OpenAI. Ob er deine Inhalte zum Trainieren verwenden darf, stellst du in deinem Konto dort ein. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac.</p>
-  <p>Was Claude nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein, einen Eintrag je Zeile. <code>Privat/</code> meint jeden Ordner mit diesem Namen, <code>Haus/Privat/</code> nur den einen an dieser Stelle, gerechnet ab dem eingebundenen Ordner. In den Läufen der App ist es dann auch für Claude gesperrt. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch auf der Station und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
+  <p>Was Claude nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein, einen Eintrag je Zeile. <code>Privat/</code> meint jeden Ordner mit diesem Namen, <code>Haus/Privat/</code> jeden, der in einem Ordner Haus liegt. Mit einem Schrägstrich am Anfang gilt der Eintrag nur an genau dieser Stelle, gerechnet ab dem eingebundenen Ordner: <code>/Haus/Privat/</code>. Ein Stern steht für beliebige Zeichen: <code>*.tmp.md</code>. In den Läufen der App ist es dann auch für Claude gesperrt. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch auf der Station und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
   <p>Papierkorb und Schnappschüsse einer NAS, etwa <code>#recycle</code> und <code>#snapshot</code>, überspringt die App immer. Sonst tauchte Gelöschtes wieder auf.</p>
   <h3>Was die App selbst ins Netz schickt</h3>
-  <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus. Sonst nichts: kein Konto, keine Zählung, keine Werbung.</p>
+  <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus.</p>
+  <p data-fest>Programme, die sie für die KI selbst holt, lädt sie von registry.npmjs.org: Codex für ChatGPT, auf der NAS auch Claude Code. Über dich schickt sie dabei nichts mit.</p>
+  <p>Sonst nichts: kein Konto, keine Zählung, keine Werbung.</p>
   <h3>Schlüssel und Passwörter</h3>
   <p data-fest>Sternbasis speichert keine Passwörter. Bei Claude meldest du dich in Claude Code an. Auf der NAS steht der Schlüssel dafür in deiner eigenen Datei, Sternbasis merkt sich davon nur eine Prüfsumme. Bei ChatGPT bewahrt Codex die Anmeldung auf, am Mac im Schlüsselbund und auf der NAS in einer Datei, die nur der Container lesen darf. Den Zugang zur NAS bewahrt der Mac in einer Datei auf, die nur du lesen kannst. Beim Einlesen von Skills und MCP-Servern liest die App nur Namen und Beschreibungen, nie Befehle oder Zugangsdaten.</p>
 </section>

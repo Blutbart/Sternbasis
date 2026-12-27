@@ -15,6 +15,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import arbeit, auftraege, brains, care, comments, config, eingang, ki, laufwerk, prozess, runs, state
+from .pruefung import key
+from .scan import rule_matcher
 
 DEFAULTS = {"an": False, "tag": 6, "zeit": "20:00"}   # tag: 0 = Montag … 6 = Sonntag
 GRACE = timedelta(minutes=2)       # nach dem Start der App
@@ -215,9 +217,10 @@ def _corrections(root: Path, vault, brain: str) -> tuple:
     """(Text für den Auftrag, {Kennung: Seite}) der offenen Korrekturen in diesem Brain."""
     prefix, lines, ids = f"{brain}/" if brain else "", [], {}
     there = lambda rel: "" if (root / rel).is_file() else None
+    hidden = rule_matcher([key(r) for r in config.effective_exclude(vault)])
     for group in comments.list_all(root, vault.comment_dir, "offen", there)["groups"]:
-        if group["missing"] or not group["note"].startswith(prefix):
-            continue
+        if group["missing"] or not group["note"].startswith(prefix) or hidden(key(group["note"])):
+            continue        # Aus einer gesperrten Seite kommt auch kein Zitat in den Auftrag.
         for c in group["comments"]:
             if c["id"] in ids or len(ids) >= CORRECTIONS_MAX:
                 continue

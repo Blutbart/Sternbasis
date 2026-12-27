@@ -2,10 +2,11 @@
 import os
 import unittest
 
+from tests import test_codex
 from tests.helpers import make_vault
 from tests.test_api import ApiBase
 from tests.test_claude_code import FakeEnv
-from thebrain import api_app, api_arbeit, backup, config, einarbeiten, einlesen, frage, geraete, pflege, runs, state  # noqa: F401
+from thebrain import api_app, api_arbeit, backup, config, einarbeiten, einlesen, frage, geraete, ki, pflege, runs, state  # noqa: F401
 
 V = "/api/v/ablage"
 
@@ -30,6 +31,23 @@ class SettingsTests(ApiBase):
         got = self.post("/api/ki/check")
         self.assertEqual((got["path"], got["version"], got["angemeldet"]), ("", "", None))
         self.assertIn("nicht gefunden", got["error"])
+
+    def test_a_window_with_the_pages_of_1_3_0(self):
+        """Nach dem Update der NAS läuft am Mac noch das alte Fenster. Es fragt nach Claude, wie es das kennt."""
+        self.assertEqual(self.post("/api/claude/check"), self.post("/api/ki/check"))
+        self.assertEqual(self.get("/api/app")["claude"], self.post("/api/claude/check")["path"])
+        self.assertEqual(self.post("/api/claude/try"), {"ok": True})
+        self.assertNotIn("claude", self.get("/api/app", device="g1"))
+
+    def test_going_back_to_claude_ends_the_sign_in(self):
+        FakeEnv(self, THEBRAIN_CODEX=test_codex.make_fake(self.home.parent), FAKE_CODEX_CONFIRM=str(self.home / "nie"))
+        self.addCleanup(ki.sign_in.stop)
+        self.call("PUT", "/api/settings", {"ki": "chatgpt"})
+        self.post("/api/ki/login", {"code": True})
+        self.call("PUT", "/api/settings", {"run_minutes": 30})
+        self.assertTrue(self.post("/api/ki/check")["anmelden"]["laeuft"], "andere Einstellungen stören sie nicht")
+        self.call("PUT", "/api/settings", {"ki": "claude"})
+        self.assertFalse(self.post("/api/ki/check")["anmelden"]["laeuft"])
 
     def test_skills(self):
         FakeEnv(self, HOME=self.tmp.name)
