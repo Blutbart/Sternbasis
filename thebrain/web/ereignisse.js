@@ -3,7 +3,7 @@
 import { $, get, h, icon, notify, show } from './basis.js';
 import { createVoice } from './stimme.js';
 import { createSound } from './ton.js';
-import { app, go, inBrain, inVault, isBrain, isDevice, look, pageHref, remember } from './zustand.js';
+import { app, go, inBrain, inVault, isBrain, isDevice, loadTools, look, pageHref, remember } from './zustand.js';
 
 /** Alle Ereignisse. load liefert den Ablauf, next den Ort, an dem es danach weitergeht */
 export const EVENTS = [
@@ -51,10 +51,10 @@ async function rulesOf() {
   }
 }
 
-/** Die MCP-Server (mcp) oder Skills (skill), die die KI kennt. null: Von hier aus lässt sich das nicht feststellen */
+/** Die MCP-Server (mcp) oder Skills (skill), die die KI kennt, bei „Beide“ die von beiden. null: Von hier aus lässt sich das nicht feststellen */
 async function toolsOf(kind) {
   try {
-    return (await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}&ki=${app.info.ki.id}`)).filter((s) => s.kind === kind);
+    return (await loadTools()).filter((s) => s.kind === kind);
   } catch {
     return null;
   }

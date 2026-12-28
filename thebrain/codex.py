@@ -138,15 +138,17 @@ def sign_out(home, path: str, runner=prozess.default_runner) -> None:
 
 
 # Was Codex meldet → (Grund, Satz für den Menschen, vielleicht ein anderer für die NAS). Siehe claude_code.py.
+_BUSY = "ChatGPT ist gerade überlastet. Versuch es später noch einmal."
 _REASONS = (
     ("login", re.compile(r"\b401\b|unauthorized|not logged in|codex login|refresh token|sign in again|log ?in again|token .{0,40}expired", re.I),
      "ChatGPT ist nicht angemeldet, oder die Anmeldung gilt nicht mehr. Unter Einstellungen → KI meldest du dich neu an. Steht dort "
      "noch „Angemeldet“, klick zuerst auf „Abmelden“."),
+    ("busy", re.compile(r"exceeded retry limit, last status: 429", re.I), _BUSY),      # kurz gebremst, das Kontingent ist nicht leer
     ("limit", re.compile(r"usage limit|rate limit|\b429\b|quota|out of credits|spend cap", re.I), "Dein ChatGPT-Kontingent ist gerade aufgebraucht."),
     ("plan", re.compile(r"to use codex with your chatgpt plan", re.I), "In deinem ChatGPT-Tarif ist Codex nicht enthalten."),
     ("model", re.compile(r"model.{0,120}(?:does not exist|not supported|not available|not found)|model_not_found", re.I),
      "Dieses Modell gibt es mit deinem Konto nicht. Wähl unter Einstellungen → KI ein anderes."),
-    ("busy", re.compile(r"overloaded|at capacity|high demand|\b50[0234]\b", re.I), "ChatGPT ist gerade überlastet. Versuch es später noch einmal."),
+    ("busy", re.compile(r"overloaded|at capacity|high demand|\b50[0234]\b", re.I), _BUSY),
     ("offline", re.compile(r"connection failed|error sending request|routing discovery failed|reconnecting|dns|network|timed? ?out|stream disconnected", re.I),
      "Keine Verbindung zu ChatGPT. Ist der Mac online?", "Keine Verbindung zu ChatGPT. Ist die NAS online?"),
 )
@@ -255,9 +257,10 @@ def ask_json(home, path: str, cwd, system: str, text: str, schema: dict, timeout
     if found is None:
         detail = short(err.decode("utf-8", errors="replace")[-300:])
         reason, message = explain(detail)
-        raise AiError(message if reason else "Codex hat keine lesbare Antwort geliefert." + (f" ({detail})" if detail else ""))
+        raise AiError(message if reason else "Codex hat keine lesbare Antwort geliefert." + (f" ({detail})" if detail else ""), reason)
     if found["error"]:
-        raise AiError(explain(found["text"])[1])
+        reason, message = explain(found["text"])
+        raise AiError(message, reason)
     return prozess.find_answer(found["answer"], found["text"], NAME)
 
 
@@ -356,8 +359,12 @@ class Reader:
         failed = item.get("status") == "failed"
         if done and failed and _text(item).startswith(werkbank.LOCKED) or done and not tool:
             self.denials.append({"tool": tool or short(item.get("tool"), 80), "target": target})
-        if tool and (not done if tool in ("Edit", "Write") else done and not failed):
-            out.append({"kind": "tool", "name": tool, "target": target})
+        call = {"call": item["id"][:80]} if isinstance(item.get("id"), str) and item["id"] else {}
+        changes = tool in ("Edit", "Write")
+        if tool and (not done if changes else done and not failed):
+            out.append({"kind": "tool", "name": tool, "target": target, **call})
+        if changes and done and failed and call and _text(item) and not _text(item).startswith(werkbank.UNSURE):
+            out.append({"kind": "failed", **call})      # ohne Antwort der Werkbank weiß niemand, ob es noch geklappt hat
         return out
 
     def _said(self) -> list:

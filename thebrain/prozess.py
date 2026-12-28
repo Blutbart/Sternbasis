@@ -24,7 +24,11 @@ MODEL = re.compile(r"^[a-z0-9][a-z0-9.\[\]-]{0,79}$")
 
 
 class AiError(Exception):
-    """Die KI ließ sich nicht fragen, mit Satz für den Menschen."""
+    """Die KI ließ sich nicht fragen, mit Satz für den Menschen. reason: der Grund, wie ihn explain() nennt, sonst leer."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True)

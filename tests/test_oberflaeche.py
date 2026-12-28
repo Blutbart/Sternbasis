@@ -15,7 +15,7 @@ from tests.helpers import make_vault
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
 from tests.test_server import TOKEN, ServerBase
-from thebrain import api, config, einlesen, geraete, laden, runs, settings, state
+from thebrain import api, codex, config, einlesen, geraete, laden, runs, settings, state
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "thebrain" / "web"
@@ -837,6 +837,235 @@ class AiTests(WindowBase):
         self.assertEqual(out, [True, True, False, *both, True, False, True, *both])
 
 
+class BothTests(WindowBase):
+    """Beide Abos: eine KI für Fragen, eine für alles andere, und am Limit springt auf Wunsch die andere ein."""
+    EMPTY = "You've hit your 5-hour limit · resets 3:01am (UTC)"      # so sagt es das echte Claude Code
+    LIMIT = {"fail": ["success", EMPTY]}
+    PICK = "const pick = (name, value) => { const one = $$(`input[name=${name}]`).find((i) => i.value === value); one.focus(); one.click(); return one; };"
+
+    def setUp(self):
+        super().setUp()
+        FakeEnv(self, THEBRAIN_CODEX=test_codex.make_fake(self.home.parent), FAKE_CODEX_LOG=str(self.log))
+        (codex.own_home(self.home) / "auth.json").write_text("{}", encoding="utf-8")
+
+    def chatgpt(self, *steps):
+        FakeEnv(self, FAKE_CODEX_SCRIPT=json.dumps(list(steps)))
+
+    def test_share_the_work(self):
+        """„Beide“ ändert erst einmal nichts. Danach nennt jede Stelle die KI, die dort arbeitet."""
+        self.chatgpt({"answer": {"ok": True}})
+        out = self.window("""const set = (name, value) => $$(`input[name=${name}]`).find((i) => i.value === value).click();
+          const { app } = await import('./zustand.js'), now = () => [app.info.ki.id, app.info.ki.fragen.id, app.info.ki.beide], seen = [now()];
+          $$('fieldset label').find((l) => l.textContent === 'Beide').querySelector('input').click();
+          await until(() => $$('.pruef').length === 2);
+          seen.push(now(), $$('.teil h2').map((x) => x.textContent), $$('select').length);
+          set('ki-fragen', 'chatgpt');
+          await until(() => app.info.ki.fragen.id === 'chatgpt');
+          seen.push(now());
+          $$('button').filter((b) => b.textContent === 'Verbindung prüfen')[1].click();
+          await until(() => text('.teil').includes('ChatGPT hat geantwortet.'));
+          for (const hash of ['#/fragen', '#/pflege', '#/neues', '#/einstellungen/skills']) {
+            await goTo(hash);
+            await until(() => $('#tafel h1, #tafel h2'));
+            await quiet();
+            seen.push(['Claude', 'ChatGPT'].filter((name) => text('#tafel').includes(name)).join(' '));
+          }
+          await goTo('#/hilfe/fragen');
+          await until(() => $('.lesen'));
+          seen.push(['ChatGPT liest dafür nur', 'Claude sucht den passenden Platz'].every((words) => text('.lesen').includes(words)));
+          await goTo('#/einstellungen/ki');
+          $$('fieldset label').find((l) => l.textContent === 'ChatGPT').querySelector('input').click();
+          await until(() => $$('.pruef').length === 1);
+          return [...seen, now(), $$('.teil h2').map((x) => x.textContent)];""", "#/einstellungen/ki")
+        self.assertEqual(out[:4], [["claude", "claude", False], ["claude", "claude", True], ["Claude", "ChatGPT", "Läufe"], 4])
+        self.assertEqual(out[4:10], [["claude", "chatgpt", True], "ChatGPT", "Claude", "Claude", "Claude ChatGPT", True])
+        self.assertEqual(out[10:], [["chatgpt", "chatgpt", False], ["Modell", "Läufe"]])
+        stored = settings.load(self.home)
+        self.assertEqual((stored["ki"], stored["ki_ask"]), ("chatgpt", ""))
+
+    def test_the_other_one_answers(self):
+        """Erst der Klick gibt die Seiten weiter, auch am iPhone. Danach steht da, wer geantwortet hat. Wer weiter antwortet, wählt man neu."""
+        settings.save(self.home, {"ki_ask": "claude"})
+        for device in (False, True):
+            self.script(self.LIMIT)
+            self.chatgpt({"say": "Neu, siehe [[dach]]."})
+            asked = self.post("/api/v/ablage/questions", {"brain": "Haus", "question": "Wie ist das Dach?"})["id"]
+            runs.wait(asked, 10)
+            out = self.window("""await until(() => $('.hinweis'));
+              const seen = [text('.hinweis').includes('ChatGPT kann einspringen. Was ChatGPT dafür liest, geht dann auch an OpenAI.')], before = location.hash;
+              press('ChatGPT fragen');
+              await until(() => text('#tafel').includes('Weiterfragen'));
+              seen.push(location.hash !== before, text('#tafel').includes('beantwortet von ChatGPT'), Boolean($('.hinweis')),
+                text('#tafel').includes('ChatGPT ist nur eingesprungen. Fragst du dort weiter, geht auch das an OpenAI.'), $$('.frageform button').map((b) => b.textContent));
+              for (const name of ['ChatGPT', 'Claude']) {
+                const at = location.hash;
+                type('.fragefeld', 'Und die Rinne?');
+                press(`${name} fragen`, $('.frageform'));
+                await until(() => location.hash !== at && !$('.arbeitet') && text('h1.frage') === 'Und die Rinne?');
+                seen.push(text('#tafel').includes('beantwortet von ChatGPT'), Boolean($('.hinweis')));
+                location.hash = at;
+                await until(() => text('h1.frage') !== 'Und die Rinne?' || $$('.frageform button').length === 2);
+              }
+              return seen;""", f"#/frage/{asked}", device=device)
+            self.assertEqual(out, [True, True, True, False, True, ["Claude fragen", "ChatGPT fragen"], True, False, False, True], device)
+
+    def test_the_other_one_goes_on_with_the_weekly_run(self):
+        settings.save(self.home, {"ki_ask": "chatgpt"})
+        self.script(self.LIMIT)
+        self.chatgpt(answer())
+        runs.wait(self.post("/api/v/ablage/care/start", {"brain": "Haus"})["id"], 20)
+        out = self.window("""await until(() => $('.lauf .hinweis'));
+          const seen = [text('.lauf strong'), $$('.lauf button, .lauf a').map((x) => x.textContent)];
+          press('Mit ChatGPT weitermachen');
+          await until(() => location.hash.startsWith('#/lauf/') && text('#tafel').includes('eingesprungen'));
+          seen.push(text('#tafel').includes('ChatGPT ist für Claude eingesprungen.'), $$('button').some((b) => b.textContent.includes('weitermachen')));
+          return seen;""", "#/pflege")
+        self.assertEqual(out, ["Nicht fertig geworden.", ["Mit ChatGPT weitermachen", "Ergebnis ansehen", "Jetzt aufräumen"], True, False])
+
+    def test_what_was_left_undone_waits_under_care(self):
+        settings.save(self.home, {"ki_ask": "claude"})
+        self.script(self.LIMIT)
+        self.chatgpt(answer())
+        runs.wait(self.post("/api/v/ablage/inbox/work", {"brain": "Haus", "paths": ["Haus/raw/notiz.md"]})["run"]["id"], 20)
+        out = self.window("""const seen = [text('#tafel').includes('Liegen geblieben'), text('.eintrag').includes('notiz.md'), text('#tafel').includes('ChatGPT kann einspringen.')];
+          press('Mit ChatGPT weitermachen');
+          await until(() => location.hash.startsWith('#/lauf/') && text('#tafel').includes('eingesprungen'));
+          await goTo('#/pflege');
+          return [...seen, text('#tafel').includes('Liegen geblieben')];""", "#/pflege")
+        self.assertEqual(out, [True, True, True, False])
+
+    def test_the_arrow_keys_pass_by(self):
+        """Mit den Pfeiltasten kommt man an ChatGPT vorbei zu „Beide“. Dann bleibt alles bei Claude, auch wenn die NAS langsam antwortet.
+        War die Arbeit schon aufgeteilt, bleibt sie es."""
+        for stored, first in (({"ki": "claude", "ki_ask": ""}, "chatgpt"), ({"ki": "claude", "ki_ask": "chatgpt"}, "claude")):
+            for slow in (False, True):
+                settings.save(self.home, stored)
+                out = self.window(self.PICK + f"""const slow = {json.dumps(slow)}, gate = slow && hold(/PUT .*settings/);
+                  await until(() => $('.pruef'));
+                  pick('ki', '{first}');
+                  if (slow) await until(() => gate.seen);
+                  else await quiet();
+                  pick('ki', 'chatgpt');
+                  const both = pick('ki', 'beide');
+                  if (slow) gate.release();
+                  await until(() => $$('.pruef').length === 2);
+                  await quiet();
+                  const {{ app }} = await import('./zustand.js');
+                  return [app.info.ki.id, app.info.ki.fragen.id, app.info.ki.beide, both.checked];""", "#/einstellungen/ki")
+                self.assertEqual(out, ["claude", stored["ki_ask"] or "claude", True, True], (stored, slow))
+
+    def test_with_the_mouse_the_last_choice_counts(self):
+        """Wer erst bewusst ChatGPT wählt und danach „Beide“, bei dem macht weiter ChatGPT alles."""
+        out = self.window("""const click = (words) => { const one = $$('fieldset label').find((l) => l.textContent === words).querySelector('input'); one.dispatchEvent(new window.Event('pointerdown')); one.click(); };
+          await until(() => $('.pruef'));
+          click('ChatGPT');
+          await until(() => text('.pruef')?.includes('Codex'));
+          click('Beide');
+          await until(() => $$('.pruef').length === 2);""", "#/einstellungen/ki")
+        stored = settings.load(self.home)
+        self.assertEqual((out, stored["ki"], stored["ki_ask"]), (None, "chatgpt", "chatgpt"))
+
+    def test_the_settings_follow_what_really_counts(self):
+        """Umgestellt ist umgestellt, auch wenn die Antwort danach verloren geht. Und was ein anderes Fenster umstellt, steht gleich da."""
+        settings.save(self.home, {"ki_ask": "claude"})
+        out = self.window(self.PICK + """const real = globalThis.fetch, seen = [];
+          let fail = false;
+          globalThis.fetch = async (path, ...rest) => {
+            if (path !== '/api/app' || !fail) return real(path, ...rest);
+            fail = false;
+            throw new TypeError('Failed to fetch');
+          };
+          await until(() => $$('.pruef').length === 2);
+          fail = true;
+          const one = pick('ki', 'chatgpt');
+          await until(() => !fail);
+          await quiet();
+          seen.push(one.checked);
+          await beat();
+          await until(() => $$('.pruef').length === 1);
+          seen.push($$('input[name=ki]').find((i) => i.value === 'chatgpt').checked);
+          await fetch('/api/settings', { method: 'PUT', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ ki: 'claude', ki_ask: 'claude' }) });
+          await beat();
+          await until(() => $$('.pruef').length === 2);
+          return [...seen, $$('input[name=ki]').find((i) => i.value === 'beide').checked];""", "#/einstellungen/ki")
+        self.assertEqual(out, [True, True, True])
+
+    def test_saving_the_path_leaves_the_page_alone(self):
+        """Der Pfad wird beim Verlassen des Felds gespeichert. Dann tippt man schon im nächsten."""
+        out = self.window("""await until(() => $('.pruef'));
+          const path = type($$('.teil input').find((i) => i.getAttribute('placeholder')?.startsWith('Leer lassen')), '/gibt/es/nicht/claude');
+          const minutes = $$('.teil input').find((i) => i.type === 'number');
+          path.dispatchEvent(new window.Event('change'));
+          type(minutes, '45');
+          await until(() => $('.teil .hinweis'));
+          await quiet();
+          return [document.activeElement === minutes, minutes.value, path.isConnected, text('.teil').includes('Noch einmal suchen')];""", "#/einstellungen/ki")
+        self.assertEqual(out, [True, "45", True, True])
+
+    def test_the_offer_for_a_correction_is_heard(self):
+        """Der Hinweis wird vorgelesen. Die Tastatur steht danach über dem Angebot, nicht auf dem Knopf: Zugestimmt wird mit Absicht."""
+        settings.save(self.home, {"ki_ask": "claude"})
+        FakeEnv(self, FAKE_CLAUDE_MODE="error", FAKE_CLAUDE_ERROR=self.EMPTY)
+        out = self.window("""press('Korrektur melden');
+          type('.korrektur textarea', 'Es sind Schiefer.');
+          press('Jetzt zeigen');
+          await until(() => text('.korrektur')?.includes('Noch kein Vorschlag'));
+          return [$('.korrektur .hinweis').getAttribute('role'), document.activeElement.textContent];""", "#/seite/Haus/wiki/dach")
+        self.assertEqual(out, ["alert", "Noch kein Vorschlag"])
+
+    def test_events_show_the_skills_of_both(self):
+        for folder, name in ((".claude/skills/rechnung", "rechnung"), (".agents/skills/steuer", "steuer")):
+            (self.root / folder).mkdir(parents=True)
+            self.write(folder + "/SKILL.md", f"---\nname: {name}\ndescription: x\n---\n")
+        settings.save(self.home, {"ki": "chatgpt", "ki_ask": "claude"})
+        out = self.window("""const { loadTools } = await import('./zustand.js'), { followTools } = await import('./alltag.js'), { app } = await import('./zustand.js');
+          await followTools(performance.now() + 400000);
+          await quiet();
+          return [(await loadTools()).filter((s) => s.kind === 'skill').map((s) => s.name).filter((name) => ['rechnung', 'steuer'].includes(name)).sort(), app.info.state.tools.ablage[0], Boolean($('#szene'))];""", stage=True)
+        self.assertEqual(out, [["rechnung", "steuer"], "gesehen:claude+chatgpt", False])
+
+    def test_the_other_one_proposes_a_correction(self):
+        settings.save(self.home, {"ki_ask": "claude"})
+        FakeEnv(self, FAKE_CLAUDE_MODE="error", FAKE_CLAUDE_ERROR=self.EMPTY)
+        self.chatgpt({"answer": {"aenderungen": [], "erledigt": [], "nicht_umgesetzt": [], "hinweis": "Passt schon."}})
+        out = self.window("""press('Korrektur melden');
+          type('.korrektur textarea', 'Es sind Schiefer.');
+          press('Jetzt zeigen');
+          await until(() => text('.korrektur')?.includes('Noch kein Vorschlag'));
+          const seen = [text('.korrektur').includes('ChatGPT kann einspringen.')];
+          press('ChatGPT fragen');
+          await until(() => text('.korrektur').includes('Passt schon.'));
+          return [...seen, text('.korrektur h2')];""", "#/seite/Haus/wiki/dach")
+        self.assertEqual(out, [True, "ChatGPT würde nichts ändern"])
+
+    def test_changed_in_another_window(self):
+        """Am Mac umgestellt, wer Fragen beantwortet: Das iPhone nennt beim nächsten Puls den richtigen Namen."""
+        settings.save(self.home, {"ki_ask": "claude"})
+        out = self.window("""const said = () => text('#tafel p').split(' ')[0], seen = [said()];
+          await fetch('/api/settings', { method: 'PUT', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ ki_ask: 'chatgpt' }) });
+          await beat();
+          await until(() => said() === 'ChatGPT');
+          return seen;""", "#/fragen", device=True)
+        self.assertEqual(out, ["Claude"])
+
+    def test_both_in_another_window(self):
+        """Am Mac kommt nur die zweite KI dazu, sonst bleibt alles. Auch das erfährt das iPhone, denn dort steht, wer geantwortet hat."""
+        out = self.window("""const { app } = await import('./zustand.js'), seen = [app.info.ki.beide];
+          await fetch('/api/settings', { method: 'PUT', headers: { 'X-TheBrain': '1' }, body: JSON.stringify({ ki_ask: 'claude' }) });
+          await beat();
+          await until(() => app.info.ki.beide);
+          return seen;""", "#/fragen", device=True)
+        self.assertEqual(out, [False])
+
+    def test_one_subscription_offers_nobody(self):
+        self.script(self.LIMIT)
+        asked = self.post("/api/v/ablage/questions", {"brain": "Haus", "question": "Wie ist das Dach?"})["id"]
+        runs.wait(asked, 10)
+        out = self.window("""await until(() => $('.hinweis'));
+          return $$('.hinweis button').map((b) => b.textContent);""", f"#/frage/{asked}")
+        self.assertEqual(out, ["Noch einmal fragen"])
+
+
 class VersionTests(WindowBase):
     """Das Fenster am Mac zeigt die Seiten der NAS. Eine von beiden ist schon weiter."""
     ANSWER = """const { loadInfo } = await import('./zustand.js'), { reload } = await import('./app.js'), real = globalThis.fetch;
@@ -889,6 +1118,19 @@ class VersionTests(WindowBase):
           await until(() => loads);
           return loads;""", "#/regeln")
         self.assertEqual(out, 1)
+
+    def test_a_core_that_knows_only_one_ai_at_a_time(self):
+        """Die NAS läuft noch mit 1.4.0: „Beide“ kennt sie nicht, umstellen kann man trotzdem."""
+        out = self.window(self.ANSWER + """change = ({ settings: { ki_ask, ...settings }, ki: { fragen, beide, ...ki }, ...info }) => ({ ...info, settings, ki });
+          await loadInfo();
+          await goTo('#/einstellungen/ki');
+          const labels = $$('fieldset label').map((l) => l.textContent), before = globalThis.fetch;
+          let sent;
+          globalThis.fetch = (path, options) => { if (path === '/api/settings') sent = JSON.parse(options.body); return before(path, options); };
+          $$('input[name=ki]').find((i) => i.value === 'chatgpt').click();
+          await until(() => sent);
+          return [labels, sent];""")
+        self.assertEqual(out, [["Claude", "ChatGPT"], {"ki": "chatgpt"}])
 
     def test_a_core_that_knows_only_claude(self):
         """Die NAS läuft noch mit 1.3.0: Sie nennt keine KI, nur den Pfad zu Claude Code."""

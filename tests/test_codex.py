@@ -107,7 +107,8 @@ class AskTests(Base):
     def test_reasons(self):
         for text, reason in (("unexpected status 401 Unauthorized: Incorrect API key", "login"), ("Error: Not logged in. Run `codex login`", "login"),
                              ("Your access token could not be refreshed. Please sign in again.", "login"), ("You’ve hit your usage limit.", "limit"),
-                             ("The model does not exist", "model"), ("unexpected status 503: overloaded", "busy"),
+                             ("exceeded retry limit, last status: 429 Too Many Requests. If you're using a custom provider, check its rate limits.", "busy"),
+                             ("unexpected status 429 Too Many Requests: usage limit", "limit"), ("The model does not exist", "model"), ("unexpected status 503: overloaded", "busy"),
                              ("We’re currently experiencing high demand, which may cause temporary errors.", "busy"),
                              ("workspace routing discovery failed", "offline"), ("stream disconnected before completion", "offline"),
                              ("Your refresh token was revoked. Please log out and sign in again.", "login"),
@@ -270,6 +271,17 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(say("completed", server="brain", tool="lesen", arguments={"seite": 7}, status="completed"), [{"kind": "tool", "name": "Read", "target": ""}])
         self.assertEqual(say("completed", server="anderer", tool="senden", arguments={}, status="completed"), [])
         self.assertEqual(read.denials, [{"tool": "senden", "target": ""}])
+
+    def test_a_refused_change(self):
+        """Hat die Werkbank abgelehnt, ist sicher nichts geändert. Schweigt sie, bleibt die Änderung stehen."""
+        text = lambda words: {"result": {"content": [{"type": "text", "text": words}]}}
+        for more, sure in ((text("Diese Stelle steht nicht genau so auf der Seite."), True), (text(werkbank.LOCKED + "Nein."), True),
+                           (text(werkbank.UNSURE + "Der Ordner ist nicht verbunden."), False), ({"result": None, "error": {"message": "timed out"}}, False)):
+            read = codex.Reader()
+            say = lambda kind, **item: read(json.dumps({"type": "item." + kind, "item": {
+                "id": "item_1", "type": "mcp_tool_call", "server": "brain", "tool": "aendern", "arguments": {"seite": "wiki/a.md"}, **item}}))
+            self.assertEqual(say("started"), [{"kind": "tool", "name": "Edit", "target": "wiki/a.md", "call": "item_1"}])
+            self.assertEqual(say("completed", status="failed", **more), [{"kind": "failed", "call": "item_1"}] if sure else [], more)
 
     def test_a_failure_without_words(self):
         read = codex.Reader(schema=True)

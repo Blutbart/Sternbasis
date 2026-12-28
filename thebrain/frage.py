@@ -88,20 +88,26 @@ def _folder(vault, brain: str) -> tuple:
     return folder, f"{rel}/" if rel else ""
 
 
-def ask(home, clock, vault, brain: str, question, *, previous: str = "", alone: bool = False, popen=subprocess.Popen) -> dict:
+def ask(home, clock, vault, brain: str, question, *, previous: str = "", alone: bool = False, helper: str = "",
+        stay: bool = False, popen=subprocess.Popen) -> dict:
     """Stellt eine Frage und liefert die Zusammenfassung des Laufs. previous: Kennung der Frage davor (Nachfrage).
     alone: Der Fragende darf nur dieses Brain sehen. Die KI liest dann auch die Regeldateien der Ordner darüber nicht, in denen
-    die übrigen Brains stehen, und setzt keine Sitzung fort, in der sie schon vorkamen."""
+    die übrigen Brains stehen, und setzt keine Sitzung fort, in der sie schon vorkamen. helper: Kennung der KI, die diesmal für die
+    andere einspringt. Eine Nachfrage beantwortet, wer schon die Frage davor beantwortet hat, solange beide eingerichtet sind. War
+    die KI dort nur eingesprungen, antwortet wieder die gewählte, außer mit stay: Dann hat der Mensch noch einmal die andere gewollt."""
     question = question.strip() if isinstance(question, str) else ""
     if not question or len(question) > QUESTION_MAX:
         raise ValueError(f"Bitte eine Frage eingeben (höchstens {QUESTION_MAX} Zeichen).")
     folder, prefix = _folder(vault, brain)
-    ai, stored = ki.chosen(home), settings.load(home)
-    today, whole, resume = clock().date().isoformat(), brain == brains.FOLDER, ""
+    stored = settings.load(home)
+    today, whole, resume, ai = clock().date().isoformat(), brain == brains.FOLDER, "", ki.chosen(home, "ask", helper)
     if previous:
         old = get(home, previous)
         if (old["vault"], old["brain"]) != (vault.id, brain):
             raise LookupError("Diese Frage gehört zu einem anderen Brain.")
+        if not helper and old.get("ki") in ki.in_use(stored) and (stay or not old.get("statt")):
+            helper = old["ki"] if old.get("statt") and old["ki"] != ai.ID else ""
+            ai = ki.ALL[old["ki"]]
         if ai.RESUMES and old["session"] and not alone and clock() - datetime.fromisoformat(old["zeit"]) < SESSION_FOR:
             resume, prompt = old["session"], auftraege.follow_up(question)
         else:
@@ -109,16 +115,18 @@ def ask(home, clock, vault, brain: str, question, *, previous: str = "", alone: 
     else:
         prompt = auftraege.ask(today, question, whole)
     order = prozess.Order("lesen", vault.path, vault.id, prefix.rstrip("/"), tuple(config.effective_exclude(vault)), alone=alone, turns=TURNS,
-                          model=ki.model(stored, "ask"), resume=resume)
+                          model=ki.model(stored, ai.ID, "ask"), resume=resume)
 
     def keep(run):
         if run.status == "done" and run.result:
             _store(home, {"id": run.id, "vault": vault.id, "brain": brain, "frage": question, "antwort": run.result,
                           "gelesen": [prefix + p for p in run.read], "zeit": run.started.isoformat(timespec="seconds"),
-                          "session": run.session, "nach": previous, "uebernommen": ""})
+                          "session": run.session, "nach": previous, "uebernommen": "", "ki": ai.ID,
+                          "statt": run.meta.get("statt", "")})
 
     return runs.start(home, clock, ai, ai.locate(home), vault=vault.id, brain=brain, folder=folder, title=question, prompt=prompt,
-                      kind="frage", order=order, minutes=MINUTES, after=keep, meta={"frage": question, "nach": previous}, popen=popen)
+                      kind="frage", order=order, minutes=MINUTES, after=keep, popen=popen,
+                      meta={"frage": question, "nach": previous, **({"statt": ki.other(helper)} if helper else {})})
 
 
 def context(home, vid: str, brain: str, links=None) -> RenderContext:
@@ -145,8 +153,8 @@ def with_titles(answer: str, ctx: RenderContext) -> str:
     return re.sub(r"\[\[([^\]\n|#]+)\]\]", named, answer)
 
 
-def adopt(home, clock, vault, entry_id: str, *, reindex) -> dict:
-    """„Ins Brain übernehmen“: startet die Arbeit und merkt sich bei der Frage, welcher Lauf es war."""
+def adopt(home, clock, vault, entry_id: str, *, reindex, helper: str = "") -> dict:
+    """„Ins Brain übernehmen“: startet die Arbeit und merkt sich bei der Frage, welcher Lauf es war. helper: siehe arbeit.start."""
     entry = get(home, entry_id)
     if entry["vault"] != vault.id:
         raise LookupError("Diese Frage gehört zu einem anderen Ordner.")
@@ -156,7 +164,7 @@ def adopt(home, clock, vault, entry_id: str, *, reindex) -> dict:
     prefix = f"{brain}/" if brain else ""
     pages = [p[len(prefix):] for p in cited(home, vault.id, brain, entry["antwort"]) if p.startswith(prefix)]
     prompt = auftraege.adopt(clock().date().isoformat(), entry["frage"], entry["antwort"], pages)
-    run = arbeit.start(home, clock, vault, brain, "uebernehmen", prompt, reindex=reindex, meta={"frage": entry_id})
+    run = arbeit.start(home, clock, vault, brain, "uebernehmen", prompt, reindex=reindex, helper=helper, meta={"frage": entry_id})
     _store_adopted(home, entry_id, run["id"])
     return run
 

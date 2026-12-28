@@ -17,18 +17,27 @@ NO_LIMIT = (float("inf"), float("inf"))
 @route("PUT", "/api/settings")
 def settings_save(c: Call) -> dict:
     out = settings.save(c.home, c.body)
-    if out["ki"] != "chatgpt":
+    if "chatgpt" not in ki.in_use(out):
         ki.sign_in.stop()       # sonst wartete die Anmeldung unsichtbar weiter
     return out
+
+
+def _asked(c: Call):
+    """Die KI, nach der die Oberfläche fragt, sonst die für das Brain."""
+    wanted = c.text("ki", True)
+    if wanted and wanted not in ki.ALL:
+        raise ApiError(400, "Ungültige Anfrage.")
+    return ki.ALL[wanted] if wanted else ki.chosen(c.home)
 
 
 @route("POST", "/api/claude/check")     # so fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
 @route("POST", "/api/ki/check")
 def ki_check(c: Call) -> dict:
-    """Liegt das Programm der gewählten KI bereit, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?
+    """Body: {"ki"?}. Liegt das Programm bereit, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?
     laden: Stand des Ladens, wenn die App es selbst holt, sonst None. anmelden: Stand einer laufenden Anmeldung."""
-    ai, program = ki.chosen(c.home), ki.program(c.home)
-    out = {**ki.about(c.home), "path": "", "version": "", "angemeldet": None, "error": "",
+    ai, needed = _asked(c), ki.programs(c.home)
+    program = next((p for p in needed if p is ki.program(ai)), None)
+    out = {**ki.describe(c.home, ai), "path": "", "version": "", "angemeldet": None, "error": "",
            "laden": program.state(c.home) if program else None, "anmelden": ki.sign_in.state()}
     try:
         path = ai.locate(c.home)
@@ -44,8 +53,8 @@ def ki_check(c: Call) -> dict:
 @route("POST", "/api/claude/try")
 @route("POST", "/api/ki/try")
 def ki_try(c: Call) -> dict:
-    """Stellt der KI eine winzige Frage und meldet, ob eine Antwort kam."""
-    ai = ki.chosen(c.home)
+    """Body: {"ki"?}. Stellt der KI eine winzige Frage und meldet, ob eine Antwort kam."""
+    ai = _asked(c)
     ai.try_out(c.home, ai.locate(c.home), popen=c.services.popen)
     return {"ok": True}
 
@@ -54,7 +63,7 @@ def ki_try(c: Call) -> dict:
 def ki_login(c: Call) -> dict:
     """Meldet ChatGPT an. Body: {"code"?}. Mit Einmalcode geht es überall, ohne öffnet Codex am Mac
     den Browser selbst. Wie weit es ist, steht in /api/ki/check."""
-    if ki.chosen(c.home).ID != "chatgpt":
+    if "chatgpt" not in ki.in_use(settings.load(c.home)):
         raise ApiError(400, "Das geht nur mit ChatGPT.")
     return ki.sign_in.start(c.home, codex.locate(c.home), ort.on_nas() or c.body.get("code") is True)
 

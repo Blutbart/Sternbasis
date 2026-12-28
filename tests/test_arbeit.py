@@ -464,6 +464,14 @@ class InterruptedTests(WorkBase):
         self.assertEqual(self.undo(run)["geblieben"], [])
         self.assertEqual(self.state(), before)
 
+    def test_a_page_the_ai_could_not_change_stays_mine(self):
+        """Die KI wollte die Seite ändern und durfte nicht. Danach schreibt sie der Mensch: Das nimmt „Alles rückgängig“ nicht weg."""
+        run = self.run_steps({"write": ["wiki/technik/ofen.md", "# Ofen\n\nNeu.\n"]}, {"refused": "wiki/dach.md"}, {"hand": ["wiki/dach.md", "Von Hand.\n"]}, answer())
+        self.assertEqual((self.found(run["id"]), run["meta"]["ergebnis"]["andere"]),
+                         ([("Haus/wiki/technik/ofen.md", False)], [{"seite": "Haus/wiki/dach.md", "neu": False, "von": ""}]))
+        self.undo(run)
+        self.assertEqual((self.text("Haus/wiki/dach.md"), self.text("Haus/wiki/technik/ofen.md")), ("Von Hand.\n", "# Ofen\n\nAlt.\n"))
+
     def test_undo_right_after_a_hard_end(self):
         before = self.state()
         self.undo({"id": self.crashed()})

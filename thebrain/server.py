@@ -287,7 +287,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.server.proven(self.client_address)
                 self._route(path, query)
         except api.ApiError as e:
-            self._json(e.status, {"error": e.message})
+            self._json(e.status, {**e.more, "error": e.message})
         except (ConnectionError, TimeoutError):
             self.close_connection = True
             return
@@ -521,9 +521,10 @@ def run(home, server: _Server, services: api.Services, jobs: tuple) -> int:
 
 
 def own_jobs(home, services: api.Services) -> tuple:
-    """Was ein Kern nebenher tut, der selbst arbeitet: Dateien beobachten, Läufe starten, das Programm der KI bereithalten."""
+    """Was ein Kern nebenher tut, der selbst arbeitet: Dateien beobachten, Läufe starten, die Programme der KIs bereithalten."""
     return (lambda done: _follow_files(home, done), lambda done: Background(home, services).run(done),
-            lambda done: laden.keep(home, done, lambda: ki.program(home)))
+            *(lambda done, own=own: laden.keep(home, done, lambda: own if own in ki.programs(home) else None)
+              for own in (laden.CLAUDE, laden.CODEX)))
 
 
 def serve(home, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:

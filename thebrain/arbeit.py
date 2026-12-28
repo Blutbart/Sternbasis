@@ -43,15 +43,16 @@ _files = threading.Lock()   # Sicherung vor einem Lauf, Nachholen und Zurückneh
 
 # --- Starten ------------------------------------------------------------------------------------------------
 def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, corrections=None, meta=None, needs=(),
-          popen=subprocess.Popen) -> dict:
+          helper: str = "", popen=subprocess.Popen) -> dict:
     """Startet eine Arbeit in einem Brain und liefert die Zusammenfassung des Laufs.
     reindex(Kennung) liest den Ordner danach neu ein, corrections: {Kennung: Seite} offener Korrekturen im Auftrag,
-    needs: Dateien, die die KI lesen soll, auch wenn sie unter „Nicht einlesen“ fallen."""
+    needs: Dateien, die die KI lesen soll, auch wenn sie unter „Nicht einlesen“ fallen. helper: Kennung der KI, die diesmal
+    für die andere einspringt."""
     root = Path(vault.path)
     folder = config.on_disk(root / vw.check_folder(brain, known=True)) if brain else root
     if not folder.is_dir():
         raise FileNotFoundError(NO_FOLDER)
-    ai, stored = ki.chosen(home), settings.load(home)
+    ai, stored = ki.chosen(home, "care", helper), settings.load(home)
     path = ai.locate(home)
     exclude, made = config.effective_exclude(vault), []
 
@@ -75,10 +76,11 @@ def start(home, clock, vault, brain: str, kind: str, prompt: str, *, reindex, co
 
     try:
         order = prozess.Order("bearbeiten", str(root), vault.id, brain, tuple(exclude), tuple(needs), turns=TURNS.get(kind, TURNS_OTHER),
-                              schema=auftraege.WORK_SCHEMA, model=ki.model(stored, "care"))
+                              schema=auftraege.WORK_SCHEMA, model=ki.model(stored, ai.ID, "care"))
         run = runs.start(home, clock, ai, path, vault=vault.id, brain=brain, folder=folder, title=TITLES[kind], prompt=prompt,
                          kind=kind, order=order, minutes=stored["run_minutes"], before=save_first, after=check,
-                         meta={**(meta or {}), "pruefen": True, **({"korrekturen": corrections} if corrections else {})},
+                         meta={**(meta or {}), "pruefen": True, **({"korrekturen": corrections} if corrections else {}),
+                               **({"statt": ki.other(helper)} if helper else {})},
                          popen=popen)
     except BaseException:
         for backup_id in made:

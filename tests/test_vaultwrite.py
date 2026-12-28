@@ -57,6 +57,17 @@ class VaultWriteTests(unittest.TestCase):
             os.umask(old)
         self.assertEqual(os.stat(p).st_mode & 0o777, 0o644)
 
+    def test_a_lost_answer_does_not_hide_the_new_file(self):
+        """Ein Netzlaufwerk legt die Datei an, aber seine Antwort geht verloren. Dann ist sie trotzdem angelegt."""
+        link = os.link
+        for number in (errno.EEXIST, errno.EIO, errno.ETIMEDOUT, errno.ENOTSUP):
+            def lost(a, b):
+                link(a, b)
+                raise OSError(number, os.strerror(number))
+            with self.subTest(errno.errorcode[number]), mock.patch.object(os, "link", side_effect=lost):
+                self.assertEqual(vw.create_file(self.root, f"neu{number}.md", b"neu").read_bytes(), b"neu")
+        self.assertEqual(len(os.listdir(self.root)), 4, "die Zwischendateien sind weg")
+
     def test_create_file_never_overwrites(self):
         (self.root / "da.md").write_text("alt", encoding="utf-8")
         with self.assertRaises(FileExistsError):

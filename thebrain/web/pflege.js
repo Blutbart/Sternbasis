@@ -2,7 +2,7 @@
 import { $, ago, basename, bytes, button, dayOf, gently, get, h, lasting, listed, longDate, moment, notify, plural, post, api, redraw, show, upperFirst } from './basis.js';
 import { colorOf, dot, rich } from './bereich.js';
 import { aiMissing } from './frage.js';
-import { ai, app, draft, go, inBrain, inVault, nameOf, pageHref, remember, remembered, runHref, wording } from './zustand.js';
+import { ai, app, draft, go, inBrain, inVault, nameOf, offer, pageHref, remember, remembered, runHref, wording } from './zustand.js';
 
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const idOf = (path) => path.replace(/\.md$/i, '');
@@ -25,8 +25,11 @@ function outcome(run) {
   if (fresh) parts.push(counted(fresh, 'neue Seite', 'neue Seiten'));
   if (result.verschoben.length) parts.push(counted(result.verschoben.length, 'verschoben', 'verschoben'));
   if (result.fragen.length) parts.push(counted(result.fragen.length, 'neue Frage', 'neue Fragen'));
-  return upperFirst(parts.join(', ') || 'Es war nichts zu tun');
+  return upperFirst(parts.join(', ') || (run.status === 'done' ? 'Es war nichts zu tun' : 'Nicht fertig geworden'));
 }
+
+/** Das Kontingent war leer, die andere KI macht weiter. Erst der Klick gibt ihr die Seiten. */
+const takeOver = (run) => button(`Mit ${nameOf(run.hilfe)} weitermachen`, async () => go(runHref((await post(`/api/runs/${run.id}/takeover`)).id)));
 
 // --- #/pflege -----------------------------------------------------------------------------------------------------------
 export async function openCare(room, { alive }) {
@@ -61,7 +64,16 @@ export async function openCare(room, { alive }) {
     const check = run.meta.ergebnis?.pruefung;
     return h('section.lauf', h('strong', outcome(run), '.'), h('p.leise', upperFirst(moment(run.ended || run.started)), '.'),
       (run.error || run.meta.hinweis) && h('p.hinweis', run.error || run.meta.hinweis), check && !check.ok && !run.meta.rueckgaengig && h('p.hinweis', 'Bei der Prüfung ist etwas aufgefallen.'),
-      h('div.reihe', h('a.knopf', { href: runHref(run.id) }, 'Ergebnis ansehen'), start));
+      run.hilfe && h('p.leise', offer(run.hilfe)),
+      h('div.reihe', run.hilfe && takeOver(run), h(run.hilfe ? 'a.knopf.still' : 'a.knopf', { href: runHref(run.id) }, 'Ergebnis ansehen'), start));
+  }
+
+  /** Neues und Antworten, die am Kontingent gescheitert sind und auf niemanden mehr warten. */
+  function leftView() {
+    const list = active ? [] : care.offers ?? [];
+    const about = ({ kind, meta }) => (kind === 'antwort' ? `„${meta.antwort}“ auf die Frage „${meta.frage}“` : kind === 'eingang' ? listed(meta.dateien.map(basename)) : '');
+    return list.length > 0 && [h('h2', 'Liegen geblieben'), h('p.leise', `Das Kontingent war aufgebraucht. ${offer(list[0].hilfe)}`), list.map((run) => h('div.eintrag', h('p', h('b', run.title), `, ${moment(run.started)}`), about(run) && h('p.leise', about(run)),
+      h('div.reihe', takeOver(run), h('a.knopf.still', { href: runHref(run.id) }, 'Ergebnis ansehen'))))];
   }
 
   async function begin() {
@@ -210,7 +222,7 @@ export async function openCare(room, { alive }) {
     const questions = care.questions.filter((q) => !answered.has(q.frage)), found = Object.entries(care.findings);
     show(room, h('h1', 'Pflege'), h('p', `In jeder Sitzung trägt ${ai()} Neues selbst ein. Einmal pro Woche räumt es gründlich auf.`), aiMissing(),
       !care.reachable && h('p.hinweis', 'Der Ordner ist gerade nicht verbunden. Läufe starten erst, wenn er wieder da ist.'),
-      runCard(), planView(),
+      runCard(), planView(), leftView(),
       questions.length > 0 && [h('h2', 'Fragen an dich'), questions.map(questionRow)],
       correctionsView(), trashView(),
       care.log.length > 0 && [h('h2', 'Zuletzt gepflegt'), h('ul.log', care.log.map((entry) => h('li', h('time', { datetime: entry.tag, title: longDate(dayOf(entry.tag)) }, ago(dayOf(entry.tag))), h('div', h('b', rich(entry.titel)), entry.text && h('p', rich(entry.text))))))],
@@ -268,10 +280,11 @@ export async function openRun(room, { rest: id, alive }) {
 
   function resultView() {
     const result = run.meta.ergebnis, back = run.meta.rueckgaengig, failed = run.status !== 'done';
-    const facts = `${upperFirst(moment(run.ended || run.started))}${run.duration_s ? `, ${lasting(run.duration_s)}` : ''}.`;
+    const facts = `${upperFirst(moment(run.ended || run.started))}${run.duration_s ? `, ${lasting(run.duration_s)}` : ''}.${run.meta.statt ? ` ${nameOf(run.ki)} ist für ${nameOf(run.meta.statt)} eingesprungen.` : ''}`;
     const checks = result ? Object.entries(CHECKED).filter(([key]) => result.pruefung[key]?.length).map(([key, text]) => h('li.offen', upperFirst(text(result.pruefung[key])))) : [];
     return [h('h1', run.title), h('p.leise', facts),
       (failed || run.error) && h('p.hinweis', run.error || `${outcome(run)}.`),
+      run.hilfe && [h('p', `${offer(run.hilfe)} ${nameOf(run.hilfe)} fängt von vorn an und findet vor, was schon geändert ist.`), h('div.reihe', takeOver(run))],
       !result && run.meta.hinweis && h('p.hinweis', run.meta.hinweis),
       !result && run.meta.pruefen && !run.meta.hinweis && h('p.hinweis', 'Die App prüft diesen Lauf noch nach. Danach steht hier, was sich geändert hat.'),
       failed && !result && !run.meta.pruefen && run.backup && h('div.reihe', h('a.knopf.still', { href: '#/einstellungen/sicherungen' }, 'Mit der Sicherung vergleichen')),

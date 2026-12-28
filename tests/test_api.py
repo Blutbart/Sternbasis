@@ -78,7 +78,8 @@ class RouteTests(ApiBase):
     def test_devices_only_read_and_ask(self):
         self.assertEqual(self.refused(403, "PUT", "/api/state", {}, device="g1"), "Das geht nur am Mac.")
         open_to_devices = {(r.method, r.path) for r in api.ROUTES if r.device and r.method != "GET"}
-        self.assertLessEqual(open_to_devices, {("POST", "/api/v/{vid}/questions"), ("POST", "/api/questions/{id}/stop")})
+        self.assertLessEqual(open_to_devices, {("POST", "/api/v/{vid}/questions"), ("POST", "/api/questions/{id}/stop"),
+                                                ("POST", "/api/questions/{id}/takeover")})
 
     def test_body_must_be_an_object(self):
         self.assertEqual(self.refused(400, "PUT", "/api/state", [1]), "Ungültige Anfrage.")

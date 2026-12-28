@@ -21,7 +21,7 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 ## What it does
 
 - **View and read:** areas, pages and their links on the station or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
-- **Claude or ChatGPT:** you choose who works in your brain and can switch at any time. The app uses your subscription and protects originals and rules the same way with both.
+- **Claude or ChatGPT:** you choose who works in your brain and can switch at any time. With two subscriptions, one AI answers your questions and the other looks after your brain. When one reaches its usage limit, the other can take over if you say so. The app protects originals and rules the same way with both.
 - **Ask your brain:** the AI reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
 - **Rules:** twelve sentences that guide the AI in every session. The app checks that it finds them and that they do not contradict each other.
 - **Weekly run:** the AI reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
@@ -72,7 +72,7 @@ This follows Andrej Karpathy's ["LLM Wiki"](https://gist.github.com/karpathy/442
 
 - Your pages stay in your folder. You can keep using them with any editor, even without the app.
 - Search index, backups and settings are kept on your Mac in `~/Library/Application Support/The Brain 2.0`.
-- When you ask a question or start a run, the pages it needs go through your own account to the provider you chose: Anthropic for Claude, OpenAI for ChatGPT. Once a day the app asks GitHub for a new version, and you can switch that off. Programs it fetches for the AI itself (Codex for ChatGPT, on the NAS also Claude Code) come from registry.npmjs.org. It sends nothing else to the internet.
+- When you ask a question or start a run, the pages it needs go through your own account to the provider you chose for it: Anthropic for Claude, OpenAI for ChatGPT. The app asks before one AI takes over for the other. Once a day the app asks GitHub for a new version, and you can switch that off. Programs it fetches for the AI itself (Codex for ChatGPT, on the NAS also Claude Code) come from registry.npmjs.org. It sends nothing else to the internet.
 - The app stores no passwords. With Claude you sign in through Claude Code. With ChatGPT you sign in on OpenAI's page, and the sign-in stays on your Mac or NAS.
 - In the app's runs the AI executes no commands and does not search the internet. Originals and rules are locked.
 

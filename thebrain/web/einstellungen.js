@@ -1,8 +1,8 @@
 // Einstellungen: Ordner, Aussehen, KI, Sicherungen, iPhone und iPad, NAS, Skills und MCP-Server, die App selbst.
-import { $, api, ask, bytes, button, copy, dayOf, diffView, get, h, icon, listed, longDate, moment, notify, plural, post, redraw, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
+import { $, api, ask, bytes, button, copy, dayOf, diffView, gently, get, h, icon, listed, longDate, moment, notify, plural, post, redraw, shell, show, svgNode, tellShell, upperFirst } from './basis.js';
 import { play } from './alltag.js';
 import { changeLook, openBrain, reload, setView } from './app.js';
-import { ai, app, busyAi, inVault, look, nameOf, vaultUrl, wording } from './zustand.js';
+import { ai, app, busyAi, inVault, loadInfo, look, nameOf, vaultUrl, wording } from './zustand.js';
 
 const PARTS = {
   ordner: ['Ordner', folders], aussehen: ['Aussehen', appearance], ki: ['KI', aiPart], sicherungen: ['Sicherungen', backups],
@@ -40,9 +40,13 @@ const select = (label, options, now, change) => h('label.feld', h('span', label)
 const field = (label, value, change, { below, ...props } = {}) => h('label.feld', h('span', label), h('input.eingabe', { type: 'text', value, ...props, onchange: saving(value, change) }), below && h('small', below));
 
 function choice(legend, group, options, now, change) {
-  const inputs = new Map(options.map(([value]) => [value, h('input', { type: 'radio', name: group, value, checked: value === now, onchange: async () => {
-    if (await tryTo(() => change(value))) now = value;
-    else inputs.get(now).checked = true;
+  let line = Promise.resolve(), last = 0; // Wer mit den Pfeiltasten weitergeht, wählt unterwegs alles einmal: Es zählt eins nach dem anderen
+  const inputs = new Map(options.map(([value]) => [value, h('input', { type: 'radio', name: group, value, checked: value === now, onchange: () => {
+    const mine = ++last;
+    line = line.then(async () => {
+      if (mine === last && await tryTo(() => change(value))) now = value;
+      if (mine === last) inputs.get(now).checked = true;
+    });
   } })]));
   return h('fieldset', h('legend', legend), options.map(([value, label]) => h('label', inputs.get(value), h('span', label))));
 }
@@ -90,7 +94,7 @@ function folders(box) {
       h('details', { open: opened.has(vault.id), ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](vault.id) }, h('summary', 'Einstellungen zu diesem Ordner'),
         field('Name in der App', vault.name, (name) => change({ name }), { maxlength: '80' }),
         h('label.feld', h('span', 'Nicht einlesen'), h('textarea', { rows: '3', value: settings.exclude.join('\n'), spellcheck: 'false', onchange: saving(settings.exclude.join('\n'), (text) => change({ exclude: lines(text) })) }),
-          h('small', `Je Zeile ein Ordner, zum Beispiel „Entwürfe/“, egal wo er liegt. Willst du nur einen bestimmten, schreib den Weg dorthin dazu: „/Haus/Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch ${ai()} liest dort nichts. Ausgenommen ist, was du selbst hineingibst.`)),
+          h('small', `Je Zeile ein Ordner, zum Beispiel „Entwürfe/“, egal wo er liegt. Willst du nur einen bestimmten, schreib den Weg dorthin dazu: „/Haus/Entwürfe/“. Er fehlt dann auf der Station, in der Suche und in der Pflege, und auch die KI liest dort nichts. Ausgenommen ist, was du selbst hineingibst.`)),
         tick('Änderungen von selbst bemerken', settings.watch, (watch) => change({ watch })),
         tick('PDFs durchsuchen', settings.pdf_search, (on) => change({ pdf_search: on })),
         tick('Text in Bildern und Scans erkennen', settings.ocr, (ocr) => change({ ocr }), wording('Das macht dein Mac selbst, nichts wird verschickt.', 'Das macht deine NAS selbst, nichts wird verschickt.')),
@@ -133,135 +137,172 @@ const MODELS = {
 };
 
 function aiPart(box, { alive }) {
-  const status = h('div'), answer = h('p.leise', { role: 'status' }), more = h('div');
-  let timer = 0, seen = null; // seen: die Antwort, die gerade dasteht
+  const more = h('div'), checks = {}; // checks: sieht für eine KI noch einmal nach
+  let turn = 0; // zählt mit, wie oft neu gezeichnet wurde: Was für das vorige Bild gefragt wurde, gilt nicht mehr
   const save = async (changes) => {
     app.info.settings = await api('PUT', '/api/settings', changes);
   };
   const point = (good, title, text, extra) => h(good ? 'li' : 'li.offen', icon(good ? 'check' : 'open'), h('div', h('b', title), text && h('p.leise', text), extra && h('div.reihe', extra)));
 
-  /** Der gedrückte Knopf ist nach dem Neuzeichnen weg. Dann geht es mit der Tastatur beim nächsten weiter. */
-  const onward = () => document.activeElement === document.body && $('.reihe button', status)?.focus({ preventScroll: true });
+  /** Programm und Anmeldung einer KI, mit allem, was dort zu tun ist. */
+  function program(id) {
+    const status = h('div'), answer = h('p.leise', { role: 'status' }), mine = turn, here = () => alive() && mine === turn;
+    let timer = 0, seen = null; // seen: die Antwort, die gerade dasteht
 
-  /** Sieht nach, ob Programm und Anmeldung da sind. Lädt noch etwas oder läuft die Anmeldung, schaut es gleich wieder nach. */
-  async function check(quiet = false) {
-    clearTimeout(timer);
-    if (!quiet) {
-      seen = null;
-      show(status, h('p.leise.arbeitet', 'Einen Moment.'));
+    /** Der gedrückte Knopf ist nach dem Neuzeichnen weg. Dann geht es mit der Tastatur beim nächsten weiter. */
+    const onward = () => document.activeElement === document.body && $('.reihe button', status)?.focus({ preventScroll: true });
+
+    /** Sieht nach, ob Programm und Anmeldung da sind. Lädt noch etwas oder läuft die Anmeldung, schaut es gleich wieder nach. */
+    async function check(quiet = false) {
+      clearTimeout(timer);
+      if (!quiet) {
+        seen = null;
+        show(status, h('p.leise.arbeitet', 'Einen Moment.'));
+      }
+      let lost = false;
+      const found = await post('/api/ki/check', { ki: id }).catch((error) => ((lost = true), { error: error.message }));
+      if (!here()) return;
+      if (lost && seen) { // eine Anfrage ging verloren: Was dasteht, gilt weiter, gleich noch einmal
+        timer = setTimeout(() => check(true), 2000);
+        return;
+      }
+      for (const known of [app.info.ki, app.info.ki.fragen]) if (known.id === found.id) known.da = found.da;
+      if (found.laden && !found.laden.da || found.anmelden?.laeuft) timer = setTimeout(() => check(true), 2000);
+      const before = seen, inside = status.contains(document.activeElement);
+      seen = found;
+      if (JSON.stringify(before) === JSON.stringify(found)) return; // nichts Neues: Der Code zum Anmelden bleibt markiert
+      redraw(status, () => show(status, id === 'chatgpt' ? chatgpt(found) : wording(claude, claudeOnNas)(found),
+        found.da && found.angemeldet !== false && h('div.reihe', button('Verbindung prüfen', tryOut, { kind: 'still' }))));
+      if (inside) onward();
+      if (id !== 'chatgpt') return;
+      if (found.anmelden?.code && !before?.anmelden?.code) show(answer, 'Der Code ist da.'); // liest auch VoiceOver vor
+      else if (before?.anmelden?.laeuft && !found.anmelden?.laeuft) show(answer, found.angemeldet && 'Du bist bei ChatGPT angemeldet.');
     }
-    const wanted = app.info.ki.id;
-    let lost = false;
-    const found = await post('/api/ki/check').catch((error) => ((lost = true), { error: error.message }));
-    if (!alive() || wanted !== app.info.ki.id) return;
-    if (lost && seen) { // eine Anfrage ging verloren: Was dasteht, gilt weiter, gleich noch einmal
-      timer = setTimeout(() => check(true), 2000);
-      return;
+
+    const again = () => check().then(onward);
+    checks[id] = check;
+
+    async function tryOut() {
+      show(answer, `${nameOf(id)} bekommt eine winzige Frage.`);
+      const said = await post('/api/ki/try', { ki: id }).then(() => `${nameOf(id)} hat geantwortet. Alles in Ordnung.`, (problem) => problem.message);
+      show(answer, said);
     }
-    if (found.id) app.info.ki = { id: found.id, name: found.name, programm: found.programm, da: found.da };
-    if (found.laden && !found.laden.da || found.anmelden?.laeuft) timer = setTimeout(() => check(true), 2000);
-    const before = seen, inside = status.contains(document.activeElement);
-    seen = found;
-    if (JSON.stringify(before) === JSON.stringify(found)) return; // nichts Neues: Der Code zum Anmelden bleibt markiert
-    redraw(status, () => show(status, wanted === 'chatgpt' ? chatgpt(found) : wording(claude, claudeOnNas)(found),
-      found.da && found.angemeldet !== false && h('div.reihe', button('Verbindung prüfen', tryOut, { kind: 'still' }))));
-    if (inside) onward();
-    if (found.anmelden?.code && !before?.anmelden?.code) show(answer, 'Der Code ist da.'); // liest auch VoiceOver vor
-    else if (before?.anmelden?.laeuft && !found.anmelden?.laeuft) show(answer, found.angemeldet && 'Du bist bei ChatGPT angemeldet.');
-  }
 
-  const again = () => check().then(onward);
-
-  async function tryOut() {
-    const asked = app.info.ki.id, name = ai();
-    show(answer, `${name} bekommt eine winzige Frage.`);
-    const said = await post('/api/ki/try').then(() => `${name} hat geantwortet. Alles in Ordnung.`, (problem) => problem.message);
-    if (asked === app.info.ki.id) show(answer, said); // sonst gehört die Antwort zur anderen KI
-  }
-
-  // --- ChatGPT: Das Programm lädt die App selbst, angemeldet wird im Browser
-  function chatgpt({ da, version, laden: loading, angemeldet: signedIn, anmelden: login, error }) {
-    if (!da) return [h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Codex wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`)];
-    const start = async (code) => {
-      show(answer);
-      await post('/api/ki/login', { code });
-      await check(true);
-      onward();
-    };
-    const stop = button('Abbrechen', async () => {
-      await api('DELETE', '/api/ki/login');
-      show(answer);
-      await check(true);
-      onward();
-    }, { kind: 'text' });
-    const ready = point(true, 'Codex liegt bereit', `Version ${version}`);
-    if (login?.laeuft) {
-      return [h('ul.pruef', ready), login.code ? [h('ol.anleitung',
-        h('li', 'Öffne diese Seite von OpenAI und melde dich mit deinem ChatGPT-Konto an: ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, login.link)),
-        h('li', 'Gib dort diesen Code ein: ', h('code.code', login.code), ' ', button('Kopieren', () => copy(login.code), { kind: 'text' })),
-        h('li', 'Komm hierher zurück. Sternbasis merkt von selbst, wenn du fertig bist.')),
-      h('p.leise', 'Gib den Code nur auf der Seite von OpenAI ein und schick ihn niemandem. Nimmt sie ihn nicht an, erlaube in den Sicherheitseinstellungen von ChatGPT erst die Anmeldung mit Gerätecode.')]
-        : login.link ? h('p', 'Im Browser öffnet sich eine Seite von OpenAI. Melde dich dort mit deinem ChatGPT-Konto an und komm dann hierher zurück. Hat sich nichts geöffnet, ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, 'öffne sie hier'), '.')
-          : h('p.leise.arbeitet', 'OpenAI wird gefragt.'), h('div.reihe', stop)];
-    }
-    return [h('ul.pruef', ready, signedIn === false
-      ? point(false, 'Nicht angemeldet', 'Du meldest dich auf der Seite von OpenAI an. Dein Passwort sieht Sternbasis nie.', [button('Bei ChatGPT anmelden', () => start(false)), wording(button('Mit einem Code anmelden', () => start(true), { kind: 'still' }), null)])
-      : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.', button('Abmelden', async () => {
-        await post('/api/ki/logout');
+    // --- ChatGPT: Das Programm lädt die App selbst, angemeldet wird im Browser
+    function chatgpt({ da, version, laden: loading, angemeldet: signedIn, anmelden: login, error }) {
+      if (!da) return [h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Codex wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`)];
+      const start = async (code) => {
+        show(answer);
+        await post('/api/ki/login', { code });
+        await check(true);
+        onward();
+      };
+      const stop = button('Abbrechen', async () => {
+        await api('DELETE', '/api/ki/login');
         show(answer);
         await check(true);
         onward();
-      }, { kind: 'text' }))), login?.fehler && h('p.hinweis', { role: 'alert' }, login.fehler)];
-  }
-
-  // --- Claude: Am Mac gilt die Anmeldung von Claude Code, auf der NAS ein Schlüssel aus der Datei .env
-  function claude({ da, version, path, angemeldet: signedIn, error }) {
-    if (!da) {
-      return [h('p.hinweis', app.info.settings.claude_path ? error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
-        h('li', 'Installiere Claude Code nach der Anleitung von Anthropic auf claude.com/claude-code.'),
-        h('li', 'Öffne das Terminal, gib ', h('code', 'claude'), ' ein und melde dich mit deinem Abo an.'),
-        h('li', 'Klick hier auf „Noch einmal suchen“.')), h('div.reihe', button('Noch einmal suchen', again, { kind: 'still' }))];
+      }, { kind: 'text' });
+      const ready = point(true, 'Codex liegt bereit', `Version ${version}`);
+      if (login?.laeuft) {
+        return [h('ul.pruef', ready), login.code ? [h('ol.anleitung',
+          h('li', 'Öffne diese Seite von OpenAI und melde dich mit deinem ChatGPT-Konto an: ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, login.link)),
+          h('li', 'Gib dort diesen Code ein: ', h('code.code', login.code), ' ', button('Kopieren', () => copy(login.code), { kind: 'text' })),
+          h('li', 'Komm hierher zurück. Sternbasis merkt von selbst, wenn du fertig bist.')),
+        h('p.leise', 'Gib den Code nur auf der Seite von OpenAI ein und schick ihn niemandem. Nimmt sie ihn nicht an, erlaube in den Sicherheitseinstellungen von ChatGPT erst die Anmeldung mit Gerätecode.')]
+          : login.link ? h('p', 'Im Browser öffnet sich eine Seite von OpenAI. Melde dich dort mit deinem ChatGPT-Konto an und komm dann hierher zurück. Hat sich nichts geöffnet, ', h('a', { href: login.link, target: '_blank', rel: 'noopener' }, 'öffne sie hier'), '.')
+            : h('p.leise.arbeitet', 'OpenAI wird gefragt.'), h('div.reihe', stop)];
+      }
+      return [h('ul.pruef', ready, signedIn === false
+        ? point(false, 'Nicht angemeldet', 'Du meldest dich auf der Seite von OpenAI an. Dein Passwort sieht Sternbasis nie.', [button('Bei ChatGPT anmelden', () => start(false)), wording(button('Mit einem Code anmelden', () => start(true), { kind: 'still' }), null)])
+        : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.', button('Abmelden', async () => {
+          await post('/api/ki/logout');
+          show(answer);
+          await check(true);
+          onward();
+        }, { kind: 'text' }))), login?.fehler && h('p.hinweis', { role: 'alert' }, login.fehler)];
     }
-    return h('ul.pruef', point(true, 'Gefunden', [version, path].filter(Boolean).join(', ')), signedIn === false
-      ? point(false, 'Nicht angemeldet', 'Öffne das Terminal, gib „claude /login“ ein und melde dich mit deinem Abo an.', [button('Befehl kopieren', () => copy('claude /login'), { kind: 'still' }), button('Noch einmal suchen', again, { kind: 'still' })])
-      : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.'));
+
+    // --- Claude: Am Mac gilt die Anmeldung von Claude Code, auf der NAS ein Schlüssel aus der Datei .env
+    function claude({ da, version, path, angemeldet: signedIn, error }) {
+      if (!da) {
+        return [h('p.hinweis', app.info.settings.claude_path ? error : 'Claude Code wurde auf diesem Mac nicht gefunden.'), h('ol.anleitung',
+          h('li', 'Installiere Claude Code nach der Anleitung von Anthropic auf claude.com/claude-code.'),
+          h('li', 'Öffne das Terminal, gib ', h('code', 'claude'), ' ein und melde dich mit deinem Abo an.'),
+          h('li', 'Klick hier auf „Noch einmal suchen“.')), h('div.reihe', button('Noch einmal suchen', again, { kind: 'still' }))];
+      }
+      return h('ul.pruef', point(true, 'Gefunden', [version, path].filter(Boolean).join(', ')), signedIn === false
+        ? point(false, 'Nicht angemeldet', 'Öffne das Terminal, gib „claude /login“ ein und melde dich mit deinem Abo an.', [button('Befehl kopieren', () => copy('claude /login'), { kind: 'still' }), button('Noch einmal suchen', again, { kind: 'still' })])
+        : signedIn && point(true, 'Angemeldet', 'Sternbasis nutzt dein Abo. Ein API-Schlüssel ist nicht nötig.'));
+    }
+
+    function claudeOnNas({ da, version, schluessel: key, laden: loading, error }) {
+      if (!da) return h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Claude Code wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`);
+      return [h('ul.pruef', point(true, 'Gefunden', `Version ${version}`),
+        key.da ? point(!key.bald, key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`) : point(false, 'Der Schlüssel fehlt')),
+      (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
+        h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
+        h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.'))];
+    }
+
+    check();
+    return [status, answer];
   }
 
-  function claudeOnNas({ da, version, schluessel: key, laden: loading, error }) {
-    if (!da) return h('p', { class: loading?.anteil == null ? 'hinweis' : 'leise arbeitet' }, loading?.anteil == null ? error : `Claude Code wird geladen, ${loading.anteil} Prozent. Das ist nur beim ersten Mal nötig.`);
-    return [h('ul.pruef', point(true, 'Gefunden', `Version ${version}`),
-      key.da ? point(!key.bald, key.bald ? 'Der Schlüssel läuft bald ab' : 'Schlüssel ist eingetragen', `Eingetragen am ${longDate(dayOf(key.seit))}, er gilt etwa bis ${longDate(dayOf(key.bis))}.`) : point(false, 'Der Schlüssel fehlt')),
-    (key.bald || !key.da) && h('ol.anleitung', h('li', 'Öffne auf dem Mac das Terminal, gib ', h('code', 'claude setup-token'), ' ein und melde dich an.'),
-      h('li', 'Trag den Schlüssel auf der NAS in die Datei .env ein, hinter ', h('code', 'CLAUDE_CODE_OAUTH_TOKEN='), '. Schick ihn nie in einen Chat.'),
-      h('li', 'Gib dort im Ordner mit der Datei ', h('code', 'compose.yml'), ' ein: ', h('code', 'docker compose up -d'), '. Ein einfacher Neustart liest die Datei .env nicht neu.'))];
+  // --- Wer macht was?
+  const BOTH = 'beide', ONE = [['claude', 'Claude'], ['chatgpt', 'ChatGPT']], IDS = ONE.map(([id]) => id);
+
+  const now = () => (app.info.ki.beide ? BOTH : app.info.ki.id);
+  const both = () => 'ki_ask' in app.info.settings; // auf der NAS läuft vielleicht noch 1.4.0
+  let before = null; // wie es aufgeteilt war, bevor jemand die Auswahl anfasste
+  const remember = () => { before = { ki: app.info.ki.id, ki_ask: app.info.ki.fragen.id }; };
+
+  /** Umstellen. Danach sagt der Kern, wer jetzt was tut. Geht nur diese Antwort verloren, ist trotzdem umgestellt, und der nächste Puls holt sie nach. */
+  async function assign(changes) {
+    await save(changes);
+    await loadInfo().then(() => { drawn = state(); }, () => {});
   }
 
-  // --- Umstellen
   async function choose(id) {
-    await save({ ki: id });
-    app.info.ki = { ...app.info.ki, id, name: nameOf(id), da: false };
-    show(answer);
+    await assign(id === BOTH ? before : { ki: id, ...(both() && { ki_ask: '' }) }); // bei „Beide“ macht erst einmal alles, wer es bisher machte
     details();
-    await check();
   }
 
   function details() {
-    const { settings, ki } = app.info, models = MODELS[ki.id], program = { claude: 'Claude Code', chatgpt: 'Codex, das Programm von OpenAI für den Rechner' }[ki.id];
-    show(more, h('p', `Alles mit KI läuft über ${program}, auf ${wording('deinem Mac', 'deiner NAS')}, und zählt zu deinem ${ai()}-Abo. Geschrieben wird nur im Ordner wiki. Originale und Regeln bleiben gesperrt.`), status, answer,
-      h('h2', 'Modell'), h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.'),
-      select('Für Fragen', models.list, settings[models.ask], (model) => save({ [models.ask]: model })),
-      select('Für Wochenlauf, Neues und Korrekturen', models.list, settings[models.care], (model) => save({ [models.care]: model })),
-      h('h2', 'Läufe'),
-      field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
-      tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
-      ki.id === 'claude' && wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
-        field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(() => check()), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })), null));
+    turn += 1;
+    const { settings, ki } = app.info, active = ki.beide ? IDS : [ki.id];
+    const models = (id, first = 'Für') => [select(`${first} Fragen`, MODELS[id].list, settings[MODELS[id].ask], (model) => save({ [MODELS[id].ask]: model })),
+      select(`${first} Wochenlauf, Neues und Korrekturen`, MODELS[id].list, settings[MODELS[id].care], (model) => save({ [MODELS[id].care]: model }))];
+    const guarded = 'Geschrieben wird nur im Ordner wiki. Originale und Regeln bleiben gesperrt.', smaller = h('p.leise', 'Kleinere Modelle antworten schneller und verbrauchen weniger von deinem Abo.');
+    show(more, ki.beide ? [choice('Wer beantwortet deine Fragen?', 'ki-fragen', ONE, ki.fragen.id, (id) => assign({ ki_ask: id })),
+      choice('Wer macht den Wochenlauf, Neues und Korrekturen?', 'ki-pflege', ONE, ki.id, (id) => assign({ ki: id })),
+      h('p.leise', 'Ist das Kontingent der einen aufgebraucht, kann die andere einspringen. Sternbasis fragt dich jedes Mal vorher, denn deine Seiten gehen dann auch an den anderen Anbieter.'),
+      h('p', `Alles mit KI läuft auf ${wording('deinem Mac', 'deiner NAS')} und zählt zu deinen beiden Abos. ${guarded}`),
+      IDS.map((id) => [h('h2', nameOf(id)), program(id), models(id, 'Modell für')]), smaller]
+      : [h('p', `Alles mit KI läuft über ${{ claude: 'Claude Code', chatgpt: 'Codex, das Programm von OpenAI für den Rechner' }[ki.id]}, auf ${wording('deinem Mac', 'deiner NAS')}, und zählt zu deinem ${ai()}-Abo. ${guarded}`),
+        program(ki.id), h('h2', 'Modell'), smaller, models(ki.id)],
+    h('h2', 'Läufe'),
+    field('Höchstens so viele Minuten je Lauf', String(settings.run_minutes), (minutes) => save({ run_minutes: Number(minutes) }), { type: 'number', min: '5', max: '120', below: 'Danach bricht die App ab. So bleibt der Verbrauch überschaubar.' }),
+    tick('Mitteilung, wenn ein Lauf fertig ist', settings.notify, (on) => save({ notify: on })),
+    active.includes('claude') && wording(h('details', h('summary', 'Claude Code liegt an einem besonderen Ort'),
+      field('Vollständiger Pfad zum Programm', settings.claude_path, (path) => save({ claude_path: path }).then(() => void checks.claude()), { placeholder: 'Leer lassen, dann sucht Sternbasis selbst', spellcheck: 'false' })), null));
   }
 
-  show(box, choice('Wer arbeitet in deinem Brain?', 'ki', [['claude', 'Claude'], ['chatgpt', 'ChatGPT']], app.info.ki.id, choose), h('p.leise', 'Umstellen kannst du jederzeit. Ein Lauf, der gerade arbeitet, wird noch zu Ende gebracht.'), more);
-  details();
-  check();
-  return {};
+  function draw() {
+    drawn = state();
+    const main = choice('Wer arbeitet in deinem Brain?', 'ki', both() ? [...ONE, [BOTH, 'Beide']] : ONE, now(), choose);
+    main.addEventListener('pointerdown', remember);
+    main.addEventListener('focusin', (e) => main.contains(e.relatedTarget) || remember());
+    show(box, main, h('p.leise', 'Umstellen kannst du jederzeit. Ein Lauf, der gerade arbeitet, wird noch zu Ende gebracht.', both() && ' „Beide“ passt, wenn du beide Abos hast.'), more);
+    details();
+  }
+
+  const state = () => [now(), app.info.ki.id, app.info.ki.fragen.id].join();
+  let drawn = '';
+  remember();
+  draw();
+  const update = gently(box, draw);
+  return { changed: () => state() !== drawn && update() }; // anderswo umgestellt
 }
 
 // --- Sicherungen -------------------------------------------------------------------------------------------------------------------------
@@ -523,11 +564,13 @@ async function nas(box, { alive }) {
 // --- Skills und MCP-Server -----------------------------------------------------------------------------------------------------------------------------
 async function skills(box, { alive }) {
   if (!app.vault) return show(box, h('p', 'Noch ist kein Ordner eingebunden.')) && {};
-  const all = await get(`/api/skills?v=${encodeURIComponent(app.vault.id)}&ki=${app.info.ki.id}`);
+  const { ki } = app.info, active = ki.beide ? ['claude', 'chatgpt'] : [ki.id], of = (id) => (ki.beide ? ` von ${nameOf(id)}` : '');
+  const lists = await Promise.all(active.map((id) => get(`/api/skills?v=${encodeURIComponent(app.vault.id)}&ki=${id}`)));
   if (!alive()) return {};
   const group = (title, list, empty) => [h('h2', title), list.length ? h('ul.skills', list.map((s) => h('li', h('b', s.name), h('span', s.origin), s.desc && h('p', s.desc)))) : h('p.leise', empty)];
-  show(box, h('p', `Was ${ai()} auf deinem Mac zur Verfügung steht. Sternbasis zeigt es nur an, geändert wird es in ${ai()}.`),
-    group('Skills', all.filter((s) => s.kind === 'skill'), 'Keine Skills gefunden.'), group('MCP-Server', all.filter((s) => s.kind === 'mcp'), 'Keine MCP-Server gefunden.'));
+  show(box, h('p', `Was ${active.map(nameOf).join(' und ')} auf deinem Mac zur Verfügung steht. Sternbasis zeigt es nur an, geändert wird es ${ki.beide ? 'dort' : `in ${ai()}`}.`),
+    lists.map((all, i) => [group(`Skills${of(active[i])}`, all.filter((s) => s.kind === 'skill'), 'Keine Skills gefunden.'),
+      group(`MCP-Server${of(active[i])}`, all.filter((s) => s.kind === 'mcp'), 'Keine MCP-Server gefunden.')]));
   return {};
 }
 

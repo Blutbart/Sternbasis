@@ -3,7 +3,7 @@ import { $, $$, h, show } from './basis.js';
 import { openFind } from './finden.js';
 import { ai, app, go, isDevice, named } from './zustand.js';
 
-let book = null; // { ai, chapters: [{ name, title, line, text, section }], end }
+let book = null; // { ai: wer im Brain arbeitet und wer Fragen beantwortet, chapters: [{ name, title, line, text, section }], end }
 
 async function load() {
   const response = await fetch('/static/hilfe.html').catch(() => null);
@@ -15,15 +15,18 @@ async function load() {
     const text = $$('h3, p, li, dt, dd, th, td, summary', section).map((part) => part.textContent.replace(/\s+/g, ' ').trim()).join(' ');
     return { name: id.slice(2), title: link.textContent, line: $('span', entry).textContent, text, section };
   });
-  return { ai: ai(), chapters, end: $('.m-fuss', article).textContent.trim() };
+  return { ai: both(), chapters, end: $('.m-fuss', article).textContent.trim() };
 }
 
-/** Im Text steht „Claude“, gelesen wird der Name der gewählten KI. Was nur für eine der beiden gilt, trägt data-fest oder nennt beide. */
-function name(part) {
+const both = () => `${ai()} ${ai('ask')}`;
+
+/** Im Text steht „Claude“, gelesen wird der Name der gewählten KI. Was nur für eine der beiden gilt, trägt data-fest oder nennt beide.
+ *  In data-fragen geht es um Fragen an das Brain, dafür kann eine andere KI eingestellt sein. */
+function name(part, use) {
   for (const inside of part.childNodes) {
     if (inside.nodeType === Node.TEXT_NODE) {
-      if (!inside.data.includes('ChatGPT')) inside.data = named(inside.data);
-    } else if (inside.nodeType === Node.ELEMENT_NODE && !inside.matches('[data-fest]')) name(inside);
+      if (!inside.data.includes('ChatGPT')) inside.data = named(inside.data, use);
+    } else if (inside.nodeType === Node.ELEMENT_NODE && !inside.matches('[data-fest]')) name(inside, inside.matches('[data-fragen]') ? 'ask' : use);
   }
 }
 
@@ -45,7 +48,7 @@ function cut(text, at, length) {
 
 /** #/hilfe zeigt die Übersicht, #/hilfe/<Name> das Kapitel mit diesem Namen oder dieser Zwischenüberschrift. */
 export async function openHelp(room, { rest, query, alive }) {
-  if (book?.ai !== ai()) book = await load();
+  if (book?.ai !== both()) book = await load();
   if (!alive()) return null;
   app.stage.look('home');
   const heading = rest && `#${CSS.escape(`m-${rest}`)}`, at = heading ? book.chapters.findIndex(({ section }) => section.matches(heading) || $(heading, section)) : -1;

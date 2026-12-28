@@ -78,13 +78,14 @@ class ContentTests(unittest.TestCase):
             self.assertIn(f"<dt>{label}</dt>", CHAPTERS["pflege"])
 
     def test_numbers_are_the_real_ones(self):
-        minutes = geraete.CODE_FOR.seconds // 60
+        minutes, many = geraete.CODE_FOR.seconds // 60, {2: "zwei", 3: "drei", 4: "vier", 6: "sechs"}
         for chapter, words in (
                 ("pflege", f"höchstens {pflege.OLD_PAGES} Seiten, die seit {pflege.OLD_AFTER} Tagen"),
                 ("pflege", f"höchstens {pflege.ORIGINALS_MAX} neue Originale"), ("pflege", f"nach {settings.DEFAULTS['run_minutes']} Minuten"),
                 ("fragen", f"letzten {frage.KEEP} Fragen"), ("fragen", f"{frage.MINUTES} Minuten"),
                 ("neues", f"{eingang.SIZE_MAX // 1024 ** 2} MB"), ("geraete", f"gilt {minutes} Minuten"), ("geraete", f"{geraete.DEVICES_MAX} Geräte"),
-                ("geraete", str(geraete.PORT)), ("sicherungen", f"letzten {config.VaultConfig.backup_keep} Stände")):
+                ("geraete", str(geraete.PORT)), ("sicherungen", f"letzten {config.VaultConfig.backup_keep} Stände"),
+                ("ki", f"nach {many[pflege.RETRY.seconds // 3600]} Stunden"), ("ki", f"höchstens {many[pflege.TRIES]}mal")):
             self.assertIn(words, TEXT[chapter])
 
     def test_names_every_button_as_the_app_does(self):
@@ -92,7 +93,7 @@ class ContentTests(unittest.TestCase):
         for label in ("Einarbeiten", "Nur ablegen", "Steht auf", "Weiterfragen", "Ins Brain übernehmen", "Korrektur melden", "Jetzt zeigen", "Für den Wochenlauf merken",
                       "Übernehmen", "Neue Regel", "Neues Brain", "Jetzt aufräumen", "Alles rückgängig", "Rückgängig", "Fragen an dich", "Was auffällt", "Zuletzt gepflegt",
                       "Zum Löschen vormerken", "Gerät koppeln", "Koppeln", "Seite wird nicht gefunden?", "Noch einmal suchen", "Skills und MCP", "Neues hineingeben", "Liste",
-                      "Code zeigen", "Verbindung prüfen", "Bei ChatGPT anmelden", "Abmelden", "Abbrechen", "Wieder auf diesem Mac arbeiten", "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
+                      "Code zeigen", "Verbindung prüfen", "Beide", "Bei ChatGPT anmelden", "Abmelden", "Abbrechen", "Wieder auf diesem Mac arbeiten", "Beim Anmelden starten", "Neu starten", "Protokoll kopieren", "Zum Home-Bildschirm"):
             self.assertIn(label, " ".join(TEXT.values()), "steht nicht in der Hilfe")
             self.assertRegex(app, r"['\"„>]" + re.escape(label) + r"[\.“'\"<]", "gibt es so nicht in der App")
 

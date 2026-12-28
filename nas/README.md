@@ -2,7 +2,7 @@
 
 Der Kern von Sternbasis läuft hier in einem Docker-Container. iPhone, iPad und der Wochenlauf gehen dann auch, wenn der Mac aus ist. Die Mac-App bleibt, wie sie ist, und reicht alles verschlüsselt an die NAS weiter.
 
-**Du brauchst:** eine NAS mit Docker und `docker compose` (x86-64 oder ARM, 4 GB freier Speicher), eine feste Adresse der NAS im Heimnetz, die Mac-App in derselben Version und für alles mit KI ein Abo von Claude oder ChatGPT (eines, zu dem Codex gehört).
+**Du brauchst:** eine NAS mit Docker und `docker compose` (x86-64 oder ARM, 4 GB freier Speicher), eine feste Adresse der NAS im Heimnetz, die Mac-App in derselben Version und für alles mit KI ein Abo von Claude oder ChatGPT (eines, zu dem Codex gehört). Mit beiden teilen sie sich die Arbeit.
 
 Befehle mit **[Mac]** gibst du im Terminal des Macs ein, die mit **[NAS]** auf der NAS (per SSH). Braucht Docker auf deiner NAS Verwalterrechte, schreib `sudo` vor jedes `docker`. Die Pfade und Adressen sind Beispiele.
 
@@ -15,8 +15,8 @@ App-Daten und Papierkorb liegen **neben** deinen Brains, nicht darin. Sie gehör
 ```
 mkdir -p /volume1/the-brain/papierkorb
 cd /volume1/the-brain
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.0/nas/compose.yml
-curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.0/nas/env.beispiel
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.1/nas/compose.yml
+curl -fLO https://raw.githubusercontent.com/Blutbart/Sternbasis/v1.4.1/nas/env.beispiel
 cp env.beispiel .env && chmod 600 .env
 id -u; id -g
 ```
@@ -52,11 +52,13 @@ Ohne diesen Schritt fängt die NAS leer an: Leg dann `/volume1/the-brain/daten` 
 | `BENUTZER` | die Zahlen aus Schritt 1 mit Doppelpunkt |
 | `APPDATEN`, `PAPIERKORB` | die Ordner aus Schritt 1 und 2 |
 | `BRAINS`, `BRAINS_NAME` | dein Ordner und sein Name unter `/Volumes` am Mac |
-| `CLAUDE_CODE_OAUTH_TOKEN` | nur für Claude: der Schlüssel, siehe unten. Mit ChatGPT bleibt die Zeile leer. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | nur für Claude: der Schlüssel, siehe unten. Nur mit ChatGPT bleibt die Zeile leer. |
 
 **Mit Claude:** Den Schlüssel erzeugst du am Mac im Terminal mit `claude setup-token`. Er läuft über dein Abo und gilt ein Jahr. Er steht nur in der `.env`. Gib ihn nie weiter und schreib ihn nirgends sonst hin. Ohne ihn geht alles außer Fragen und Pflege.
 
 **Mit ChatGPT:** Hier ist nichts einzutragen. Du meldest dich in Schritt 5 in der App an.
+
+**Mit beiden:** Trag den Schlüssel für Claude ein und melde dich in Schritt 5 zusätzlich bei ChatGPT an.
 
 Hast du mehrere Ordner, bekommt jeder in `compose.yml` unter `volumes` eine eigene Zeile. Der Container sieht nur, was dort steht.
 
@@ -67,7 +69,7 @@ docker compose up -d
 docker compose logs
 ```
 
-Dort steht „Sternbasis 1.4.0 läuft“. Beim ersten Mal holt der Container das Programm der gewählten KI von der offiziellen Paketquelle und prüft die Prüfsumme: Claude Code für Claude, Codex für ChatGPT. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
+Dort steht „Sternbasis 1.4.1 läuft“. Beim ersten Mal holt der Container das Programm jeder gewählten KI von der offiziellen Paketquelle und prüft die Prüfsumme: Claude Code für Claude, Codex für ChatGPT. Danach liest er deine Ordner ein, das dauert je nach Zahl der PDFs einige Minuten.
 
 Von allein tut er noch nichts. Der Wochenlauf beginnt erst, wenn ein Mac auf die NAS umgeschaltet hat.
 
@@ -76,7 +78,7 @@ Von allein tut er noch nichts. Der Wochenlauf beginnt erst, wenn ein Mac auf die
 1. **[NAS]** `docker exec the-brain python3 -m thebrain koppeln`
 2. Kopier die Zeile, die mit `brain-nas:` anfängt. Sie gilt einmal und zehn Minuten.
 3. Am Mac: Sternbasis öffnen, **Einstellungen → NAS**, Zeile einfügen, **Koppeln**. Die App startet neu und arbeitet ab jetzt auf der NAS. Der Wochenlauf am Mac ruht.
-4. Unter **Einstellungen → KI** wählst du Claude oder ChatGPT. Für ChatGPT klickst du dort auf **Bei ChatGPT anmelden**, öffnest den angezeigten Link und gibst den Code ein.
+4. Unter **Einstellungen → KI** wählst du Claude, ChatGPT oder „Beide“. Für ChatGPT klickst du dort auf **Bei ChatGPT anmelden**, öffnest den angezeigten Link und gibst den Code ein. Was die KI für ihre Arbeit liest, geht über dein Konto an ihren Hersteller: mit Claude an Anthropic, mit ChatGPT an OpenAI.
 5. **Verbindung prüfen** auf derselben Seite stellt der KI eine kurze echte Frage.
 
 ## 6. iPhone und iPad koppeln
@@ -92,7 +94,7 @@ Im Heimnetz ist diese Verbindung nicht verschlüsselt. Unterwegs nimm dein VPN. 
 Erst die Mac-App, dann die NAS, beide auf dieselbe Version. Die App zeigt die fertigen Befehle unter **Einstellungen → App** und danach unter **Einstellungen → NAS**:
 
 ```
-sed -i 's/^VERSION=.*/VERSION=1.4.0/' .env
+sed -i 's/^VERSION=.*/VERSION=1.4.1/' .env
 docker compose pull && docker compose up -d
 ```
 

@@ -210,10 +210,11 @@ class Element extends Node {
 
   focus() {
     if (document.activeElement === this || this.disabled) return;
-    document.activeElement.blur?.();
+    const relatedTarget = document.activeElement;
+    relatedTarget.blur?.();
     document.activeElement = this;
     this.dispatchEvent(new Event('focus', { bubbles: false }));
-    this.dispatchEvent(new Event('focusin'));
+    this.dispatchEvent(new Event('focusin', { relatedTarget }));
   }
   blur() {
     if (document.activeElement !== this) return;

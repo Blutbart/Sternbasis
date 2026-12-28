@@ -19,7 +19,7 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 ## Was die App kann
 
 - **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise auf der Station oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
-- **Claude oder ChatGPT:** Du wählst, wer in deinem Brain arbeitet, und stellst jederzeit um. Die App nutzt dein Abo und schützt Originale und Regeln bei beiden auf dieselbe Weise.
+- **Claude oder ChatGPT:** Du wählst, wer in deinem Brain arbeitet, und stellst jederzeit um. Mit zwei Abos beantwortet eine KI deine Fragen, die andere pflegt dein Brain. Ist das Kontingent der einen leer, springt auf Nachfrage die andere ein. Originale und Regeln schützt die App bei beiden auf dieselbe Weise.
 - **Frag dein Brain:** Die KI liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
 - **Regeln:** Zwölf Sätze, nach denen die KI in jeder Sitzung arbeitet. Die App prüft, ob sie gefunden werden und ob sie sich widersprechen.
 - **Wochenlauf:** Die KI prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo sie nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
@@ -70,7 +70,7 @@ Das folgt der Idee [„LLM Wiki“](https://gist.github.com/karpathy/442a6bf5559
 
 - Deine Seiten liegen nur in deinem Ordner. Ohne die App kannst du sie mit jedem Schreibprogramm weiter nutzen.
 - Suche, Sicherungen und Einstellungen liegen auf deinem Mac unter `~/Library/Application Support/The Brain 2.0`.
-- Stellst du eine Frage oder startest einen Lauf, gehen die nötigen Seiten über dein eigenes Konto an den Anbieter, den du gewählt hast: mit Claude an Anthropic, mit ChatGPT an OpenAI. Einmal am Tag fragt die App bei GitHub nach einer neuen Version, das lässt sich abschalten. Programme, die sie für die KI selbst holt (Codex für ChatGPT, auf der NAS auch Claude Code), lädt sie von registry.npmjs.org. Sonst schickt sie nichts ins Netz.
+- Stellst du eine Frage oder startest einen Lauf, gehen die nötigen Seiten über dein eigenes Konto an den Anbieter, den du dafür gewählt hast: mit Claude an Anthropic, mit ChatGPT an OpenAI. Bevor eine KI für die andere einspringt, fragt dich die App. Einmal am Tag fragt die App bei GitHub nach einer neuen Version, das lässt sich abschalten. Programme, die sie für die KI selbst holt (Codex für ChatGPT, auf der NAS auch Claude Code), lädt sie von registry.npmjs.org. Sonst schickt sie nichts ins Netz.
 - Die App speichert keine Passwörter. Mit Claude meldest du dich in Claude Code an, auf der NAS steht der Schlüssel dafür nur in deiner `.env`. Mit ChatGPT meldest du dich auf der Seite von OpenAI an, die Anmeldung bleibt auf deinem Mac oder deiner NAS.
 - Die KI führt in den Läufen der App keine Befehle aus und sucht nicht im Internet. Originale und Regeln sind dabei gesperrt.
 

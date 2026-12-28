@@ -49,6 +49,26 @@ class SettingsTests(ApiBase):
         self.call("PUT", "/api/settings", {"ki": "claude"})
         self.assertFalse(self.post("/api/ki/check")["anmelden"]["laeuft"])
 
+    def test_both(self):
+        """Eine KI für Fragen, eine für das Brain. Jede lässt sich für sich prüfen und anmelden."""
+        FakeEnv(self, THEBRAIN_CODEX=test_codex.make_fake(self.home.parent), FAKE_CODEX_CONFIRM=str(self.home / "nie"))
+        self.addCleanup(ki.sign_in.stop)
+        self.assertEqual(self.post("/api/ki/check", {"ki": "chatgpt"})["id"], "chatgpt", "ansehen lässt sie sich auch vorher")
+        self.assertIn("nur mit ChatGPT", self.refused(400, "POST", "/api/ki/login", {"code": True}))
+        self.call("PUT", "/api/settings", {"ki_ask": "chatgpt"})
+        about, pulse = self.get("/api/app")["ki"], self.get("/api/pulse")
+        self.assertEqual((about["id"], about["fragen"]["id"], about["beide"]), ("claude", "chatgpt", True))
+        self.assertEqual([pulse[k] for k in ("ki", "da", "fragen", "fragen_da")], ["claude", True, "chatgpt", True])
+        pulse = self.get("/api/pulse", device="g1")
+        self.assertEqual(("fragen" in pulse, "fragen_da" in pulse), (True, False))
+        self.assertEqual([self.post("/api/ki/check", {"ki": who} if who else {})["id"] for who in ("claude", "chatgpt", "")], ["claude", "chatgpt", "claude"])
+        self.refused(400, "POST", "/api/ki/check", {"ki": "gemini"})
+        self.post("/api/ki/login", {"code": True})
+        self.call("PUT", "/api/settings", {"ki": "chatgpt", "ki_ask": "claude"})
+        self.assertTrue(self.post("/api/ki/check")["anmelden"]["laeuft"], "ChatGPT ist weiter eingerichtet")
+        self.call("PUT", "/api/settings", {"ki": "claude", "ki_ask": ""})
+        self.assertFalse(self.post("/api/ki/check")["anmelden"]["laeuft"])
+
     def test_skills(self):
         FakeEnv(self, HOME=self.tmp.name)
         make_vault(self.root, {".claude/skills/rechnen/SKILL.md": "---\nname: rechnen\ndescription: Rechnet nach.\n---\n",

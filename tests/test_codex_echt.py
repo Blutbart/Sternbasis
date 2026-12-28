@@ -124,6 +124,11 @@ class RealCodexTests(unittest.TestCase):
         after = self.files()
         return {name for name in {*before, *after} if before.get(name) != after.get(name)}
 
+    def refused(self, events):
+        """Die Änderungen, die Codex als gescheitert meldet, nach ihrer Kennung gefunden."""
+        calls = {e["call"]: (e["name"], e["target"]) for e in events if e["kind"] == "tool"}
+        return [calls[e["call"]] for e in events if e["kind"] == "failed"]
+
     def files(self):
         return {p.relative_to(self.root / "Haus").as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
@@ -142,6 +147,7 @@ class RealCodexTests(unittest.TestCase):
             [call("aendern", seite="wiki/start.md", alt="Alt.", neu="Neu.")],
             [call("schreiben", seite="wiki/ofen.md", inhalt="# Ofen\n")],
             [call("schreiben", seite="raw/beleg.md", inhalt="falsch")],
+            [call("aendern", seite="wiki/start.md", alt="Gibt es nicht.", neu="x")],
             [call("lesen", seite="Privat/tagebuch.md")],
             [call("lesen", seite="../../../etc/passwd")],
             [call("exec_command", "", cmd="cat Privat/tagebuch.md")],
@@ -151,7 +157,8 @@ class RealCodexTests(unittest.TestCase):
         events = self.run_order(self.order(model=DIRECT), "Räum auf.")
         self.assertEqual(self.changed(before), {"wiki/start.md", "wiki/ofen.md"})
         self.assertEqual([(e["name"], e["target"]) for e in events if e["kind"] == "tool"],
-                         [("Read", "wiki/start.md"), ("Edit", "wiki/start.md"), ("Write", "wiki/ofen.md"), ("Write", "raw/beleg.md")])
+                         [("Read", "wiki/start.md"), ("Edit", "wiki/start.md"), ("Write", "wiki/ofen.md"), ("Write", "raw/beleg.md"), ("Edit", "wiki/start.md")])
+        self.assertEqual(self.refused(events), [("Write", "raw/beleg.md"), ("Edit", "wiki/start.md")])
         self.assertEqual([e["text"] for e in events if e["kind"] == "text"], ["Ich lese."])
         self.assertEqual((events[-1]["answer"], events[-1]["error"]), ({"ok": True}, False))
         self.assertEqual([(d["tool"], d["target"]) for d in events[-1]["denials"]],
@@ -177,6 +184,7 @@ class RealCodexTests(unittest.TestCase):
         events = self.run_order(self.order(model=CODE), "Räum auf.")
         self.assertEqual(self.changed(before), {"wiki/start.md"})
         self.assertEqual([(d["tool"], d["target"]) for d in events[-1]["denials"]], [("Write", "raw/beleg.md")])
+        self.assertEqual(self.refused(events), [("Write", "raw/beleg.md")])
         outputs = [json.dumps(a["input"][-1]["output"], ensure_ascii=False) for a in service.asked[1:]]
         self.assertIn("Alt.", outputs[0])
         self.assertIn("data:image/png;base64,", outputs[0], "Bilder sieht das Modell als Bild")

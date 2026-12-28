@@ -200,13 +200,23 @@ def create_file(root: Path, rel: str, data: bytes, known: bool = False) -> Path:
             pass  # manche Netzlaufwerke kennen keine Rechte
         try:
             os.link(tmp, p)  # scheitert, wenn es das Ziel inzwischen gibt: nie überschreiben
-        except FileExistsError:
-            raise FileExistsError(f"„{rel}“ gibt es schon.") from None
-        except OSError:
-            _take_place(tmp, p, rel, mode)
+        except OSError as e:
+            if _same_file(tmp, p):
+                pass  # sie liegt schon da, nur die Antwort des Netzlaufwerks ging verloren
+            elif isinstance(e, FileExistsError):
+                raise FileExistsError(f"„{rel}“ gibt es schon.") from None
+            else:
+                _take_place(tmp, p, rel, mode)
     finally:
         _drop(tmp)
     return p
+
+
+def _same_file(tmp: str, p: Path) -> bool:
+    try:
+        return os.path.samefile(tmp, p)
+    except OSError:
+        return False
 
 
 def _take_place(tmp: str, p: Path, rel: str, mode: int) -> None:

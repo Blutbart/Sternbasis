@@ -17,6 +17,7 @@ GPT_MODELS = ("", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra")
 AIS = ("claude", "chatgpt")
 DEFAULTS = {
     "ki": "claude",         # wer liest und schreibt, siehe ki.py
+    "ki_ask": "",           # Sind beide eingerichtet: wer Fragen beantwortet. Leer = es gibt nur „ki“
     "claude_path": "",      # leer = automatisch suchen
     "claude_found": "",     # zuletzt gefundener Pfad
     "run_minutes": 30,      # Höchstdauer eines Laufs
@@ -55,7 +56,7 @@ def _valid(key: str, v):
         return v
     if key == "notify" and isinstance(v, bool):
         return v
-    allowed = {"ki": AIS, "model_ask": MODELS, "model_care": MODELS, "gpt_ask": GPT_MODELS, "gpt_care": GPT_MODELS}.get(key, ())
+    allowed = {"ki": AIS, "ki_ask": ("", *AIS), "model_ask": MODELS, "model_care": MODELS, "gpt_ask": GPT_MODELS, "gpt_care": GPT_MODELS}.get(key, ())
     if isinstance(v, str) and v in allowed:
         return v
     raise ValueError(f"Ungültige Einstellung „{str(key)[:40]}“.")

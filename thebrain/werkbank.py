@@ -41,6 +41,7 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 OFFICE = (".docx", ".xlsx", ".pptx")
 RULE_NAMES = ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md")
 LOCKED = "Gesperrt: "         # damit beginnt jede Antwort auf etwas Verbotenes
+UNSURE = "Vielleicht steht es trotzdem schon auf der Seite, sieh nach. "     # beim Schreiben brach etwas ab
 ENOUGH = "Die Obergrenze an Schritten ist erreicht. Lies nichts mehr, sondern schließ jetzt ab: "
 PROTOCOL = "2025-06-18"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -111,12 +112,11 @@ class Bench:
             return _say((LOCKED if e.locked else "") + str(e)), True
         except vw.WriteConflict:
             return _say("Die Seite hat inzwischen jemand anders geändert. Lies sie noch einmal und ändere dann."), True
-        except ValueError as e:
-            return _say(str(e)), True
-        except OSError as e:
+        except (ValueError, FileExistsError) as e:
             return _say(laufwerk.sentence(e)), True
-        except Exception:  # noqa: BLE001 – eine einzige kaputte Datei darf nicht den ganzen Lauf beenden
-            return _say("Das ging nicht. Versuch es anders oder lass es weg."), True
+        except Exception as e:  # noqa: BLE001 – eine einzige kaputte Datei darf nicht den ganzen Lauf beenden
+            told = laufwerk.sentence(e) if isinstance(e, OSError) else "Das ging nicht. Versuch es anders oder lass es weg."
+            return _say(("" if tool in READ_TOOLS else UNSURE) + told), True
 
     # --- Pfade ------------------------------------------------------------------------------------------------------
     def _parts(self, value: str) -> list:

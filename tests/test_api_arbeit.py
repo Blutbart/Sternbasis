@@ -8,7 +8,8 @@ from tests.helpers import make_vault
 from tests.test_api import ApiBase
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
-from thebrain import api_arbeit, comments, einlesen, pflege, runs, state, vaultwrite  # noqa: F401 – meldet die Wege an
+from tests.test_codex import make_fake
+from thebrain import api, api_arbeit, codex, comments, einlesen, pflege, runs, settings, state, vaultwrite  # noqa: F401 – meldet die Wege an
 
 V = "/api/v/ablage"
 START = "# Start\n\n## Fragen an dich\n\n- Gilt der Vertrag noch? (ja / nein)\n"
@@ -342,6 +343,173 @@ class CorrectionTests(WorkApi):
             t.join(0.02)
         t.join(15)
         self.assertEqual(failed, ["Claude Code wurde abgebrochen."])
+
+
+LIMIT = "You've hit your 5-hour limit · resets 3:01am (UTC)"      # so sagt es das echte Claude Code
+
+
+class TakeOverTests(WorkApi):
+    """Das Kontingent von Claude ist leer. Mit beiden Abos lässt der Mensch ChatGPT weitermachen."""
+    def setUp(self):
+        super().setUp()
+        FakeEnv(self, THEBRAIN_CODEX=make_fake(self.home.parent), FAKE_CODEX_LOG=str(self.log))
+        (codex.own_home(self.home) / "auth.json").write_text("{}", encoding="utf-8")
+        settings.save(self.home, {"ki_ask": "claude"})
+        self.script({"fail": ["success", LIMIT]})
+        self.chatgpt(answer())
+
+    def chatgpt(self, *steps):
+        FakeEnv(self, FAKE_CODEX_SCRIPT=json.dumps(list(steps)))
+
+    def test_a_weekly_run(self):
+        first = self.done(self.post(V + "/care/start", {"brain": "Haus"}))
+        self.assertEqual((first["reason"], first["hilfe"]), ("limit", "chatgpt"))
+        self.assertEqual(self.get(V + "/care?b=Haus")["run"]["hilfe"], "chatgpt", "so wartet das Angebot auch auf der Seite Pflege")
+        self.clock.forward(minutes=1)
+        second = self.done(self.post(f"/api/runs/{first['id']}/takeover"))
+        self.assertEqual((second["kind"], second["status"], second["ki"], second["hilfe"]), ("pflege", "done", "chatgpt", ""))
+        self.assertEqual(self.get(V + "/care?b=Haus")["run"]["id"], second["id"])
+        self.refused(409, "POST", f"/api/runs/{second['id']}/takeover")
+
+    def test_done_is_done(self):
+        """Wer auf eine alte Seite zurückblättert, startet dieselbe Arbeit nicht noch einmal. Ist auch die andere gescheitert, etwa an
+        der Anmeldung, bleibt das Angebot."""
+        first = self.done(self.post(V + "/care/start", {"brain": "Haus"}))
+        offered = lambda: self.get(f"/api/runs/{first['id']}")["hilfe"]
+        self.chatgpt({"fail": "Not logged in"})
+        self.assertEqual(self.done(self.post(f"/api/runs/{first['id']}/takeover"))["reason"], "login")
+        self.assertEqual(offered(), "chatgpt")
+        self.chatgpt(answer())
+        self.assertEqual(self.done(self.post(f"/api/runs/{first['id']}/takeover"))["status"], "done")
+        self.assertEqual(offered(), "")
+        self.refused(409, "POST", f"/api/runs/{first['id']}/takeover")
+
+        qid = self.post(V + "/questions", {"brain": "Haus", "question": "Welche Ziegel?"})["id"]
+        runs.wait(qid, 10)
+        self.chatgpt({"say": "Neue."})
+        runs.wait(self.post(f"/api/questions/{qid}/takeover")["id"], 10)
+        self.assertEqual(self.get("/api/questions/" + qid)["hilfe"], "")
+        self.refused(409, "POST", f"/api/questions/{qid}/takeover")
+
+    def test_an_older_answer_no_longer_counts(self):
+        said = lambda question, text: self.done(self.post(V + "/care/answer", {"brain": "Haus", "frage": question, "antwort": text}))
+        old, other = said("Gilt der Vertrag?", "Bis Mai."), said("Wer streicht?", "Ich.")
+        self.script(answer())
+        self.clock.forward(minutes=1)
+        self.assertEqual(said("Gilt der Vertrag?", "Bis Juni.")["status"], "done")
+        self.refused(409, "POST", f"/api/runs/{old['id']}/takeover")
+        self.assertEqual(self.get(f"/api/runs/{other['id']}")["hilfe"], "chatgpt", "eine andere Frage")
+
+    def test_runs_from_before_do_not_say_what_to_do(self):
+        """Läufe aus 1.4.0 nennen ihre Dateien und Antworten nicht. Dann ginge das Falsche an den anderen Anbieter."""
+        for wanted in (lambda: self.post(V + "/inbox/work", {"brain": "Haus", "paths": ["Haus/raw/notiz.md"]})["run"],
+                       lambda: self.post(V + "/care/answer", {"brain": "Haus", "frage": "Gilt der Vertrag?", "antwort": "Bis Mai."})):
+            run = self.done(wanted())
+            self.assertEqual(run["hilfe"], "chatgpt")
+            runs.set_meta(self.home, run["id"], dateien=None, antwort=None)
+            self.assertEqual(self.get(f"/api/runs/{run['id']}")["hilfe"], "")
+            self.refused(409, "POST", f"/api/runs/{run['id']}/takeover")
+
+    def test_what_was_left_undone_waits_under_care(self):
+        """Neues und Antworten bleiben am Limit liegen. Das Angebot steht auf der Seite Pflege, bis es jemand getan hat."""
+        start = self.root / "Haus/wiki/start.md"
+        start.write_text(START + "- Wer streicht?\n", encoding="utf-8")
+        einlesen.reindex(self.home, "ablage")
+        offers = lambda: [(r["kind"], r["meta"].get("antwort", ""), r["hilfe"]) for r in self.get(V + "/care?b=Haus")["offers"]]
+        self.assertEqual(offers(), [])
+        said = lambda question, text: self.done(self.post(V + "/care/answer", {"brain": "Haus", "frage": question, "antwort": text}))
+        self.done(self.post(V + "/inbox/work", {"brain": "Haus", "paths": ["Haus/raw/notiz.md"]})["run"])
+        for question, text in (("Gilt der Vertrag noch?", "Bis Mai."), ("Wer streicht?", "Ich."), ("Gilt der Vertrag noch?", "Bis Juni."), ("Schon weg?", "Ja.")):
+            self.clock.forward(minutes=1)
+            last = said(question, text)
+        self.assertEqual(offers(), [("antwort", "Bis Juni.", "chatgpt"), ("antwort", "Ich.", "chatgpt"), ("eingang", "", "chatgpt")],
+                         "je Frage nur die neueste, und keine, die auf der Startseite nicht mehr steht")
+        self.clock.forward(minutes=1)
+        self.done(self.post(f"/api/runs/{self.get(V + '/care?b=Haus')['offers'][0]['id']}/takeover"))
+        self.assertEqual([kind for kind, *_ in offers()], ["antwort", "eingang"])
+        self.script(answer())
+        self.clock.forward(minutes=1)
+        self.done(self.post(V + "/inbox/work", {"brain": "Haus", "paths": ["Haus/raw/notiz.md", "Haus/raw/neu.txt"]})["run"])
+        self.assertEqual([kind for kind, *_ in offers()], ["antwort"], "Claude hat es inzwischen selbst eingearbeitet")
+
+    def test_the_next_question_is_a_new_decision(self):
+        """ChatGPT war nur eingesprungen. Die Nachfrage geht wieder an Claude, außer der Mensch will noch einmal ChatGPT."""
+        first = self.post(V + "/questions", {"brain": "Haus", "question": "Welche Ziegel?"}, device="g1")["id"]
+        runs.wait(first, 10)
+        self.chatgpt({"say": "Neue."})
+        second = self.post(f"/api/questions/{first}/takeover", device="g1")["id"]
+        runs.wait(second, 10)
+        self.assertEqual((self.get("/api/questions/" + second, device="g1")["statt"], self.get("/api/questions/" + second)["ki"]), ("claude", "chatgpt"))
+
+        def follow(**more):
+            qid = self.post(V + "/questions", {"brain": "Haus", "question": "Und wann?", "previous": second, **more}, device="g1")["id"]
+            runs.wait(qid, 10)
+            return self.get("/api/questions/" + qid, device="g1")
+        q = follow()
+        self.assertEqual((q["ki"], q["statt"], q["reason"], q["hilfe"]), ("claude", "", "limit", "chatgpt"))
+        q = follow(stay=True)
+        self.assertEqual((q["ki"], q["statt"], q["status"]), ("chatgpt", "claude", "done"))
+        settings.save(self.home, {"ki_ask": "chatgpt"})
+        self.assertEqual([follow(stay=stay)["statt"] for stay in (True, False)], ["", ""], "jetzt ist ChatGPT ohnehin für Fragen da")
+        settings.save(self.home, {"ki_ask": ""})
+        self.assertEqual(follow(stay=True)["ki"], "claude", "ChatGPT ist nicht mehr eingerichtet")
+
+    def test_new_things_and_an_answer(self):
+        path = "Haus/raw/notiz.md"
+        for wanted, told in ((lambda: self.post(V + "/inbox/work", {"brain": "Haus", "paths": [path]})["run"], "raw/notiz.md"),
+                             (lambda: self.post(V + "/care/answer", {"brain": "Haus", "frage": "Gilt der Vertrag?", "antwort": "Bis Mai."}), "Bis Mai.")):
+            first = self.done(wanted())
+            second = self.done(self.post(f"/api/runs/{first['id']}/takeover"))
+            self.assertEqual((second["kind"], second["status"], second["ki"]), (first["kind"], "done", "chatgpt"))
+            self.assertIn(told, self.orders()[-1])
+
+    def test_a_question_and_its_answer(self):
+        qid = self.post(V + "/questions", {"brain": "Haus", "question": "Welche Ziegel?"}, device="g1")["id"]
+        runs.wait(qid, 10)
+        q = self.get("/api/questions/" + qid, device="g1")
+        self.assertEqual((q["reason"], q["hilfe"], q["ki"]), ("limit", "chatgpt", "claude"))
+        self.chatgpt({"say": "Neue, siehe [[dach]]."})
+        second = self.post(f"/api/questions/{qid}/takeover", device="g1")["id"]
+        runs.wait(second, 10)
+        q = self.get("/api/questions/" + second, device="g1")
+        self.assertEqual((q["status"], q["frage"], q["ki"], q["hilfe"]), ("done", "Welche Ziegel?", "chatgpt", ""))
+        self.chatgpt(answer())
+        first = self.done(self.post(f"/api/questions/{second}/adopt"))
+        self.assertEqual((first["ki"], first["hilfe"]), ("claude", "chatgpt"), "übernehmen ist wieder Arbeit im Brain")
+        run = self.done(self.post(f"/api/runs/{first['id']}/takeover"))
+        self.assertEqual((run["kind"], run["ki"], run["status"]), ("uebernehmen", "chatgpt", "done"))
+        self.assertEqual(self.get("/api/questions/" + second)["uebernommen"], run["id"])
+
+    def test_devices_only_take_over_questions(self):
+        first = self.done(self.post(V + "/care/start", {"brain": "Haus"}))
+        self.refused(403, "POST", f"/api/runs/{first['id']}/takeover", device="g1")
+        self.refused(404, "POST", f"/api/questions/{first['id']}/takeover", device="g1")
+
+    def test_with_one_subscription_nobody_steps_in(self):
+        settings.save(self.home, {"ki_ask": ""})
+        first = self.done(self.post(V + "/care/start", {"brain": "Haus"}))
+        self.assertEqual((first["reason"], first["hilfe"]), ("limit", ""))
+        self.refused(409, "POST", f"/api/runs/{first['id']}/takeover")
+
+    def test_a_proposal(self):
+        page = "Haus/wiki/dach"
+        n = self.get(f"{V}/note?id={page}")
+        kid = self.post(V + "/corrections", {"id": page, "text": "Es sind Schiefer.", "quote": "Ziegel", "fp": n["corrections"]["fp"]})["comments"][0]["id"]
+        FakeEnv(self, FAKE_CLAUDE_MODE="error", FAKE_CLAUDE_ERROR=LIMIT)
+        body = {"id": page, "kids": [kid]}
+
+        def problem(**more):
+            with self.assertRaises(api.ApiError) as caught:
+                self.post(V + "/corrections/propose", {**body, **more})
+            return caught.exception.status, caught.exception.more.get("hilfe")
+        self.assertEqual(problem(), (502, "chatgpt"))
+        self.assertEqual(problem(helper="claude"), (409, None), "Claude springt nicht für sich selbst ein")
+        self.chatgpt({"fail": "You've hit your usage limit."})
+        self.assertEqual(problem(helper="chatgpt"), (502, ""), "beide sind leer")
+        self.chatgpt({"answer": {"aenderungen": [], "erledigt": [], "nicht_umgesetzt": [], "hinweis": "Passt schon."}})
+        self.assertEqual(self.post(V + "/corrections/propose", {**body, "helper": "chatgpt"})["hinweis"], "Passt schon.")
+        settings.save(self.home, {"ki_ask": ""})
+        self.assertEqual(problem(), (502, ""))
 
 
 if __name__ == "__main__":

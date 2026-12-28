@@ -3,11 +3,13 @@ import json
 import os
 import unittest
 from datetime import date
+from unittest import mock
 
+from tests.helpers import on_nas
 from tests.test_arbeit import WorkBase
 from tests.test_claude_code import FakeEnv
 from tests.test_codex import make_fake
-from thebrain import arbeit, auftraege, claude_code, codex, config, einarbeiten, frage, ki, laden, prozess, revise, runs, settings, skills
+from thebrain import arbeit, auftraege, claude_code, codex, config, einarbeiten, frage, ki, laden, prozess, revise, runs, server, settings, skills
 from thebrain.indexer import run_index
 
 ANSWER = {"zusammenfassung": "Fertig.", "seiten": [], "verschieben": [], "korrekturen": [], "fragen": []}
@@ -63,6 +65,13 @@ class ChatGptTests(WorkBase):
         self.assertEqual((run["status"], run["changed"]), ("cancelled", ["wiki/technik/ofen.md"]))
         self.undo(run)
         self.assertEqual((self.text("Haus/wiki/technik/ofen.md"), self.text("Haus/wiki/dach.md")), ("# Ofen\n\nAlt.\n", "# Dach\n\nVon Hand.\n"))
+
+    def test_a_page_it_could_not_change_stays_mine(self):
+        run = self.work(read("wiki/technik/ofen.md"), {"call": ["aendern", {"seite": "wiki/technik/ofen.md", "alt": "Neu.", "neu": "Alt."}]},
+                        {"hand": [str(self.root / "Haus/wiki/technik/ofen.md"), "Von Hand.\n"]})
+        self.assertEqual((run["changed"], run["meta"]["ergebnis"]["seiten"]), ([], []))
+        self.undo(run)
+        self.assertEqual(self.text("Haus/wiki/technik/ofen.md"), "Von Hand.\n")
 
     def test_new_originals(self):
         self.play(read("raw/notiz.md"), {"call": ["schreiben", {"seite": "wiki/quellen/notiz.md", "inhalt": "---\nquellen: [\"raw/notiz.md\"]\n---\n\n# Notiz\n"}]}, {"answer": ANSWER})
@@ -133,18 +142,148 @@ class ChatGptTests(WorkBase):
         self.assertIn("Von ChatGPT.", self.calls()[-1]["stdin"])
 
 
+class BothTests(WorkBase):
+    """Beide Abos: Claude pflegt, ChatGPT beantwortet Fragen. Ist das Kontingent der einen leer, springt auf Wunsch die andere ein."""
+    EMPTY = {"claude": "Claude usage limit reached.", "chatgpt": "You've hit your usage limit."}
+
+    def setUp(self):
+        super().setUp()
+        FakeEnv(self, THEBRAIN_CODEX=make_fake(self.home.parent), FAKE_CODEX_LOG=str(self.log), FAKE_CLAUDE_LOG=str(self.log), FAKE_CLAUDE_MODE="script")
+        (codex.own_home(self.home) / "auth.json").write_text("{}", encoding="utf-8")
+        settings.save(self.home, {"ki": "claude", "ki_ask": "chatgpt", "model_care": "opus", "gpt_care": "gpt-6.3-astra", "gpt_ask": "gpt-6-luna"})
+        run_index(self.home, "ablage", today=date(2030, 1, 6))
+
+    def play(self, claude=None, chatgpt=None):
+        """Was die beiden tun. None: Ihr Kontingent ist leer."""
+        fail = lambda ai: {"fail": ["success", self.EMPTY[ai]] if ai == "claude" else self.EMPTY[ai]}
+        FakeEnv(self, FAKE_CLAUDE_SCRIPT=json.dumps([claude or fail("claude")]), FAKE_CODEX_SCRIPT=json.dumps([chatgpt or fail("chatgpt")]))
+
+    done, calls = ChatGptTests.done, ChatGptTests.calls
+
+    def ask(self, question, **kw):
+        return self.done(frage.ask(self.home, self.clock, self.vault(), "Haus", question, **kw))
+
+    def care(self, **kw):
+        return self.done(arbeit.start(self.home, self.clock, self.vault(), "Haus", "pflege", "Räum auf", reindex=self.read_again.append, **kw))
+
+    def test_everyone_does_their_part_at_the_same_time(self):
+        self.play({"hang": True}, {"say": "Von ChatGPT."})
+        care = arbeit.start(self.home, self.clock, self.vault(), "Haus", "pflege", "Räum auf", reindex=self.read_again.append)
+        answer = self.ask("Was?")
+        self.assertEqual((care["ki"], answer["ki"], answer["result"]), ("claude", "chatgpt", "Von ChatGPT."))
+        self.assertEqual(runs.worker(self.home), "Claude")
+        with self.assertRaisesRegex(runs.RunBusy, "^Claude arbeitet gerade"):
+            self.care()
+        runs.cancel(care["id"])
+        self.done(care)
+        models = {c["argv"][c["argv"].index(flag) + 1] for c in self.calls() for flag in ("-m", "--model") if flag in c["argv"]}
+        self.assertEqual(models, {"opus", "gpt-6-luna"})
+
+    def test_the_other_one_takes_over(self):
+        self.play(None, {"answer": ANSWER})
+        run = self.care()
+        self.assertEqual((run["status"], run["reason"], runs.helper(self.home, run)), ("error", "limit", "chatgpt"))
+        run = self.care(helper="chatgpt")
+        self.assertEqual((run["status"], run["ki"], run["meta"]["statt"], runs.helper(self.home, run)), ("done", "chatgpt", "claude", ""))
+        self.assertIn("gpt-6.3-astra", self.calls()[-1]["argv"], "mit ihrem Modell für die Pflege, nicht mit dem für Fragen")
+
+    def test_both_programs_are_kept_ready(self):
+        """Auf der NAS lädt die App beide Programme, am Mac nur Codex. Mit einer KI bleibt es bei ihrem."""
+        def kept():
+            with mock.patch.object(laden, "keep", lambda home, done, wanted: got.append(wanted())):
+                got = []
+                for job in server.own_jobs(self.home, None)[2:]:
+                    job(None)
+                return {program.title for program in got if program}
+        del os.environ["THEBRAIN_CODEX"]
+        self.assertEqual(kept(), {"Codex"})
+        on_nas(self)
+        self.assertEqual(kept(), {"Claude Code", "Codex"})
+        settings.save(self.home, {"ki_ask": ""})
+        self.assertEqual(kept(), {"Claude Code"})
+
+    def test_nobody_helps(self):
+        self.play()
+        first = self.care()
+        self.assertEqual(runs.helper(self.home, self.care(helper="chatgpt")), "", "beide sind leer")
+        self.assertEqual(runs.helper(self.home, {**first, "reason": "busy"}), "", "nur wenn das Kontingent leer ist")
+        self.assertEqual(runs.helper(self.home, {**first, "status": "running"}), "")
+        settings.save(self.home, {"ki_ask": ""})
+        self.assertEqual(runs.helper(self.home, first), "", "nur eine KI ist eingerichtet")
+        settings.save(self.home, {"ki_ask": "claude"})
+        self.assertEqual(runs.helper(self.home, first), "chatgpt", "auch wenn sie sonst nichts tut")
+        os.unlink(os.environ["THEBRAIN_CODEX"])
+        self.assertEqual(runs.helper(self.home, first), "", "ihr Programm fehlt noch")
+
+    def test_a_conversation_stays_with_who_answered(self):
+        """Wer eine Frage beantwortet hat, beantwortet auch die Nachfrage dazu. Eine neue Frage geht an die gewählte."""
+        self.play({"say": "Von Claude."})
+        settings.save(self.home, {"ki_ask": "claude"})
+        second = self.ask("Was?")
+        self.assertEqual((second["result"], frage.get(self.home, second["id"])["ki"]), ("Von Claude.", "claude"))
+        settings.save(self.home, {"ki_ask": "chatgpt"})
+        third = self.ask("Und dann?", previous=second["id"])
+        self.assertEqual((third["ki"], third["meta"].get("statt")), ("claude", None))
+        self.assertIn("--resume", self.calls()[-1]["argv"])
+        self.assertEqual(self.ask("Etwas anderes?")["ki"], "chatgpt")
+        settings.save(self.home, {"ki": "chatgpt", "ki_ask": ""})
+        self.assertEqual(self.ask("Und jetzt?", previous=third["id"])["ki"], "chatgpt", "Claude ist nicht mehr eingerichtet")
+
+    def test_a_question_from_before(self):
+        """Antworten aus älteren Versionen nennen keine KI."""
+        self.play(chatgpt={"say": "Ja."})
+        first = self.ask("Was?")
+        file = self.home / "fragen.json"
+        rows = json.loads(file.read_text(encoding="utf-8"))["fragen"]
+        del rows[0]["ki"]
+        file.write_text(json.dumps({"fragen": rows}), encoding="utf-8")
+        self.assertEqual(self.ask("Und?", previous=first["id"])["ki"], "chatgpt")
+
+    def test_new_things_and_answers(self):
+        self.play(None, {"answer": ANSWER})
+        run = self.done(einarbeiten.request(self.home, self.clock, self.vault(), "Haus", ["Haus/raw/notiz.md"], reindex=self.read_again.append)["run"])
+        self.assertEqual((run["reason"], run["meta"]["dateien"]), ("limit", ["Haus/raw/notiz.md"]))
+        run = self.done(einarbeiten.reply(self.home, self.clock, self.vault(), "Haus", "Wann?", "Morgen.", reindex=self.read_again.append))
+        self.assertEqual((run["reason"], run["meta"]["frage"], run["meta"]["antwort"]), ("limit", "Wann?", "Morgen."))
+
+    def test_who_steps_in_does_not_wait(self):
+        self.play({"hang": True})
+        run = arbeit.start(self.home, self.clock, self.vault(), "Haus", "pflege", "Räum auf", reindex=self.read_again.append)
+        with self.assertRaises(runs.RunBusy):
+            einarbeiten.request(self.home, self.clock, self.vault(), "Haus", ["Haus/raw/notiz.md"], reindex=self.read_again.append, helper="chatgpt")
+        self.assertEqual(einarbeiten.waiting(self.home), [])
+        runs.cancel(run["id"])
+        self.done(run)
+
+
 class ChoiceTests(WorkBase):
     def test_who_is_it(self):
         self.assertIs(ki.chosen(self.home), claude_code)
-        self.assertEqual(ki.about(self.home), {"id": "claude", "name": "Claude", "programm": "Claude Code", "da": True})
-        self.assertIsNone(ki.program(self.home), "am Mac richtet das der Mensch ein")
+        claude = {"id": "claude", "name": "Claude", "programm": "Claude Code", "da": True}
+        self.assertEqual(ki.about(self.home), {**claude, "fragen": claude, "beide": False})
+        self.assertEqual(ki.programs(self.home), [], "am Mac richtet das der Mensch ein")
         settings.save(self.home, {"ki": "chatgpt", "model_ask": "opus", "gpt_ask": "gpt-6.3-astra"})
-        self.assertIs(ki.program(self.home), laden.CODEX)
-        self.assertEqual(ki.about(self.home), {"id": "chatgpt", "name": "ChatGPT", "programm": "Codex", "da": False})
+        self.assertEqual(ki.programs(self.home), [laden.CODEX])
+        chatgpt = {"id": "chatgpt", "name": "ChatGPT", "programm": "Codex", "da": False}
+        self.assertEqual(ki.about(self.home), {**chatgpt, "fragen": chatgpt, "beide": False})
         stored = settings.load(self.home)
-        self.assertEqual((ki.model(stored, "ask"), ki.model({**stored, "ki": "claude"}, "ask")), ("gpt-6.3-astra", "opus"))
+        self.assertEqual((ki.model(stored, "chatgpt", "ask"), ki.model(stored, "claude", "ask")), ("gpt-6.3-astra", "opus"))
         with self.assertRaisesRegex(prozess.AiError, "Codex.*fehlt"):
             frage.ask(self.home, self.clock, self.vault(), "Haus", "Was?")
+
+    def test_one_for_questions_and_one_for_the_brain(self):
+        settings.save(self.home, {"ki_ask": "chatgpt"})
+        self.assertEqual([ki.chosen(self.home, use).ID for use in ("ask", "care")], ["chatgpt", "claude"])
+        about = ki.about(self.home)
+        self.assertEqual((about["id"], about["fragen"]["id"], about["beide"]), ("claude", "chatgpt", True))
+        self.assertEqual(ki.programs(self.home), [laden.CODEX])
+        on_nas(self)
+        self.assertEqual(ki.programs(self.home), [laden.CLAUDE, laden.CODEX])
+        settings.save(self.home, {"ki_ask": "claude"})
+        self.assertEqual([ki.chosen(self.home, use).ID for use in ("ask", "care")], ["claude", "claude"])
+        self.assertTrue(ki.about(self.home)["beide"], "ChatGPT hat dann nichts zu tun, kann aber einspringen")
+        settings.save(self.home, {"ki": "chatgpt", "ki_ask": ""})
+        self.assertEqual([ki.chosen(self.home, use).ID for use in ("ask", "care")], ["chatgpt", "chatgpt"])
 
     def test_same_interface(self):
         for ai in ki.ALL.values():

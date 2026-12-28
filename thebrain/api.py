@@ -45,9 +45,11 @@ PAGE_HITS, ARCHIVE_HITS, ORIGINAL_HITS, PDF_HITS = 20, 5, 10, 8
 
 # --- Wege -------------------------------------------------------------------------------------------------------
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    """more: weitere Angaben für die Oberfläche."""
+
+    def __init__(self, status: int, message: str, **more):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status, self.message, self.more = status, message, more
 
 
 class File(NamedTuple):
@@ -273,7 +275,7 @@ def app_view(c: Call) -> dict:
                    claude=claude_code.known(c.home))    # fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
         if ort.on_nas():
             out.update(ruht=pflege.resting(c.home))
-            if out["ki"]["id"] == "claude":     # ChatGPT meldet sich ohne Schlüssel an
+            if "claude" in ki.in_use(out["settings"]):     # ChatGPT meldet sich ohne Schlüssel an
                 out.update(schluessel=schluessel.status(c.home, c.clock().date()))
     return out
 
@@ -289,13 +291,19 @@ def _running(run) -> dict:
 
 @route("GET", "/api/pulse", device=True)
 def pulse(c: Call) -> dict:
-    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut die KI gerade? da: Das Programm der KI liegt bereit."""
+    """Kleine, häufige Frage der Oberfläche: Gibt es Neues, und was tut die KI gerade?"""
     return {"vaults": {v.id: {**einlesen.progress(c.home, v.id), "reachable": einlesen.reachable(v.path)}
                        for v in c.vaults()},
             "runs": [_running(r) for r in runs.active() if c.sees(r.spec["vault"], r.spec["brain"])], "ort": ort.wording("mac", "nas"), "notstand": c.services.nas is not None,
             "waiting": [{"vault": w["vault"], "brain": w["brain"], "count": len(w["dateien"]), "grund": w["grund"]}
                         for w in einarbeiten.waiting(c.home) if c.sees(w["vault"], w["brain"])],
-            "ki": ki.chosen(c.home).ID, **({} if c.device else {"da": ki.about(c.home)["da"]})}
+            **_who(c)}
+
+
+def _who(c: Call) -> dict:
+    """Wer im Brain arbeitet und wer Fragen beantwortet. da: Ihr Programm liegt bereit."""
+    now = ki.about(c.home)
+    return {"ki": now["id"], "fragen": now["fragen"]["id"], "beide": now["beide"], **({} if c.device else {"da": now["da"], "fragen_da": now["fragen"]["da"]})}
 
 
 @route("PUT", "/api/state")

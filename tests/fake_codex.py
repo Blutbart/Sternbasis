@@ -3,7 +3,8 @@ Werkzeuge auf, so wie es das echte Programm tut. Das echte prüft test_codex_ech
 
 Steuerung über Umgebungsvariablen:
   FAKE_CODEX_SCRIPT   Schritte als JSON-Liste: {"say": Text}, {"call": [Werkzeug, Angaben]}, {"other": Werkzeug} (gibt es hier nicht),
-                      {"answer": Objekt}, {"fail": Text}, {"trouble": Text} (gibt sich wieder), {"hang": true}
+                      {"answer": Objekt}, {"fail": Text}, {"trouble": Text} (gibt sich wieder), {"hang": true},
+                      {"hand": [Pfad, Inhalt]} (ein Mensch ändert die Datei)
   FAKE_CODEX_LOG      Datei: Befehlszeile, Standardeingabe, Ordner und Umgebung (JSON, je Lauf eine Zeile)
   FAKE_CODEX_CONFIRM  Datei: Gibt es sie, hat der Mensch den Code eingegeben. Ohne die Angabe klappt das Anmelden sofort.
   FAKE_CODEX_LOGIN    Text: So scheitert das Anmelden.
@@ -74,6 +75,8 @@ def play(steps, bench):
             emit(type="item.completed", item={**item, "type": "tool_call", "tool": s["other"]})
         elif "trouble" in s:
             emit(type="error", message=s["trouble"])
+        elif "hand" in s:
+            Path(s["hand"][0]).write_text(s["hand"][1], encoding="utf-8")
         elif "hang" in s:
             os.read(os.pipe()[0], 1)
         elif "fail" in s:

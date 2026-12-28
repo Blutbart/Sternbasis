@@ -17,6 +17,7 @@ from .store import list_notes, outlinks
 
 WAIT_MAX = 25          # Sekunden, die eine Anfrage auf Neues wartet
 PROPOSE_TIMEOUT = 180
+NOBODY = "Hier kann gerade keine andere KI einspringen."
 
 
 def again(c: Call):
@@ -136,12 +137,12 @@ def inbox_work(c: Call) -> dict:
 
 # --- Läufe ----------------------------------------------------------------------------------------------------------------
 def _status(c: Call, run_id: str) -> dict:
-    """Stand eines Laufs. Mit „wait“ kommt die Antwort erst, wenn sich seit Version „seen“ etwas getan hat."""
+    """Stand eines Laufs. hilfe: Kennung der KI, die ihn übernehmen könnte, siehe runs.helper. Mit „wait“ kommt die Antwort erst, wenn sich seit Version „seen“ etwas getan hat."""
     run = runs.status(c.home, run_id, c.number("since"), c.number("seen") if c.q("seen") else None, min(c.number("wait"), WAIT_MAX))
     events = run.pop("events")
     run["steps"] = [{"n": e["n"], "kind": e["kind"], "text": e["text"] if e["kind"] in ("text", "note") else runs.step([e])}
                     for e in events if e["kind"] in ("text", "note", "tool")]
-    return run
+    return {**run, "hilfe": runs.helper(c.home, run)}
 
 
 @route("GET", "/api/runs/{id}")
@@ -153,6 +154,34 @@ def run_view(c: Call) -> dict:
 def run_stop(c: Call) -> dict:
     runs.get(c.home, c.args["id"])
     return {"ok": runs.cancel(c.args["id"])}
+
+
+def _helper(c: Call, run: dict) -> str:
+    helper = runs.helper(c.home, run)
+    if not helper:
+        raise ApiError(409, NOBODY)
+    return helper
+
+
+@route("POST", "/api/runs/{id}/takeover")
+def run_takeover(c: Call) -> dict:
+    """„Mit ChatGPT weitermachen“: Das Kontingent der einen KI war leer, und der Mensch lässt die andere dieselbe Arbeit tun. Sie fängt
+    von vorn an und findet dabei vor, was schon geändert ist."""
+    run = runs.status(c.home, c.args["id"])
+    helper, brain, meta = _helper(c, run), run["brain"], run["meta"]
+    c.args["vid"] = run["vault"]
+    v = c.vault()
+    c.root(v)
+    if run["kind"] == "pflege":
+        new = start_care(c.home, c.clock, v, brain, helper)
+    elif run["kind"] == "eingang":
+        new = einarbeiten.request(c.home, c.clock, v, brain, meta["dateien"], reindex=again(c), helper=helper)["run"]
+    elif run["kind"] == "antwort":
+        new = einarbeiten.reply(c.home, c.clock, v, brain, meta["frage"], meta["antwort"], reindex=again(c), helper=helper)
+    else:
+        new = frage.adopt(c.home, c.clock, v, meta["frage"], reindex=again(c), helper=helper)
+    runs.set_meta(c.home, run["id"], weiter=new["id"])
+    return new
 
 
 @route("POST", "/api/runs/{id}/undo")
@@ -190,8 +219,10 @@ def care_view(c: Call) -> dict:
     """Alles für die Seite „Pflege“. Ohne den Ordner fehlen nur Auffälligkeiten und Korrekturen."""
     v = c.vault()
     brain, here = c.brain(v), einlesen.reachable(v.path)
-    out = {"plan": pflege.plan(c.home, v.id, brain, c.clock()), "run": pflege.last_run(c.home, v.id, brain), "reachable": here,
-           "questions": pflege.questions(_page_text(c, v, brain, "start")),
+    run = pflege.last_run(c.home, v.id, brain)
+    asked = pflege.questions(_page_text(c, v, brain, "start"))
+    out = {"plan": pflege.plan(c.home, v.id, brain, c.clock()), "run": run and {**run, "hilfe": runs.helper(c.home, run)}, "reachable": here,
+           "offers": pflege.offers(c.home, v.id, brain, {q["frage"] for q in asked}), "questions": asked,
            "log": pflege.log_entries(_page_text(c, v, brain, "log")), "findings": {}, "corrections": 0}
     if here:
         try:
@@ -220,12 +251,12 @@ def care_start(c: Call) -> dict:
     return start_care(c.home, c.clock, v, brain)
 
 
-def start_care(home, clock, v, brain: str) -> dict:
-    """Liest vorher neu ein, damit der Auftrag den heutigen Stand nennt."""
+def start_care(home, clock, v, brain: str, helper: str = "") -> dict:
+    """Liest vorher neu ein, damit der Auftrag den heutigen Stand nennt. helper: siehe arbeit.start."""
     if runs.busy("arbeit"):
         raise runs.RunBusy(f"{runs.worker(home)} arbeitet gerade an etwas anderem. Bitte warten oder den Lauf abbrechen.")
     einlesen.reindex(home, v.id)
-    return pflege.start(home, clock, v, brain, reindex=lambda vid: einlesen.reindex(home, vid))
+    return pflege.start(home, clock, v, brain, reindex=lambda vid: einlesen.reindex(home, vid), helper=helper)
 
 
 @route("POST", "/api/v/{vid}/care/answer")
@@ -248,13 +279,27 @@ def questions_view(c: Call) -> list:
 
 @route("POST", "/api/v/{vid}/questions", device=True)
 def question_ask(c: Call) -> dict:
-    """Body: {"brain", "question", "previous"?: Kennung der Frage davor}."""
+    """Body: {"brain", "question", "previous"?: Kennung der Frage davor, "stay"?: siehe frage.ask}."""
     v = c.vault()
     c.root(v)
     run = frage.ask(c.home, c.clock, v, c.brain(v, whole=True), c.text("question"), previous=c.text("previous", True),
-                    alone=c.fenced,
-                    popen=c.services.popen)
+                    alone=c.fenced, stay=c.body.get("stay") is True, popen=c.services.popen)
     return {"id": run["id"]}
+
+
+@route("POST", "/api/questions/{id}/takeover", device=True)
+def question_takeover(c: Call) -> dict:
+    """„ChatGPT fragen“: dieselbe Frage noch einmal, diesmal an die andere KI."""
+    if _question_run(c) is None:
+        raise ApiError(404, NO_QUESTION)
+    run = runs.status(c.home, c.args["id"])
+    c.args["vid"] = run["vault"]
+    v = c.vault()
+    c.root(v)
+    new = frage.ask(c.home, c.clock, v, run["brain"], run["meta"]["frage"], previous=run["meta"]["nach"], alone=c.fenced,
+                    helper=_helper(c, run), popen=c.services.popen)
+    runs.set_meta(c.home, run["id"], weiter=new["id"])
+    return {"id": new["id"]}
 
 
 NO_QUESTION = "Diese Frage gibt es nicht (mehr)."
@@ -284,14 +329,14 @@ def question_view(c: Call) -> dict:
         prefix = f"{status['brain']}/" if status["brain"] not in ("", brains.FOLDER) else ""
         entry = {"id": status["id"], "vault": status["vault"], "brain": status["brain"], "uebernommen": "",
                  "frage": status["meta"].get("frage", status["title"]), "nach": status["meta"].get("nach", ""),
-                 "zeit": status["started"], "antwort": status["result"] or status["partial"],
+                 "zeit": status["started"], "ki": status.get("ki", ""), "statt": status["meta"].get("statt", ""), "antwort": status["result"] or status["partial"],
                  "gelesen": [prefix + p for p in status["read"]]}
-    status = status or {"status": "done", "error": "", "reason": "", "version": 0, "steps": []}
+    status = status or {"status": "done", "error": "", "reason": "", "version": 0, "steps": [], "hilfe": ""}
     links = c.links(entry["vault"])
     ctx = frage.context(c.home, entry["vault"], entry["brain"], links)
     ids = lambda paths: [p.removesuffix(".md") for p in paths if p.lower().endswith(".md")]
-    return {**{k: entry[k] for k in ("id", "vault", "brain", "frage", "zeit", "nach", "uebernommen")},
-            **{k: status[k] for k in ("status", "error", "reason", "version")},
+    return {**{k: entry[k] for k in ("id", "vault", "brain", "frage", "zeit", "nach", "uebernommen")}, "ki": entry.get("ki", ""), "statt": entry.get("statt", ""),
+            **{k: status[k] for k in ("status", "error", "reason", "version", "hilfe")},
             "step": next((s["text"] for s in reversed(status["steps"]) if s["kind"] == "tool"), ""),
             "html": render_markdown(entry["antwort"], ctx).html if entry["antwort"] else "", "read": ids(entry["gelesen"]),
             "cited": ids(frage.cited(c.home, entry["vault"], entry["brain"], entry["antwort"], links))}
@@ -377,10 +422,17 @@ def corrections_dismiss(c: Call) -> dict:
 
 @route("POST", "/api/v/{vid}/corrections/propose")
 def correction_propose(c: Call) -> dict:
-    """„Jetzt zeigen“: Die KI schlägt die Änderung vor. Body: {"id": Seite, "kids", "extra"?, "job"?}."""
+    """„Jetzt zeigen“: Die KI schlägt die Änderung vor. Body: {"id": Seite, "kids", "extra"?, "job"?, "helper"?}. Ist ihr
+    Kontingent leer, nennt die Antwort unter „hilfe“ die KI, die einspringen kann. Dann kommt dieselbe Anfrage noch einmal, mit ihr
+    als „helper“."""
     v = c.vault()
     root, rel, _ = _page_of(c, v)
-    ai, model, job = ki.chosen(c.home), ki.model(settings.load(c.home), "care"), c.text("job", True)
+    ai, helper, job = ki.chosen(c.home), c.text("helper", True), c.text("job", True)
+    other = ki.stand_in(c.home, ai.ID)
+    if helper and helper != other:
+        raise ApiError(409, NOBODY)
+    ai = ki.ALL[helper] if helper else ai
+    model = ki.model(settings.load(c.home), ai.ID, "care")
     path = ai.locate(c.home)
 
     def started(proc):
@@ -395,7 +447,10 @@ def correction_propose(c: Call) -> dict:
                 _jobs.pop(job, None)
 
     titles = [x["title"] for x in outlinks(db_of(c.home, v.id), c.text("id"))][:50]
-    return revise.propose(c.home, v.id, root, rel, v.comment_dir, c.texts("kids"), c.text("extra", True), titles, ask, c.clock)
+    try:
+        return revise.propose(c.home, v.id, root, rel, v.comment_dir, c.texts("kids"), c.text("extra", True), titles, ask, c.clock)
+    except prozess.AiError as e:
+        raise ApiError(502, str(e), hilfe="" if helper or e.reason != "limit" else other) from e
 
 
 @route("POST", "/api/jobs/{job}/stop")

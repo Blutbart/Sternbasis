@@ -31,11 +31,11 @@
     <li><a href="#m-korrekturen">Etwas berichtigen</a> <span>Du sagst, was falsch ist, und siehst Vorher und Nachher.</span></li>
     <li><a href="#m-regeln">Regeln</a> <span>Zwölf Sätze, nach denen Claude in jeder Sitzung arbeitet.</span></li>
     <li><a href="#m-pflege">Wochenlauf und Pflege</a> <span>Einmal pro Woche räumt Claude gründlich auf.</span></li>
-    <li><a href="#m-ki">Claude oder ChatGPT</a> <span>Wer in deinem Brain arbeitet, anmelden und wechseln.</span></li>
+    <li><a href="#m-ki">Claude oder ChatGPT</a> <span>Wer in deinem Brain arbeitet: anmelden, wechseln, beide nutzen.</span></li>
     <li><a href="#m-geraete">iPhone und iPad</a> <span>Dein Brain im Heimnetz lesen und befragen.</span></li>
     <li><a href="#m-nas">Sternbasis auf der NAS</a> <span>iPhone, iPad und Wochenlauf ohne laufenden Mac.</span></li>
     <li><a href="#m-sicherungen">Sicherungen</a> <span>Jeden Schritt zurücknehmen, auch später noch.</span></li>
-    <li><a href="#m-daten">Deine Daten</a> <span>Was wo liegt und was Claude zu sehen bekommt.</span></li>
+    <li><a href="#m-daten">Deine Daten</a> <span>Was wo liegt und was die KI zu sehen bekommt.</span></li>
     <li><a href="#m-grenzen">Was Sternbasis nicht tut</a> <span>Grenzen, auf die du dich verlassen kannst.</span></li>
     <li><a href="#m-einstellungen">Einstellungen</a> <span>Alles auf einen Blick.</span></li>
     <li><a href="#m-kuerzel">Tasten und Gesten</a> <span>Schneller ohne Maus.</span></li>
@@ -49,10 +49,10 @@
   <h2>Erste Schritte</h2>
   <p>Solange noch kein Ordner eingebunden ist, begrüßt dich die leere Station. „Zeig mir alles“ startet die <span data-ort="#/ereignis/reise">große Reise</span>, einen Rundflug von etwa zehn Minuten, der alles Wichtige erklärt. „Gleich loslegen“ bringt dich direkt zum ersten Brain. Die Reise findest du später oben rechts im Menü wieder.</p>
   <ol>
-    <li data-fest><strong>Eine KI wählen.</strong> Sternbasis arbeitet mit Claude oder mit ChatGPT, über das Abo, das du schon hast. Unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> wählst du aus und meldest dich an, wie es dort steht. Mehr dazu unter <a href="#m-ki">Claude oder ChatGPT</a>. Ansehen, lesen und suchen kannst du auch ohne.</li>
+    <li data-fest><strong>Eine KI wählen.</strong> Sternbasis arbeitet mit Claude oder mit ChatGPT, über das Abo, das du schon hast. Mit zwei Abos teilen sich beide die Arbeit. Unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> wählst du aus und meldest dich an, wie es dort steht. Mehr dazu unter <a href="#m-ki">Claude oder ChatGPT</a>. Ansehen, lesen und suchen kannst du auch ohne.</li>
     <li><strong>Ein Brain anlegen.</strong> <span data-ort="#/neu">Neues Brain</span> legt alles in einem Schritt an und zeigt dir vorher jede Datei. Hast du schon Notizen, <span data-ort="#/neu/ordner">binde den Ordner ein</span>. Du kannst ihn auch aus dem Finder aufs Fenster ziehen.</li>
     <li><strong>Etwas hineingeben.</strong> Klick oben auf das Plus, leg eine Datei ab oder schreib etwas auf, und klick auf „Einarbeiten“. Claude schreibt daraus die ersten Seiten.</li>
-    <li><strong>Eine Frage stellen.</strong> Unter <span data-ort="#/fragen">Fragen</span> antwortet Claude aus deinen Seiten. Du siehst auf der Station, welche es dafür liest.</li>
+    <li data-fragen><strong>Eine Frage stellen.</strong> Unter <span data-ort="#/fragen">Fragen</span> antwortet Claude aus deinen Seiten. Du siehst auf der Station, welche es dafür liest.</li>
     <li><strong>Den Wochenlauf einschalten.</strong> Wähl unter <span data-ort="#/pflege">Pflege</span> Tag und Uhrzeit. Damit er nicht ausfällt, schalte im Menü „Sternbasis“ den Punkt „Beim Anmelden starten“ ein.</li>
   </ol>
   <p>Mehr ist nicht zu tun. Ab jetzt gibst du Neues hinein, fragst und beantwortest ab und zu eine Frage von Claude.</p>
@@ -140,7 +140,7 @@
 <section class="m-sec" id="m-lesen">
   <h2>Lesen und suchen</h2>
   <h3>Suchen</h3>
-  <p><kbd>⌘K</kbd> öffnet die Suche, <kbd>⌥⌘K</kbd> auch aus jedem anderen Programm. Sie findet Seiten, das Archiv, Originale und ihre Dateinamen, dazu Text in PDFs, Fotos und Scans. Passende Seiten leuchten auf der Station auf. Öffnest du einen Treffer, sind deine Wörter auf der Seite markiert. Die letzte Zeile gibt deine Wörter als Frage an Claude weiter.</p>
+  <p data-fragen><kbd>⌘K</kbd> öffnet die Suche, <kbd>⌥⌘K</kbd> auch aus jedem anderen Programm. Sie findet Seiten, das Archiv, Originale und ihre Dateinamen, dazu Text in PDFs, Fotos und Scans. Passende Seiten leuchten auf der Station auf. Öffnest du einen Treffer, sind deine Wörter auf der Seite markiert. Die letzte Zeile gibt deine Wörter als Frage an Claude weiter.</p>
   <p>Du musst das Wort nicht genau so eintippen, wie es auf der Seite steht. Was genau passt, steht oben. Danach kommt, was so ähnlich dasteht:</p>
   <table>
     <thead><tr><th>Du suchst</th><th>Gefunden wird auch</th></tr></thead>
@@ -152,7 +152,7 @@
       <tr><td>Wann kommt die Müllabfuhr?</td><td>eine ganze Frage. Kleine Wörter wie „wann“ und „die“ zählen dann nicht mit.</td></tr>
     </tbody>
   </table>
-  <p>Enthält keine Seite alle Wörter, zeigt die Suche, was am nächsten kommt, und sagt das dazu. Wörter mit gleicher Bedeutung kennt sie nicht: „Auto“ findet kein „Fahrzeug“. Dafür ist eine Frage an Claude der bessere Weg.</p>
+  <p data-fragen>Enthält keine Seite alle Wörter, zeigt die Suche, was am nächsten kommt, und sagt das dazu. Wörter mit gleicher Bedeutung kennt sie nicht: „Auto“ findet kein „Fahrzeug“. Dafür ist eine Frage an Claude der bessere Weg.</p>
   <h3>Eine Seite</h3>
   <ul>
     <li><strong>Quellen und Verbindungen</strong> stehen unter dem Text. Bleibt die Maus auf einem Verweis stehen, siehst du den Anfang der Seite dahinter.</li>
@@ -168,14 +168,14 @@
 
 <section class="m-sec" id="m-fragen">
   <h2>Frag dein Brain</h2>
-  <p>Unter <span data-ort="#/fragen">Fragen</span> stellst du eine Frage in deinen Worten. Claude liest dafür nur in diesem Brain, nicht im Internet, und ändert nichts. Die gelesenen Seiten leuchten nacheinander auf.</p>
+  <p data-fragen>Unter <span data-ort="#/fragen">Fragen</span> stellst du eine Frage in deinen Worten. Claude liest dafür nur in diesem Brain, nicht im Internet, und ändert nichts. Die gelesenen Seiten leuchten nacheinander auf.</p>
   <ul>
     <li><strong>Steht auf</strong> nennt die Seiten, auf die sich die Antwort stützt. Ein Klick, und du siehst selbst nach.</li>
-    <li><strong>Weiterfragen</strong> knüpft an die Antwort an.</li>
+    <li><strong>Weiterfragen</strong> knüpft an die Antwort an. Arbeiten bei dir <a href="#m-beide">beide KIs</a>, antwortet dieselbe weiter. War sie nur eingesprungen, wählst du neu.</li>
     <li><strong>Ins Brain übernehmen</strong> trägt eine gute Antwort als Wissen ein. Claude sucht den passenden Platz.</li>
   </ul>
   <p>Du musst nicht warten. Sieh dich inzwischen woanders um, die Antwort steht danach unter Fragen.</p>
-  <p>Gute Fragen sind genau: „Wann läuft der Stromvertrag aus, und was kostet er?“ bringt mehr als „Was weißt du über Strom?“. Steht etwas nicht in deinem Brain, sagt Claude das.</p>
+  <p data-fragen>Gute Fragen sind genau: „Wann läuft der Stromvertrag aus, und was kostet er?“ bringt mehr als „Was weißt du über Strom?“. Steht etwas nicht in deinem Brain, sagt Claude das.</p>
   <p>Eine Antwort dauert meist unter einer Minute und höchstens 10 Minuten. Die letzten 60 Fragen bleiben in der App stehen, bis du sie löschst. Das Modell wählst du unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span>.</p>
 </section>
 
@@ -271,10 +271,24 @@
   <h2>Claude oder ChatGPT</h2>
   <p data-fest>Fragen, Neues, Korrekturen und der Wochenlauf brauchen eine KI. Welche das ist, wählst du unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span>. Beide arbeiten nach denselben Regeln, und die App schützt dein Brain bei beiden auf dieselbe Weise: Geschrieben wird nur im Ordner <code>wiki</code>, Originale und Regeln bleiben gesperrt, und vor jeder Änderung entsteht eine Sicherung.</p>
   <p data-fest>Umstellen kannst du jederzeit. An deinen Seiten, Fragen und Einstellungen ändert das nichts. Läuft gerade etwas, bringt es die bisherige KI noch zu Ende. Für jede merkt sich die App eigene Modelle.</p>
+  <h3 id="m-beide">Beide zusammen</h3>
+  <p data-fest>Hast du ein Abo von Claude und eins von ChatGPT, wähl „Beide“ und melde beide an. Dann verteilst du die Arbeit:</p>
+  <ul data-fest>
+    <li><strong>Fragen</strong> beantwortet die eine.</li>
+    <li><strong>Wochenlauf, Neues und Korrekturen</strong> erledigt die andere. Auch deine Antworten auf offene Fragen trägt sie ein.</li>
+  </ul>
+  <p data-fest>So kostet eine Frage nichts von dem Kontingent, das der Wochenlauf braucht. Du kannst auch beides derselben geben. Dann ist die andere nur zum Einspringen da.</p>
+  <p data-fest><strong>Einspringen:</strong> Ist das Kontingent der einen aufgebraucht, bietet dir die App die andere an, zum Beispiel mit „Mit ChatGPT weitermachen“. Von selbst passiert das nie, denn was die andere liest, geht dann auch an ihren Hersteller. Dein Klick gilt nur für diese eine Arbeit. Auch wenn du nach einer Antwort weiterfragst, wählst du neu, wer antwortet.</p>
+  <ul data-fest>
+    <li>Bei einer Frage und einer Korrektur steht das Angebot dort, wo sonst die Antwort steht. Fragen gibst du auch auf iPhone und iPad weiter.</li>
+    <li>Beim Wochenlauf, bei Neuem und bei deinen Antworten auf offene Fragen steht es beim Ergebnis des Laufs. Bist du dort nicht mehr, findest du es unter <span data-ort="#/pflege">Pflege</span>. Die andere fängt von vorn an und findet vor, was schon geändert ist.</li>
+    <li>Lässt du einen geplanten Wochenlauf liegen, versucht es die App nach drei Stunden von selbst noch einmal, mit derselben KI und höchstens dreimal.</li>
+    <li>Ist auch das Kontingent der anderen leer, hilft nur warten. Wann es weitergeht, steht in der Meldung, wenn der Hersteller es verrät.</li>
+  </ul>
   <h3 id="m-chatgpt">ChatGPT anmelden</h3>
   <p data-fest>Du brauchst ein Abo von ChatGPT, zu dem Codex gehört. Codex ist das Programm von OpenAI, über das ChatGPT auf deinem Rechner arbeitet. Du musst es nicht installieren: Sternbasis lädt es selbst und startet es nur, wenn die Prüfsumme stimmt.</p>
   <ol data-fest>
-    <li>Wähl unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> „ChatGPT“. Beim ersten Mal wird Codex geladen, das dauert je nach Leitung ein paar Minuten.</li>
+    <li>Wähl unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> „ChatGPT“, oder „Beide“, wenn du auch Claude nutzt. Beim ersten Mal wird Codex geladen, das dauert je nach Leitung ein paar Minuten.</li>
     <li>Klick auf „Bei ChatGPT anmelden“. Am Mac öffnet sich im Browser eine Seite von OpenAI. Läuft Sternbasis auf der NAS, bekommst du stattdessen einen Link und einen Code, den du dort eingibst.</li>
     <li>Komm zurück und klick auf „Verbindung prüfen“. ChatGPT bekommt dann eine winzige Frage.</li>
   </ol>
@@ -293,7 +307,7 @@
       <tr><td>Programm</td><td>Claude Code. Am Mac installierst du es selbst.</td><td>Codex. Die App lädt es überall selbst.</td></tr>
       <tr><td>Antwort auf eine Frage</td><td>erscheint Wort für Wort</td><td>erscheint am Stück. Welche Seiten gerade gelesen werden, siehst du trotzdem.</td></tr>
       <tr><td>Skills und eigene Regeln außerhalb des Brains</td><td>Was in deinem Benutzerordner für Claude Code steht, gilt am Mac auch in der App. Skills gelten dort nicht.</td><td>Was du für dein eigenes Codex eingerichtet hast, gilt in der App nicht.</td></tr>
-      <tr><td>Deine Seiten gehen an</td><td>Anthropic</td><td>OpenAI</td></tr>
+      <tr><td>Was sie liest, geht an</td><td>Anthropic</td><td>OpenAI</td></tr>
     </tbody>
   </table>
   <h3>Außerhalb der App</h3>
@@ -364,9 +378,9 @@
       <tr><td>Suche, Anordnung, Sicherungen, Fragen, Läufe, Einstellungen</td><td>Auf diesem Mac unter <code>~/Library/Application Support/The Brain 2.0</code>, mit NAS dort in dem Ordner, den du beim Einrichten gewählt hast. Der Ordner am Mac trägt noch den <a href="#m-umstieg">früheren Namen</a> der App.</td></tr>
     </tbody>
   </table>
-  <h3>Was Claude zu sehen bekommt</h3>
-  <p data-fest>Fragen, Läufe und Korrekturen übergibt die App an die KI, die du gewählt hast. Sie liest die Seiten und Originale, die sie dafür braucht, und schickt sie über dein Konto an ihren Hersteller: Claude an Anthropic, ChatGPT an OpenAI. Ob er deine Inhalte zum Trainieren verwenden darf, stellst du in deinem Konto dort ein. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac.</p>
-  <p>Was Claude nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein, einen Eintrag je Zeile. <code>Privat/</code> meint jeden Ordner mit diesem Namen, <code>Haus/Privat/</code> jeden, der in einem Ordner Haus liegt. Mit einem Schrägstrich am Anfang gilt der Eintrag nur an genau dieser Stelle, gerechnet ab dem eingebundenen Ordner: <code>/Haus/Privat/</code>. Ein Stern steht für beliebige Zeichen: <code>*.tmp.md</code>. Groß- und Kleinschreibung spielt keine Rolle. In den Läufen der App ist es dann auch für Claude gesperrt. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch auf der Station und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
+  <h3>Was die KI zu sehen bekommt</h3>
+  <p data-fest>Fragen, Läufe und Korrekturen übergibt die App an die KI, die du dafür gewählt hast. Sie liest die Seiten und Originale, die sie dafür braucht, und schickt sie über dein Konto an ihren Hersteller: Claude an Anthropic, ChatGPT an OpenAI. Ob er deine Inhalte zum Trainieren verwenden darf, stellst du in deinem Konto dort ein. Springt eine KI <a href="#m-beide">für die andere ein</a>, fragt dich die App vorher. Solange du nichts davon auslöst und kein Wochenlauf eingeschaltet ist, verlässt nichts deinen Mac.</p>
+  <p>Was die KI nie sehen soll, trägst du unter <span data-ort="#/einstellungen/ordner">Einstellungen, Ordner</span> bei „Nicht einlesen“ ein, einen Eintrag je Zeile. <code>Privat/</code> meint jeden Ordner mit diesem Namen, <code>Haus/Privat/</code> jeden, der in einem Ordner Haus liegt. Mit einem Schrägstrich am Anfang gilt der Eintrag nur an genau dieser Stelle, gerechnet ab dem eingebundenen Ordner: <code>/Haus/Privat/</code>. Ein Stern steht für beliebige Zeichen: <code>*.tmp.md</code>. Groß- und Kleinschreibung spielt keine Rolle. In den Läufen der App ist es dann auch für die KI gesperrt, bei Claude genauso wie bei ChatGPT. Eine Ausnahme machst du selbst, wenn du eine Datei von dort mit „Neues hineingeben“ übergibst. Ausgeschlossenes fehlt allerdings auch auf der Station und in der Suche. Willst du es dort behalten, binde es als eigenen Ordner ein und stell in ihm keine Fragen.</p>
   <p>Papierkorb und Schnappschüsse einer NAS, etwa <code>#recycle</code> und <code>#snapshot</code>, überspringt die App immer. Sonst tauchte Gelöschtes wieder auf.</p>
   <h3>Was die App selbst ins Netz schickt</h3>
   <p>Einmal am Tag fragt sie bei GitHub nach einer neuen Version. Das schaltest du unter <span data-ort="#/einstellungen/app">Einstellungen, App</span> aus.</p>
@@ -382,7 +396,7 @@
     <li>Es löscht nichts von selbst. Gelöscht wird nur, was du vormerkst und bestätigst, und nur in den Papierkorb.</li>
     <li>Es ändert keine Originale.</li>
     <li>Es schreibt keine Regel ohne deinen Klick.</li>
-    <li>Claude führt in den Läufen der App keine Befehle aus, geht nicht ins Internet und nutzt keine MCP-Server. Es liest und schreibt nur in deinem Brain.</li>
+    <li>Die KI führt in den Läufen der App keine Befehle aus, geht nicht ins Internet und nutzt keine MCP-Server. Sie liest und schreibt nur in deinem Brain.</li>
     <li>Es ist kein Schreibprogramm. Zum Schreiben nimmst du, was du magst.</li>
     <li>Es gleicht nichts über eine Cloud ab. Willst du dein Brain auf mehreren Macs, leg den Ordner auf eine NAS oder in deinen eigenen Cloud-Ordner.</li>
   </ul>
@@ -391,13 +405,13 @@
 <section class="m-sec" id="m-einstellungen">
   <h2>Einstellungen</h2>
   <dl>
-    <div><dt><span data-ort="#/einstellungen/ordner">Ordner</span></dt><dd>Name, Ausschlüsse, PDF-Suche und Texterkennung je Ordner. Was bei „Nicht einlesen“ steht, fehlt auf der Station, in der Suche und in der Pflege, und auch Claude liest es nicht.</dd></div>
+    <div><dt><span data-ort="#/einstellungen/ordner">Ordner</span></dt><dd>Name, Ausschlüsse, PDF-Suche und Texterkennung je Ordner. Was bei „Nicht einlesen“ steht, fehlt auf der Station, in der Suche und in der Pflege, und auch die KI liest es nicht.</dd></div>
     <div><dt><span data-ort="#/einstellungen/aussehen">Aussehen</span></dt><dd>Hell oder dunkel, Schriftgröße, Startansicht, Namen, Bewegung, kurze Szenen, Geräusche und Vorlesen.</dd></div>
-    <div data-fest><dt><span data-ort="#/einstellungen/ki">KI</span></dt><dd>Claude oder ChatGPT, ob das Programm da und angemeldet ist, welches Modell fragt und pflegt, wie lange ein Lauf dauern darf.</dd></div>
+    <div data-fest><dt><span data-ort="#/einstellungen/ki">KI</span></dt><dd>Claude, ChatGPT oder beide, wer dann was übernimmt, ob das Programm da und angemeldet ist, welches Modell fragt und pflegt, wie lange ein Lauf dauern darf.</dd></div>
     <div><dt><span data-ort="#/einstellungen/sicherungen">Sicherungen</span></dt><dd>Stände vergleichen und zurückholen.</dd></div>
     <div><dt><span data-ort="#/einstellungen/geraete">iPhone und iPad</span></dt><dd>Zugang einschalten, Geräte koppeln und sperren, und welche Brains sie sehen.</dd></div>
     <div><dt><span data-ort="#/einstellungen/nas">NAS</span></dt><dd>Sternbasis auf die NAS umziehen, Verbindung und Versionen ansehen, zurück auf den Mac schalten.</dd></div>
-    <div><dt><span data-ort="#/einstellungen/skills">Skills und MCP</span></dt><dd>Was Claude auf diesem Mac zur Verfügung steht. Nur zum Ansehen.</dd></div>
+    <div><dt><span data-ort="#/einstellungen/skills">Skills und MCP</span></dt><dd>Was der KI auf diesem Mac zur Verfügung steht. Nur zum Ansehen.</dd></div>
     <div><dt><span data-ort="#/einstellungen/app">App</span></dt><dd>Version und Hinweis auf neue Versionen.</dd></div>
   </dl>
 </section>
@@ -477,7 +491,7 @@
   <details><summary>Der Wochenlauf ist ausgefallen</summary>
     <p>Er braucht drei Dinge: Sternbasis läuft, der Ordner ist verbunden und Claude ist angemeldet. Fehlt etwas, steht der Grund unter <span data-ort="#/pflege">Pflege</span>, und die App holt den Lauf nach. „Beim Anmelden starten“ im Menü „Sternbasis“ sorgt dafür, dass die App läuft.</p></details>
   <details><summary>Mein Abo-Kontingent ist aufgebraucht</summary>
-    <p>Dann hört Claude auf, und die App zeigt die Meldung. An deinen Seiten geht nichts verloren. Wähl unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> ein kleineres Modell oder eine kürzere Höchstdauer. Hast du auch ein Abo der anderen KI, stell dort um. Ansehen, lesen und suchen kosten nichts.</p></details>
+    <p>Dann hört Claude auf, und die App zeigt die Meldung. An deinen Seiten geht nichts verloren. Wähl unter <span data-ort="#/einstellungen/ki">Einstellungen, KI</span> ein kleineres Modell oder eine kürzere Höchstdauer. Hast du auch ein Abo der anderen KI, wähl dort „Beide“. Dann kann sie <a href="#m-beide">einspringen</a>. Ansehen, lesen und suchen kosten nichts.</p></details>
   <details><summary>Der Ordner auf der NAS ist nicht verbunden</summary>
     <p>Du kannst weiter lesen und suchen, im Stand vom letzten Einlesen. Verbinde die NAS im Finder mit „Gehe zu“, „Mit Server verbinden“. Danach bemerkt die App den Ordner von selbst.</p></details>
   <details><summary>Eine Seite fehlt oder sitzt im falschen Bereich</summary>

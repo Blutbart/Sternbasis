@@ -14,7 +14,7 @@ class SettingsTests(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
 
     def test_defaults(self):
-        self.assertEqual(settings.load(self.home), {"ki": "claude", "claude_path": "", "claude_found": "", "run_minutes": 30, "notify": True,
+        self.assertEqual(settings.load(self.home), {"ki": "claude", "ki_ask": "", "claude_path": "", "claude_found": "", "run_minutes": 30, "notify": True,
                                                     "model_ask": "sonnet", "model_care": "", "gpt_ask": "", "gpt_care": ""})
 
     def test_changes_are_checked(self):
@@ -24,7 +24,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.load(self.home), s)
         for bad in ({"claude_path": "claude"}, {"claude_path": 3}, {"run_minutes": 4}, {"run_minutes": 121},
                     {"run_minutes": True}, {"notify": 1}, {"model_ask": "gpt"}, {"model_care": None}, {"neu": 1},
-                    {"claude_found": "/x"}, {"ki": "gemini"}, {"ki": None}, {"gpt_ask": "sonnet"}, {"gpt_care": "gpt-9"}, "x"):
+                    {"claude_found": "/x"}, {"ki": "gemini"}, {"ki": ""}, {"ki_ask": "beide"}, {"ki": None}, {"gpt_ask": "sonnet"}, {"gpt_care": "gpt-9"}, "x"):
             with self.assertRaises(ValueError, msg=bad):
                 settings.save(self.home, bad)
         self.assertEqual(settings.load(self.home), s)

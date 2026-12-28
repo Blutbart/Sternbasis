@@ -1,10 +1,10 @@
 // Kurze Szenen im Alltag: Geschieht wirklich etwas, sieht man es draußen an der Station. Der Wochenlauf schickt den Wartungstrupp los, eine
 // geänderte Regel wird neu geschmiedet. Jede Szene ist ein Ausschnitt aus dem passenden Ereignis. Sie versperrt nichts, die Station bleibt
 // bedienbar. Abschalten lässt sie sich unter Einstellungen, Aussehen.
-import { get, h, listed, notify } from './basis.js';
+import { h, listed, notify } from './basis.js';
 import { plus, smooth, times, unit } from './film.js';
 import { createSound } from './ton.js';
-import { app, isDevice, look, remember } from './zustand.js';
+import { app, isDevice, loadTools, look, remember, workers } from './zustand.js';
 
 const TOLD = 9, HEARD = 14; // so viele Sekunden stehen die Zeile und die Geräusche
 const SHRINK = 0.6, JUMP = 1.5; // erst legen sie langsam ab, dann springen sie davon
@@ -213,10 +213,10 @@ let asked = -Infinity;
 export async function followTools(now = performance.now()) {
   if (isDevice() || !app.vault || now - asked < 300000) return;
   asked = now;
-  const { vault } = app, { id } = app.info.ki, seen = id === 'claude' ? 'gesehen' : `gesehen:${id}`; // jede KI hat ihre eigenen
+  const { vault } = app, here = workers().join('+'), seen = here === 'claude' ? 'gesehen' : `gesehen:${here}`; // jede KI hat ihre eigenen
   let list;
   try {
-    list = await get(`/api/skills?v=${encodeURIComponent(vault.id)}&ki=${id}`);
+    list = await loadTools(vault);
   } catch {
     return;
   }

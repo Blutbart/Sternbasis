@@ -4,7 +4,8 @@ Regeln:
 - Zwei Plätze: eine Arbeit, die etwas ändert, und daneben eine Frage, die nur liest. Mehr läuft nie gleichzeitig.
 - Was ein Lauf darf, steht in prozess.Order. Welche KI ihn ausführt und mit welchen Sperren, steht in claude_code.py und
   codex.py. Beide liefern dieselben Ereignisse:
-  {"kind": "init", "session"}, {"kind": "text", "text"}, {"kind": "note", "text"}, {"kind": "tool", "name", "target"},
+  {"kind": "init", "session"}, {"kind": "text", "text"}, {"kind": "note", "text"}, {"kind": "tool", "name", "target", "call"?},
+  {"kind": "failed", "call"} (dieser Aufruf hat sicher nichts geändert),
   {"kind": "partial_start"} und {"kind": "partial", "text"} (derselbe Text, während er entsteht), {"kind": "result", …}
 - before() läuft vor dem Start (Sicherung), after(run) nach dem Ende und bevor die nächste Arbeit beginnen darf.
 - Endet die App mittendrin, gilt der Lauf danach als abgeschnitten („cut“). Was die KI bis dahin angefasst hat, steht
@@ -58,6 +59,7 @@ class Run:
         self.backup = ""
         self.events = []
         self.read, self.changed, self.denials = [], [], []
+        self.calls = {}           # Aufruf → Seite: Änderungen, die gelungen sind oder noch laufen
         self.partial = ""         # der Text, der gerade entsteht (nur im Speicher)
         self.result, self.answer = "", None
         self.cost = None
@@ -75,9 +77,10 @@ class Run:
             self.version += 1
             self.news.notify_all()
 
-    def add(self, ev: dict, seen: "list | None" = None) -> None:
-        """Erst auf die Platte, dann in den Speicher: Nach einem harten Ende fehlt nichts, was schon zu sehen war.
-        seen: die Liste (gelesen oder geändert), in die das Ziel gehört."""
+    def add(self, ev: dict) -> None:
+        """Erst auf die Platte, dann in den Speicher: Nach einem harten Ende fehlt nichts, was schon zu sehen war."""
+        if ev["kind"] == "failed" and ev["call"] not in self.calls:
+            return      # was nichts ändern wollte, darf scheitern
         with self.news:
             if len(self.events) < EVENTS_MAX:
                 ev = dict(ev, n=len(self.events))
@@ -86,8 +89,7 @@ class Run:
                 except OSError:
                     pass
                 self.events.append(ev)
-            if seen is not None and ev["target"] not in seen:
-                seen.append(ev["target"])
+            _note(ev, self.read, self.changed, self.calls)
             self.bump()
 
     def record(self) -> dict:
@@ -163,17 +165,13 @@ def _from_events(p: Path, started: str) -> dict:
         seconds = int((ended - datetime.fromisoformat(started)).total_seconds())
     except (OSError, ValueError):
         return {}
-    lists = {"read": [], "changed": []}
+    read, changed, calls = [], [], {}
     for line in lines:
         try:
-            ev = json.loads(line)
-        except ValueError:
+            _note(json.loads(line), read, changed, calls)
+        except (ValueError, KeyError):
             continue   # die letzte Zeile kann halb sein
-        target, seen = ev.get("target", ""), lists.get(_list_of(ev.get("name", "")))
-        inside = target and not os.path.isabs(target) and ".." not in target.split("/")   # siehe _take
-        if ev.get("kind") == "tool" and seen is not None and inside and target not in seen:
-            seen.append(target)
-    return {**lists, "ended": ended.isoformat(timespec="seconds"), "duration_s": max(0, seconds)}
+    return {"read": read, "changed": changed, "ended": ended.isoformat(timespec="seconds"), "duration_s": max(0, seconds)}
 
 
 def _prune(home) -> None:
@@ -206,6 +204,26 @@ def _list_of(tool: str) -> str:
     return "read" if tool == "Read" else "changed" if tool in CHANGE_TOOLS else ""
 
 
+def _note(ev: dict, read: list, changed: list, calls: dict) -> None:
+    """Trägt ein, was dieses Ereignis gelesen oder geändert hat. Eine Änderung zählt schon beim Aufruf, sonst fehlte sie nach
+    einem Abbruch. Scheitert er, zählt die Seite nur noch, wenn dort ein anderer Aufruf gelungen ist oder noch läuft: Was
+    inzwischen der Mensch dort schreibt, gehört nicht zum Lauf."""
+    if ev["kind"] == "failed":
+        page = calls.pop(ev["call"], None)
+        if page in changed and page not in calls.values():
+            changed.remove(page)
+    if ev["kind"] != "tool":
+        return
+    page, which = ev["target"], _list_of(ev["name"])
+    if not which or not page or os.path.isabs(page) or ".." in page.split("/"):    # außerhalb des Ordners, siehe _take
+        return
+    seen = read if which == "read" else changed
+    if page not in seen:
+        seen.append(page)
+    if which == "changed":
+        calls[ev.get("call") or object()] = page       # ohne Kennung scheitert er nie
+
+
 def _drain(stream, tail: list) -> None:
     """Leert die Fehlerausgabe nebenher und behält nur das Ende. Ohne das füllt sich die Röhre: Das Programm wartet dann auf
     uns und wir auf das Programm, der Lauf bleibt hängen."""
@@ -218,7 +236,7 @@ def _drain(stream, tail: list) -> None:
 
 def _take(run: Run, ev: dict) -> bool:
     """Verarbeitet ein Ereignis. True beim Ergebnis."""
-    kind, folder, seen = ev["kind"], run.spec["folder"], None
+    kind, folder = ev["kind"], run.spec["folder"]
     if kind in ("partial_start", "partial"):
         run.partial = "" if kind == "partial_start" else run.partial + ev["text"]
         run.bump()
@@ -230,7 +248,7 @@ def _take(run: Run, ev: dict) -> bool:
         run.partial = ""  # der Text davor war nur eine Bemerkung
         rel = _rel_to(folder, ev["target"]) if ev["target"] else ""
         if rel and _list_of(ev["name"]):
-            seen, ev = {"read": run.read, "changed": run.changed}[_list_of(ev["name"])], dict(ev, target=rel)
+            ev = dict(ev, target=rel)
     if kind == "result":
         run.session = ev["session"] or run.session
         run.denials, run.cost, run.answer = ev["denials"], ev["cost"], ev["answer"]
@@ -239,7 +257,7 @@ def _take(run: Run, ev: dict) -> bool:
         else:
             run.result = ev["text"]
         ev = {k: ev[k] for k in ("kind", "subtype", "error")}
-    run.add(ev, seen)
+    run.add(ev)
     return kind == "result"
 
 
@@ -446,6 +464,40 @@ def set_meta(home, run_id: str, **changes) -> dict:
         data = {**run, "meta": {**(run.get("meta") or {}), **changes}}
     _save(home, data)
     return data["meta"]
+
+
+# Ohne diese Angaben weiß niemand mehr, was genau zu tun war. Läufen aus 1.4.0 fehlen sie.
+_NEEDED = {"eingang": ("dateien",), "antwort": ("frage", "antwort")}
+
+
+def helper(home, run: dict) -> str:
+    """Kennung der KI, die diesen beendeten Lauf übernehmen könnte, weil das Kontingent leer war. "" = niemand. Ist er selbst schon für
+    die andere eingesprungen, sind beide leer, dann hilft nur Warten."""
+    meta = run.get("meta") or {}
+    if run.get("reason") != "limit" or run["status"] == "running" or meta.get("statt"):
+        return ""
+    if not all(meta.get(key) for key in _NEEDED.get(run["kind"], ())) or _settled(home, run, meta):
+        return ""
+    return ki.stand_in(home, run.get("ki") or "claude")
+
+
+def _settled(home, run: dict, meta: dict) -> bool:
+    """Ist diese Arbeit schon getan, oder tut sie gerade jemand? weiter: Kennung des Laufs, der sie übernommen hat. Ist auch der
+    gescheitert, etwa an der Anmeldung, darf man es noch einmal versuchen. Es zählt auch, wenn jemand sie neu gestartet hat."""
+    try:
+        later = [status(home, meta["weiter"])] if meta.get("weiter") else []
+    except LookupError:
+        later = []
+    if run["kind"] != "frage":
+        later += [r for r in list_runs(home) if r["id"] > run["id"] and covers(r, run)]
+    return any(r["status"] in ("running", "done") for r in later)
+
+
+def covers(new: dict, old: dict) -> bool:
+    """Umfasst der neuere Lauf die Arbeit des älteren? Beim Einarbeiten zählen die Dateien, sonst die Frage."""
+    a, b = new.get("meta") or {}, old.get("meta") or {}
+    return (all(new[key] == old[key] for key in ("kind", "vault", "brain")) and a.get("frage") == b.get("frage")
+            and set(b.get("dateien") or []) <= set(a.get("dateien") or []))
 
 
 def list_runs(home) -> list:

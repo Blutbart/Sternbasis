@@ -76,26 +76,30 @@ def _loose(home, vid: str, brain: str) -> list:
     return [view["originals"][i] for i in view["loose"]] if view else []
 
 
-def _launch(home, clock, vault, brain: str, paths, reindex) -> dict:
+def _launch(home, clock, vault, brain: str, paths, reindex, helper: str) -> dict:
     text = eingang.describe(vault.path, brain, paths)
     if not text.strip():
         raise ValueError("Es gibt nichts Neues zum Einarbeiten.")
     prompt = auftraege.inbox(clock().date().isoformat(), text)
-    return arbeit.start(home, clock, vault, brain, "eingang", prompt, reindex=reindex, needs=paths)
+    return arbeit.start(home, clock, vault, brain, "eingang", prompt, reindex=reindex, needs=paths, helper=helper,
+                        meta={"dateien": list(paths)})
 
 
-def request(home, clock, vault, brain: str, paths=None, *, reindex) -> dict:
+def request(home, clock, vault, brain: str, paths=None, *, reindex, helper: str = "") -> dict:
     """Arbeitet Dateien aus raw/ ein, ohne Angabe alle, die noch keine Seite nennt.
-    Liefert {"run", "wartet"}; wartet = Die KI ist beschäftigt, es geht danach von selbst los."""
+    Liefert {"run", "wartet"}; wartet = Die KI ist beschäftigt, es geht danach von selbst los. helper: siehe arbeit.start. Wer
+    einspringt, wartet nicht: Bis dahin kann die andere wieder Kontingent haben."""
     if not Path(vault.path).is_dir():
         raise FileNotFoundError("Der Ordner ist gerade nicht erreichbar.")
     paths = list(paths) if paths else _loose(home, vault.id, brain)
     if not eingang.describe(vault.path, brain, paths).strip():
         raise ValueError("Es gibt nichts Neues zum Einarbeiten.")
-    ki.chosen(home).locate(home)
+    ki.chosen(home, "care", helper).locate(home)
     try:
-        return {"run": _launch(home, clock, vault, brain, paths, reindex), "wartet": False}
+        return {"run": _launch(home, clock, vault, brain, paths, reindex, helper), "wartet": False}
     except runs.RunBusy:
+        if helper:
+            raise
         remember(home, vault.id, brain, paths)
         return {"run": None, "wartet": True}
 
@@ -123,9 +127,10 @@ def tick(home, clock, launch) -> str:
     return ""
 
 
-def reply(home, clock, vault, brain: str, question, answer, *, reindex) -> dict:
+def reply(home, clock, vault, brain: str, question, answer, *, reindex, helper: str = "") -> dict:
     """Trägt die Antwort auf eine Frage der Startseite ein."""
     texts = [t.strip() if isinstance(t, str) else "" for t in (question, answer)]
     if not all(texts) or max(map(len, texts)) > TEXT_MAX:
         raise ValueError(f"Bitte eine Antwort eingeben (höchstens {TEXT_MAX} Zeichen).")
-    return arbeit.start(home, clock, vault, brain, "antwort", auftraege.reply(clock().date().isoformat(), *texts), reindex=reindex)
+    return arbeit.start(home, clock, vault, brain, "antwort", auftraege.reply(clock().date().isoformat(), *texts), reindex=reindex,
+                        helper=helper, meta=dict(zip(("frage", "antwort"), texts)))

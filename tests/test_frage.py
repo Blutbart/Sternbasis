@@ -60,7 +60,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(frage.load(self.home, "ablage", "Haus"), [{
             "id": run["id"], "vault": "ablage", "brain": "Haus", "frage": "Wann kam der Dachdecker?",
             "antwort": "Im März, siehe [[dach]].", "gelesen": ["Haus/wiki/start.md", "Haus/wiki/dach.md"],
-            "zeit": "2030-01-06T09:00:00", "session": "sitzung-1", "nach": "", "uebernommen": ""}])
+            "zeit": "2030-01-06T09:00:00", "session": "sitzung-1", "nach": "", "uebernommen": "", "ki": "claude", "statt": ""}])
         self.assertEqual((self.home / "fragen.json").stat().st_mode & 0o777, 0o600)
 
     def test_what_is_not_read_in_stays_hidden_from_claude(self):

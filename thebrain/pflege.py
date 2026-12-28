@@ -29,6 +29,7 @@ OLD_AFTER = 30                     # Tage: Was jünger ist, muss nicht geprüft 
 ORIGINALS_MAX = 40
 CORRECTIONS_MAX = 40
 LOG_TEXT = 1500
+OFFERS = 5
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _OPTIONS = re.compile(r"\s*\(([^()]+ / [^()]+)\)\s*$")
@@ -257,11 +258,11 @@ def order(home, vault, brain: str, today: date) -> tuple:
     return auftraege.care(today.isoformat(), _oldest(view, brain, today), care.as_text(found, brain=brain), text, lines), ids
 
 
-def start(home, clock, vault, brain: str, *, reindex) -> dict:
-    """Startet den Wochenlauf jetzt."""
-    ki.chosen(home).locate(home)
+def start(home, clock, vault, brain: str, *, reindex, helper: str = "") -> dict:
+    """Startet den Wochenlauf jetzt. helper: siehe arbeit.start."""
+    ki.chosen(home, "care", helper).locate(home)
     prompt, ids = order(home, vault, brain, clock().date())
-    run = arbeit.start(home, clock, vault, brain, "pflege", prompt, reindex=reindex, corrections=ids)
+    run = arbeit.start(home, clock, vault, brain, "pflege", prompt, reindex=reindex, corrections=ids, helper=helper)
     remember_run(home, vault.id, brain, run["id"], clock())
     return run
 
@@ -269,6 +270,19 @@ def start(home, clock, vault, brain: str, *, reindex) -> dict:
 def last_run(home, vid: str, brain: str):
     """Der letzte Wochenlauf dieses Brains oder None."""
     return next((r for r in runs.list_runs(home) if r["kind"] == "pflege" and (r["vault"], r["brain"]) == (vid, brain)), None)
+
+
+def offers(home, vid: str, brain: str, asked: set) -> list:
+    """Neues und Antworten, die liegen blieben, weil das Kontingent leer war, und die eine andere KI übernehmen kann, neueste zuerst.
+    asked: die Fragen, die noch auf der Startseite stehen. Der Wochenlauf steht in last_run."""
+    rows = []
+    for r in runs.list_runs(home):
+        if (r["kind"] in ("pflege", "frage") or (r["vault"], r["brain"]) != (vid, brain) or any(runs.covers(new, r) for new in rows)
+                or r["kind"] == "antwort" and r["meta"].get("frage") not in asked):
+            continue
+        if helper := runs.helper(home, r):
+            rows.append({**r, "hilfe": helper})
+    return rows[:OFFERS]
 
 
 # --- Startseite und Log lesen --------------------------------------------------------------------------------------

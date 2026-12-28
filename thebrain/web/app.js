@@ -20,7 +20,7 @@ import { openSearch } from './suche.js';
 import { peek } from './vorblick.js';
 import { greet } from './willkommen.js';
 import { timeTravel } from './zeit.js';
-import { app, areaHref, choose, go, inBrain, isBrain, isDevice, loadInfo, loadScene, look, originalHref, pageHref, pages, remember, route, runHref } from './zustand.js';
+import { app, areaHref, choose, go, inBrain, isBrain, isDevice, loadInfo, loadScene, look, nameOf, originalHref, pageHref, pages, remember, route, runHref } from './zustand.js';
 
 /** Alle Orte. width: Breite der Tafel, nav: Eintrag oben, mac: nur am Mac, brain: nur in einem Brain. */
 const PLACES = {
@@ -284,9 +284,9 @@ async function take(answer) {
   for (const vault of app.info.vaults) Object.assign(vault, answer.vaults[vault.id]);
   const other = !app.vault?.running && (app.vault?.gen ?? '') !== app.scene.gen;
   const moved = answer.notstand !== (app.info.notstand !== undefined); // die NAS ist weg oder wieder da
-  const loaded = answer.da !== undefined && answer.da !== app.info.ki.da; // das Programm der KI ist fertig geladen oder nicht mehr da
-  const turned = answer.ki !== undefined && answer.ki !== app.info.ki.id; // woanders wurde die KI umgestellt
-  if (unknown || other || moved || loaded || turned) await reload();
+  // Woanders wurde die KI umgestellt, oder ihr Programm ist fertig geladen oder nicht mehr da. Einem iPhone sagt der Kern das zweite nicht.
+  const { ki } = app.info, turned = [[ki, answer.ki, answer.da], [ki.fragen, answer.fragen, answer.fragen_da]].some(([known, id = known.id, da = known.da]) => id !== known.id || da !== known.da) || (answer.beide ?? ki.beide) !== ki.beide;
+  if (unknown || other || moved || turned) await reload();
   if (moved) notify(answer.notstand ? 'Mit der NAS geht gerade nichts. Lesen und suchen geht weiter.' : 'Die NAS ist wieder da.');
   const mine = app.runs.filter(ofBrain), points = mine.flatMap((run) => run.changed).map((id) => app.scene.byId.get(id)).filter(Boolean);
   app.stage.setWork(mine.some((run) => !run.checking), points);
@@ -303,7 +303,8 @@ async function take(answer) {
 async function tellDone(id) {
   try {
     const run = await get(`/api/runs/${id}`), result = run.meta?.ergebnis;
-    const status = { done: result ? result.zusammenfassung : 'Fertig', cancelled: 'Abgebrochen' }[run.status] ?? 'Nicht fertig geworden';
+    const status = { done: result ? result.zusammenfassung : 'Fertig', cancelled: 'Abgebrochen' }[run.status]
+      ?? (run.hilfe ? `Das Kontingent von ${nameOf(run.ki)} ist aufgebraucht. ${nameOf(run.hilfe)} kann einspringen.` : 'Nicht fertig geworden');
     tellShell('runDone', { title: run.title, status: status.slice(0, 180), ki: run.ki, notify: app.info.settings.notify });
   } catch {
     // Der Lauf ist schon aus der Liste gefallen: Dann gibt es nichts zu melden.

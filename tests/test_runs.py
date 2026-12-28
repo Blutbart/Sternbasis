@@ -85,6 +85,15 @@ class RunTests(RunBase):
         self.assertEqual(st["read"], ["wiki/dach.md", "wiki/haus/ofen.md"])
         self.assertEqual(st["changed"], ["wiki/dach.md", "wiki/neu.md"])
 
+    def test_a_refused_change_does_not_count(self):
+        """Ein Aufruf, der sicher nichts geändert hat, macht die Seite nicht zu einer Seite des Laufs. Ein geglückter bleibt."""
+        self.script({"refused": "wiki/dach.md"}, {"refused": "wiki/haus/ofen.md"}, {"write": ["wiki/haus/ofen.md", "# Ofen\nneu\n"]},
+                    {"refused": "wiki/haus/ofen.md"}, {"say": "Fertig."})
+        st = self.finished()
+        self.assertEqual(st["changed"], ["wiki/haus/ofen.md"])
+        self.assertEqual([e["target"] for e in st["events"] if e["kind"] == "tool"], ["wiki/dach.md", *["wiki/haus/ofen.md"] * 3], "zu sehen bleibt alles")
+        self.assertEqual(runs._from_events(self.home / "laeufe" / f"{st['id']}.jsonl", st["started"])["changed"], ["wiki/haus/ofen.md"])
+
     def test_answer_after_the_schema(self):
         self.script({"say": "Ich prüfe."}, {"answer": {"a": 7}})
         st = self.finished(schema=SCHEMA)

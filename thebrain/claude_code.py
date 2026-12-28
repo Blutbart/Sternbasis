@@ -31,6 +31,7 @@ DEFAULT_PATHS = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/
 LOGIN_SHELL = ("/bin/zsh", "-lc", "command -v claude")
 OUTPUT_MAX = 8 * 1024 * 1024
 PATH_KEYS = ("file_path", "path", "notebook_path")
+REFUSED = "<tool_use_error>"        # so beginnt die Antwort, wenn Claude Code einen Aufruf ablehnt, bevor er etwas tut
 TOOLS_READ = "Read,Glob,Grep"
 PERMISSIONS = {
     "lesen": ["--tools", TOOLS_READ, "--permission-mode", "manual"],
@@ -118,15 +119,19 @@ def _popen(path, cwd, args, popen, env=None):
 
 
 # Was Claude Code meldet → (Grund, Satz für den Menschen, vielleicht ein anderer für die NAS). Der Grund entscheidet, ob ein
-# späterer Versuch lohnt.
+# späterer Versuch lohnt, und ob die andere KI einspringen kann.
+_BUSY = "Claude ist gerade überlastet. Versuch es später noch einmal."
 _REASONS = (
     ("login", re.compile(r"/login|not logged in|invalid api key|oauth token|authentication_error", re.I),
      "Claude Code ist auf diesem Mac nicht angemeldet. Öffne das Programm Terminal, gib „claude“ ein und melde dich an.",
      "Claude Code ist auf der NAS nicht angemeldet, oder der Schlüssel ist abgelaufen. Wie du einen neuen einträgst, steht "
      "unter Einstellungen → KI."),
-    ("limit", re.compile(r"usage limit|hit your limit|limit reached|rate_limit", re.I),
+    # Kurz gebremst ist nicht leer: „Server is temporarily limiting requests (not your usage limit)“
+    ("busy", re.compile(r"temporarily limiting requests|not your usage limit", re.I), _BUSY),
+    # „You've hit your 5-hour limit · resets 3pm“, ebenso weekly, session, Opus oder monthly spend
+    ("limit", re.compile(r"usage limit|hit your (?:\S+ ){0,6}limit|out of (?:extra usage|usage credits)|limit reached|rate_limit", re.I),
      "Dein Claude-Kontingent ist gerade aufgebraucht."),
-    ("busy", re.compile(r"overloaded|\b529\b|\b50[0234]\b", re.I), "Claude ist gerade überlastet. Versuch es später noch einmal."),
+    ("busy", re.compile(r"overloaded|\b529\b|\b50[0234]\b", re.I), _BUSY),
     ("offline", re.compile(r"connection error|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|network", re.I),
      "Keine Verbindung zu Claude. Ist der Mac online?", "Keine Verbindung zu Claude. Ist die NAS online?"),
     ("turns", re.compile(r"maximum number of turns", re.I),
@@ -160,7 +165,8 @@ def run_json(path: str, cwd, prompt: str, args: list, timeout: float, popen=subp
         detail = short(err.decode("utf-8", errors="replace")) if err else ""
         raise AiError("Claude Code hat keine lesbare Antwort geliefert." + (f" ({detail})" if detail else ""))
     if data.get("is_error") or proc.returncode not in (0, None) and "structured_output" not in data:
-        raise AiError(explain(data.get("result") or "")[1])
+        reason, message = explain(data.get("result") or "")
+        raise AiError(message, reason)
     return data
 
 
@@ -241,6 +247,11 @@ def _rules_above(folder) -> list:
     return [f"{p}/{name}" for p in above for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**")]
 
 
+def _call(d: dict, field: str) -> dict:
+    """Die Kennung eines Aufrufs. An ihr hängt später sein Ergebnis."""
+    return {"call": d[field][:80]} if isinstance(d.get(field), str) and d[field] else {}
+
+
 def _target(inp) -> str:
     if not isinstance(inp, dict):
         return ""
@@ -259,7 +270,8 @@ def parse_event(line) -> list:
     {"kind": "init", "session", "mode", "model"}
     {"kind": "text", "text"}
     {"kind": "partial_start"} und {"kind": "partial", "text"}: derselbe Text, während er entsteht
-    {"kind": "tool", "name", "target"}
+    {"kind": "tool", "name", "target", "call"}
+    {"kind": "failed", "call"}: Dieser Aufruf wurde abgelehnt, bevor er etwas ändern konnte
     {"kind": "result", "session", "duration_ms", "cost", "text", "answer", "subtype", "error", "denials"}
     Unbekannte oder kaputte Zeilen werden übersprungen.
     """
@@ -293,17 +305,23 @@ def parse_event(line) -> list:
                 out.append({"kind": "text", "text": c["text"][:20000]})
             elif c.get("type") == "tool_use":
                 name = str(c.get("name") or "")[:80]
-                out.append({"kind": "tool", "name": name, "target": _target(c.get("input"))})
+                out.append({"kind": "tool", "name": name, "target": _target(c.get("input")), **_call(c, "id")})
         return out
+    if t == "user":
+        msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+        content = msg.get("content") if isinstance(msg.get("content"), list) else []
+        return [{"kind": "failed", **_call(c, "tool_use_id")} for c in content if isinstance(c, dict) and c.get("is_error") is True
+                and _call(c, "tool_use_id") and REFUSED in json.dumps(c.get("content"))]
     if t == "result":
-        denials = []
+        denials, failed = [], []
         for x in d.get("permission_denials") or []:
             if isinstance(x, dict):
                 name = str(x.get("tool_name") or "")[:80]
                 denials.append({"tool": name, "target": _target(x.get("tool_input"))})
+                failed += [{"kind": "failed", **_call(x, "tool_use_id")}] if _call(x, "tool_use_id") else []
         cost, answer = d.get("total_cost_usd"), d.get("structured_output")
         text = str(d.get("result") or "") or "; ".join(str(e) for e in d.get("errors") or [])
-        return [{"kind": "result", "session": str(d.get("session_id") or ""),
+        return [*failed, {"kind": "result", "session": str(d.get("session_id") or ""),
                  "duration_ms": d.get("duration_ms") if isinstance(d.get("duration_ms"), (int, float)) else None,
                  "cost": cost if isinstance(cost, (int, float)) else None,
                  "text": text[:50000], "answer": answer if isinstance(answer, dict) else None,

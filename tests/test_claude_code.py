@@ -212,7 +212,7 @@ class RunTests(unittest.TestCase):
         events = [e for line in running.proc.stdout for e in running.parse(line)]
         running.proc.wait()
         prozess.close_pipes(running.proc)
-        self.assertEqual([e["kind"] for e in events], ["init", "text", "tool", "text", "result"])
+        self.assertEqual([e["kind"] for e in events], ["init", "text", "tool", "text", "failed", "result"])
         e = self.entries()[0]
         self.assertEqual((e["stdin"], e["argv"]), ("Auftrag", ["-p", *claude_code.args("bearbeiten", protect=sperren.WRITE)]))
 
@@ -245,6 +245,23 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(res["denials"], [{"tool": "Write", "target": "/x"}])
         self.assertEqual((res["session"], res["duration_ms"], res["cost"], res["error"]), ("s", 5, 0.5, False))
         self.assertIsNone(res["answer"])
+
+    def test_a_refused_call(self):
+        """Nur wenn Claude Code selbst abgelehnt hat, ist sicher nichts geändert. So meldet es 2.1.358."""
+        def told(content, **more):
+            return claude_code.parse_event(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": content, **more}]}}))
+        no = "<tool_use_error>File has been modified since read.</tool_use_error>"
+        self.assertEqual(told(no, is_error=True), [{"kind": "failed", "call": "toolu_1"}])
+        self.assertEqual(told([{"type": "text", "text": no}], is_error=True), [{"kind": "failed", "call": "toolu_1"}])
+        self.assertEqual(told("EIO: i/o error, write", is_error=True), [], "vielleicht halb geschrieben")
+        self.assertEqual(told(no), [], "steht nur im Text einer Datei")
+        self.assertEqual(claude_code.parse_event('{"type": "user", "message": {"content": "Los."}}'), [])
+        call = {"type": "tool_use", "id": "toolu_1", "name": "Edit", "input": {"file_path": "/v/a.md"}}
+        self.assertEqual(claude_code.parse_event(json.dumps({"type": "assistant", "message": {"content": [call]}})),
+                         [{"kind": "tool", "name": "Edit", "target": "/v/a.md", "call": "toolu_1"}])
+        end = {"type": "result", "result": "ok", "permission_denials": [{"tool_name": "Write", "tool_use_id": "toolu_2", "tool_input": {"file_path": "/x"}}]}
+        self.assertEqual([(e["kind"], e.get("call")) for e in claude_code.parse_event(json.dumps(end))], [("failed", "toolu_2"), ("result", None)])
 
     def test_result_with_answer_or_errors(self):
         P = claude_code.parse_event
@@ -286,6 +303,13 @@ class ExplainTests(unittest.TestCase):
                 ("Invalid API key · Please run /login", "login", "Terminal"),
                 ("OAuth token has expired. Please obtain a new token", "login", "Terminal"),
                 ("You've hit your limit · resets 3pm (Europe/Berlin)", "limit", "resets 3pm"),
+                ("You've hit your 5-hour limit · resets 3:01am (UTC)", "limit", "resets 3:01am"),
+                ("You've hit your weekly limit · resets Oct 3, 5pm (Europe/Berlin)", "limit", "Kontingent"),
+                ("You've hit your session limit · resets 3pm (UTC)", "limit", "Kontingent"),
+                ("You've hit your Opus 4.8 limit · resets 3pm (UTC)", "limit", "Kontingent"),
+                ("You've hit your org's monthly spend limit", "limit", "Kontingent"),
+                ("You're out of extra usage · resets 3pm (UTC)", "limit", "Kontingent"),
+                ("API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited", "busy", "überlastet"),
                 ("Claude AI usage limit reached|1760000000", "limit", "Kontingent"),
                 ("API Error: 529 Overloaded", "busy", "überlastet"),
                 ("API Error: Connection error.", "offline", "Verbindung"),

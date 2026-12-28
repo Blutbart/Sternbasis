@@ -15,15 +15,24 @@ export const app = {
 
 export const isDevice = () => Boolean(app.info?.device); // iPhone oder iPad: ansehen und fragen, nichts ändern
 export const wording = (mac, nas) => (app.info?.ort === 'nas' ? nas : mac); // der Satz, der dort stimmt, wo der Kern läuft
-export const ai = () => app.info?.ki?.name ?? 'Claude'; // wer hier liest und schreibt: „Claude“ oder „ChatGPT“
+/** Wer im Brain liest und schreibt, mit 'ask' wer die Fragen beantwortet. Mit beiden Abos können das zwei verschiedene sein. */
+export const who = (use) => (use === 'ask' ? app.info?.ki?.fragen : app.info?.ki);
+export const ai = (use) => who(use)?.name ?? 'Claude';
 const NAMES = { claude: 'Claude', chatgpt: 'ChatGPT' };
 export const nameOf = (id) => NAMES[id] ?? 'Claude'; // Läufe von vor 1.4.0 nennen keine KI, damals gab es nur Claude
+export const FIRMS = { claude: 'Anthropic', chatgpt: 'OpenAI' };
+/** Das Kontingent der einen KI ist leer. Bevor die andere einspringt, steht da, wer die Seiten dann bekommt. */
+export const offer = (id) => `${nameOf(id)} kann einspringen. Was ${nameOf(id)} dafür liest, geht dann auch an ${FIRMS[id]}.`;
+/** Kennungen der eingerichteten KIs: eine oder beide */
+export const workers = () => (app.info.ki.beide ? Object.keys(NAMES) : [app.info.ki.id]);
+/** Skills und MCP-Server von allen, die hier arbeiten */
+export const loadTools = async (vault = app.vault) => (await Promise.all(workers().map((id) => get(`/api/skills?v=${encodeURIComponent(vault.id)}&ki=${id}`)))).flat();
 /** Wer gerade arbeitet. Nach dem Umstellen bringt die bisherige KI ihren Lauf noch zu Ende. */
 export const busyAi = () => {
   const run = app.runs.find(({ kind }) => kind !== 'frage') ?? app.runs[0];
   return run ? nameOf(run.ki) : ai();
 };
-export const named = (text) => text.replaceAll('Claude', ai()); // für feste Texte, die schon vor der Antwort des Kerns dastehen
+export const named = (text, use) => text.replaceAll('Claude', ai(use)); // für feste Texte, die schon vor der Antwort des Kerns dastehen
 export const isBrain = () => app.brain?.kind === 'brain'; // sonst „Ganzer Ordner“
 export const look = () => app.info.state.appearance;
 
@@ -108,6 +117,7 @@ export async function loadInfo() {
   const old = app.info;
   app.info = await get('/api/app');
   app.info.ki ??= { id: 'claude', name: 'Claude', programm: 'Claude Code', da: Boolean(app.info.claude) }; // auf der NAS läuft noch 1.3.0
+  app.info.ki.fragen ??= { ...app.info.ki }; // auf der NAS läuft noch 1.4.0
   if (app.info.version !== (version ??= app.info.version) && !unsent()) await new Promise(() => location.reload()); // dazu gehören andere Seiten
   if (old && isDevice()) app.info.state = old.state;
   choose(app.vault?.id ?? app.info.state.active_vault, app.brain?.id ?? app.info.state.active_brain);

@@ -3,6 +3,7 @@
 Steuerung über Umgebungsvariablen:
   FAKE_CLAUDE_MODE    json (Standard) | stream | script | error | hang | stream_hang | garbage
   FAKE_CLAUDE_SCRIPT  Schritte für den Modus script als JSON-Liste, siehe play()
+  FAKE_CLAUDE_ERROR   Meldung im Modus error (Standard „Nicht angemeldet.“)
   FAKE_CLAUDE_OUTPUT  JSON für "structured_output" (Modus json)
   FAKE_CLAUDE_LOG     Datei: Befehlszeile, Standardeingabe, Ordner und ob THEBRAIN_TOKEN gesetzt ist (JSON)
   FAKE_CLAUDE_HOLD_FD Dateinummer, die ein Kindprozess offen hält (zum Prüfen, ob die Gruppe beendet wurde)
@@ -38,13 +39,22 @@ def say(text):
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
 
 
+CALLS = []
+
+
 def tool(name, **inp):
-    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": inp}]}})
+    CALLS.append(f"toolu_{len(CALLS)}")
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": CALLS[-1], "name": name, "input": inp}]}})
+
+
+def result(text, **more):
+    emit({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": CALLS[-1], "content": text, **more}]}})
 
 
 def play(steps, session, mode):
     """Spielt einen Lauf ab. Schritte: {"say": Text}, {"say_part": Text}, {"read": Pfad}, {"search": Muster},
-    {"write": [Pfad, Inhalt]} (ändert die Datei wirklich), {"rm": Pfad}, {"answer": Objekt}, {"hang": true},
+    {"write": [Pfad, Inhalt]} (ändert die Datei wirklich), {"refused": Pfad} (will ändern und darf nicht),
+    {"hand": [Pfad, Inhalt]} (ein Mensch ändert die Datei), {"rm": Pfad}, {"answer": Objekt}, {"hang": true},
     {"fail": [subtype, Text]}. Ohne answer/fail endet der Lauf mit dem letzten Text als Ergebnis."""
     emit({"type": "system", "subtype": "init", "session_id": session, "permissionMode": mode, "model": "claude-test"})
     last, answer = "", None
@@ -68,6 +78,13 @@ def play(steps, session, mode):
             with open(path, "w", encoding="utf-8") as f:   # vor der Meldung: Wer auf sie wartet, findet die Datei schon geändert
                 f.write(content)
             tool(name, file_path=os.path.abspath(path))
+            result("The file has been updated successfully.")
+        elif "refused" in s:
+            tool("Edit", file_path=os.path.abspath(s["refused"]))
+            result("<tool_use_error>String to replace not found in file.</tool_use_error>", is_error=True)
+        elif "hand" in s:
+            with open(s["hand"][0], "w", encoding="utf-8") as f:
+                f.write(s["hand"][1])
         elif "rm" in s:
             os.unlink(s["rm"])
         elif "answer" in s:
@@ -115,7 +132,7 @@ def main():
         return 0
     if mode == "error":
         sys.stderr.write("Absichtlicher Fehler\n")
-        print(json.dumps({"type": "result", "is_error": True, "result": "Nicht angemeldet."}))
+        print(json.dumps({"type": "result", "is_error": True, "result": os.environ.get("FAKE_CLAUDE_ERROR", "Nicht angemeldet.")}))
         return 1
     if mode == "garbage":
         print("kein json")

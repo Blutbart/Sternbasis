@@ -3,7 +3,7 @@ import { $, $$, ApiError, ago, api, basename, button, busy, copy, diffView, get,
 import { colorOf, dot, paintLinks, workOn } from './bereich.js';
 import { openMenu } from './app.js';
 import { openFind, patterns } from './finden.js';
-import { ai, app, areaHref, draft, fileUrl, go, inVault, isDevice, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
+import { ai, app, areaHref, draft, fileUrl, go, inVault, isDevice, nameOf, offer, originalHref, pageHref, remember, remembered, toggle } from './zustand.js';
 
 const IMAGES = /\.(png|jpe?g|gif|webp|avif|heic)$/i;
 const HOMES = { core: ['#/', 'Kern des Brains', 'var(--kern)'], source: ['#/quellen', 'Quellen', 'var(--quelle)'], archive: ['#/archiv', 'Archiv', 'var(--b-rest)'],
@@ -135,17 +135,21 @@ export async function openPage(room, { rest: id, query, alive }) {
         button('Abbrechen', () => setForm(null), { kind: 'text' })));
   }
 
-  async function propose(kids) {
-    const job = `job-${Math.random().toString(36).slice(2)}`;
-    proposal = { job };
+  /** helper: Kennung der KI, die diesmal einspringt. */
+  async function propose(kids, helper) {
+    const job = `job-${Math.random().toString(36).slice(2)}`, name = helper ? nameOf(helper) : ai();
+    proposal = { job, name };
     draw();
     try {
-      proposal = { ...(await post(inVault('corrections/propose'), { id, kids, job })), kids };
+      proposal = { ...(await post(inVault('corrections/propose'), { id, kids, job, helper })), kids, name };
     } catch (error) {
-      proposal = null;
-      if (alive()) notify(error.message);
+      proposal = error.hilfe ? { problem: error.message, hilfe: error.hilfe, kids } : null;
+      if (alive() && !proposal) notify(error.message);
     }
-    if (alive()) draw();
+    if (!alive()) return;
+    draw();
+    // Der gedrückte Knopf ist weg. Die Tastatur steht dann über dem Angebot und nicht darauf: Zugestimmt wird mit Absicht.
+    if (proposal?.hilfe && document.activeElement === document.body) $('.korrektur h2', below).focus({ preventScroll: true });
   }
 
   function proposalView() {
@@ -153,15 +157,20 @@ export async function openPage(room, { rest: id, query, alive }) {
       proposal = null;
       draw();
     };
+    const { name, hilfe } = proposal;
+    if (hilfe) {
+      return h('section.korrektur', h('h2', { tabindex: '-1' }, 'Noch kein Vorschlag'), h('p.hinweis', { role: 'alert' }, proposal.problem), h('p', offer(hilfe)),
+        h('div.reihe', button(`${nameOf(hilfe)} fragen`, () => propose(proposal.kids, hilfe)), button('Zurück', back, { kind: 'still' })));
+    }
     if (proposal.job) {
-      return h('section.korrektur', h('h2', `${ai()} schreibt einen Vorschlag`), h('p.leise.arbeitet', 'Das dauert meist unter einer Minute. An der Seite ändert sich noch nichts.'),
+      return h('section.korrektur', h('h2', `${name} schreibt einen Vorschlag`), h('p.leise.arbeitet', 'Das dauert meist unter einer Minute. An der Seite ändert sich noch nichts.'),
         h('div.reihe', button('Abbrechen', () => post(`/api/jobs/${proposal.job}/stop`), { kind: 'still' })));
     }
     const missed = proposal.nicht_umgesetzt.map((x) => h('p.hinweis', x.grund));
     if (!proposal.id) {
-      return h('section.korrektur', h('h2', `${ai()} würde nichts ändern`), h('p', proposal.hinweis || 'Auf der Seite steht es schon so.'), missed, h('div.reihe', button('Zurück', back, { kind: 'still' })));
+      return h('section.korrektur', h('h2', `${name} würde nichts ändern`), h('p', proposal.hinweis || 'Auf der Seite steht es schon so.'), missed, h('div.reihe', button('Zurück', back, { kind: 'still' })));
     }
-    return h('section.korrektur', h('h2', `Vorschlag von ${ai()}`), proposal.hinweis && h('p', proposal.hinweis), diffView(proposal.diff), missed,
+    return h('section.korrektur', h('h2', `Vorschlag von ${name}`), proposal.hinweis && h('p', proposal.hinweis), diffView(proposal.diff), missed,
       h('div.reihe', button('Übernehmen', async () => {
         const undo = inVault('undo'), done = await post(inVault('corrections/accept'), { id: proposal.id });
         proposal = null;

@@ -82,6 +82,7 @@ class ChoiceTests(ApiBase):
             (ASK, V + "/questions", other + "/questions"),
             ((get, "/api/questions/{id}"), f"/api/questions/{question}"),
             (("POST", "/api/questions/{id}/stop"), f"/api/questions/{question}/stop"),
+            (("POST", "/api/questions/{id}/takeover"), f"/api/questions/{question}/takeover"),
         ]
 
     def test_locked_brain(self):

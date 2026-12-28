@@ -48,7 +48,7 @@ export async function openSearch(room, { query, alive }) {
     count.textContent = !found.length ? 'Nichts gefunden.'
       : found[0].nah ? 'Keine Seite enthält alle Wörter. Das kommt am nächsten:' : plural(found.length, 'Treffer', 'Treffer');
     show(list, h('ul.liste', found.map(hit)),
-      h('ul.liste.befehle', h('li', h('a', { href: `#/fragen?q=${encodeURIComponent(words)}` }, `${ai()} fragen: `, h('q', words)))));
+      h('ul.liste.befehle', h('li', h('a', { href: `#/fragen?q=${encodeURIComponent(words)}` }, `${ai('ask')} fragen: `, h('q', words)))));
     app.stage.look('points', { points: found.map((f) => app.scene.byId.get(f.id)).filter(Boolean) });
     return null;
   }

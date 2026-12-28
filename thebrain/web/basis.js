@@ -140,9 +140,10 @@ export async function busy(node, work) {
 
 // --- Kern ----------------------------------------------------------------------------------------------------------
 export class ApiError extends Error {
-  constructor(message, status) {
+  /** hilfe: Kennung der KI, die einspringen kann, weil das Kontingent der anderen leer ist */
+  constructor(message, status, hilfe) {
     super(message);
-    this.status = status;
+    Object.assign(this, { status, hilfe });
   }
 }
 
@@ -164,7 +165,7 @@ export async function api(method, path, body, { signal } = {}) {
       : 'Keine Antwort. Läuft Sternbasis, und seid ihr im selben Netz?', 0);
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(data.error || 'Das hat nicht geklappt.', response.status);
+  if (!response.ok) throw new ApiError(data.error || 'Das hat nicht geklappt.', response.status, data.hilfe);
   return data;
 }
 
