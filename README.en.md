@@ -20,13 +20,14 @@ Your knowledge as a space station. Sternbasis (German for "starbase") is a Mac a
 
 ## What it does
 
-- **View and read:** areas, pages and their links on the station or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
+- **View and read:** areas, pages and their links on the station, in the brain or as a list. Search also finds text in PDFs, photos and scans, plus other word forms, parts of words and typos.
+- **Two worlds:** one button switches between the space station and an artificial brain with a glowing city on it. There, every page is a building, and up close its title hangs on the wall as an advertisement.
 - **Claude or ChatGPT:** you choose who works in your brain and can switch at any time. With two subscriptions, one AI answers your questions and the other looks after your brain. When one reaches its usage limit, the other can take over if you say so. The app protects originals and rules the same way with both.
 - **Ask your brain:** the AI reads only in your brain and names the pages that hold the answer. One click adds a good answer to the brain.
 - **Rules:** twelve sentences that guide the AI in every session. The app checks that it finds them and that they do not contradict each other.
 - **Weekly run:** the AI reviews old pages, works in new material, resolves contradictions and asks when it is stuck. The app makes a backup first, checks the result and can undo everything.
 - **Events:** six short flights explain what rules, the weekly run, backups, skills and MCP servers are, one by one or as one long journey. A calm voice can read them aloud (in German). In daily use, short scenes show when something really happens. You can skip them or turn them off.
-- **Time travel:** the station grows from its first page to today.
+- **Time travel:** station and brain grow from their first page to today.
 - **iPhone and iPad:** read and ask from there as well, on your home network. You choose which brains a device can see.
 - **On your NAS:** optionally the core runs in Docker on your NAS, so iPhone, iPad and the weekly run work without a running Mac. The guide is in German: [nas/README.md](nas/README.md).
 
@@ -108,7 +109,7 @@ python3 -m thebrain serve --open                     # interface in the browser
 
 ## Development
 
-The core uses only the Python standard library. The interface is JavaScript and WebGL 2 without third-party libraries and without a build step, the macOS shell is a single Swift file (`mac/Sources/main.swift`).
+The core uses only the Python standard library. The interface is JavaScript and WebGL 2 without third-party libraries and without a build step, the macOS shell is a single Swift file (`mac/Sources/main.swift`). The tools that built the station and the shape of the brain are in `werkzeuge/`.
 
 Tests: `python3 -m unittest discover -s tests -v`
 
@@ -116,7 +117,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report bugs, suggest ideas and
 
 ## License
 
-Sternbasis is free software under the [MIT License](LICENSE). The app bundle also contains a Python runtime with its own free licenses, see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
+Sternbasis is free software under the [MIT License](LICENSE). The folds of the brain are derived from freely available scans of the Amsterdam Open MRI Collection (CC0). The app bundle also contains a Python runtime with its own free licenses, see [DRITTANBIETER.md](DRITTANBIETER.md) (third-party notices).
 
 ## Support
 

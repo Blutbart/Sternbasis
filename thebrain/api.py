@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 from urllib.parse import quote, unquote
 
-from . import (__version__, backup, brains, care, claude_code, comments, config, einarbeiten, einlesen, ki, laufwerk, ort, pdftext,
+from . import (__version__, backup, brains, care, comments, config, einarbeiten, einlesen, ki, laufwerk, ort, pdftext,
                pflege, prozess, runs, schluessel, settings, state, trash, vaultwrite, vorschlag, woerter)
 from .auszug import extract, plain, plain_start
 from .graph import LinkIndex
@@ -271,8 +271,7 @@ def app_view(c: Call) -> dict:
     if c.services.nas:      # Der Mac antwortet nur selbst, wenn die NAS gerade weg ist.
         out.update(notstand=_oldest_read(c, vaults), nas_grund=c.services.nas.refused)
     if not c.device:
-        out.update(settings=settings.load(c.home), trash=c.services.trash is not None,
-                   claude=claude_code.known(c.home))    # fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
+        out.update(settings=settings.load(c.home), trash=c.services.trash is not None)
         if ort.on_nas():
             out.update(ruht=pflege.resting(c.home))
             if "claude" in ki.in_use(out["settings"]):     # ChatGPT meldet sich ohne Schlüssel an

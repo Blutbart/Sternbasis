@@ -121,9 +121,9 @@ function appearance(box) {
   const now = look();
   show(box, choice('Farben', 'farben', [['system', 'Wie der Mac'], ['light', 'Hell'], ['dark', 'Dunkel']], now.theme, (theme) => changeLook({ theme })),
     choice('Schrift beim Lesen', 'schrift', [['small', 'Klein'], ['medium', 'Mittel'], ['large', 'Groß']], now.reading, (reading) => changeLook({ reading })),
-    choice('Startansicht', 'ansicht', [['station', 'Station'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
-    tick('Namen an der Station zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur die Station, praktisch, wenn jemand mitschaut.'),
-    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Die Station steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'),
+    choice('Startansicht', 'ansicht', [['station', 'Station'], ['gehirn', 'Gehirn'], ['liste', 'Liste']], app.info.state.view, (view) => setView(view)),
+    tick('Namen im Bild zeigen', now.names, (names) => changeLook({ names }), 'Betrifft die Namen deiner Bereiche. Ohne sie siehst du nur das Bild, praktisch, wenn jemand mitschaut.'),
+    tick('Bewegung', now.motion, (motion) => changeLook({ motion }), 'Aus: Das Bild steht still, Wechsel gehen ohne Kamerafahrt. „Bewegung reduzieren“ in den Systemeinstellungen gilt immer.'),
     tick('Kurze Szenen im Alltag', now.scenes, (scenes) => changeLook({ scenes }), 'Geschieht etwas, siehst du es draußen an der Station: Beim Wochenlauf fliegt der Wartungstrupp aus, eine geänderte Regel wird neu geschmiedet. Ohne Bewegung gibt es auch keine Szenen.'),
     tick('Geräusche', now.sound, (sound) => changeLook({ sound }), 'Leise Klänge zu Ereignissen und Szenen: Triebwerke, Funken, das Summen der Station.'),
     tick('Vorlesen', now.voice, (voice) => changeLook({ voice }), 'Der Lotse spricht seine Texte auf der großen Reise und in den Ereignissen selbst, mit einer KI-Stimme. Alles liegt fertig in der App, ins Internet geht dafür nichts.'));

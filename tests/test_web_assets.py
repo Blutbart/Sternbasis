@@ -80,6 +80,9 @@ class PageTests(unittest.TestCase):
             self.assertIn(name, ids)
 
 
+SHADERS = ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js", "gehirnshader.js")   # dort stehen Programme für die Grafikkarte
+
+
 class ModuleTests(unittest.TestCase):
     """Ohne Bauschritt meldet niemand einen Tippfehler in einem Import. Das übernehmen diese Prüfungen."""
 
@@ -103,14 +106,14 @@ class ModuleTests(unittest.TestCase):
                 exported = self.EXPORT.findall(JS[source])
                 for one in names:
                     self.assertIn(one, exported, f"{name} aus {source}")
-                    self.assertRegex(code, rf"(?<![\w$.'-]){re.escape(one)}(?![\w$])", f"{name}: {one} aus {source} ist ungenutzt")
+                    self.assertRegex(code, rf"(?<![\w$.'])(?<!\w-){re.escape(one)}(?![\w$])", f"{name}: {one} aus {source} ist ungenutzt")
 
     def test_what_another_module_offers_is_imported(self):
         """Ein vergessener Import fällt sonst erst auf, wenn jemand genau diese Stelle öffnet."""
         offered = {one for text in JS.values() for one in self.EXPORT.findall(text)}
-        for name in JS.keys() - {"shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"}:   # dort stehen Programme für die Grafikkarte
+        for name in JS.keys() - set(SHADERS):
             code = self.IMPORT.sub("", without_comments(name))
-            called = set(re.findall(r"(?<![\w$.'/-])(\$?\$?\w*)\(", code)) & offered
+            called = set(re.findall(r"(?<![\w$.'/])(?<!\w-)(\$?\$?\w*)\(", code)) & offered
             for one in called - {n for _, names in self.imports(name) for n in names}:
                 word = re.escape(one)
                 own = rf"\b(?:const|let|function\*?|class) {word}(?![\w$])|[({{\[,]\s*{word}\s*[,)}}\]=]|^\s*{word}\([^()]*\) \{{$"
@@ -118,7 +121,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_flat_values_between_the_shaders(self):
         """Safari und das Fenster der App rechnen dafür vor jedem Zeichnen die Reihenfolge der Ecken um. Das bremst."""
-        for name in ("shader.js", "stationshader.js", "wuerfelshader.js", "effektshader.js", "optik.js"):
+        for name in SHADERS:
             self.assertNotRegex(JS[name], r"\bflat\b")
 
     def test_every_module_and_export_is_used(self):
@@ -167,8 +170,7 @@ class ModuleTests(unittest.TestCase):
             self.assertTrue(fits, f"{name}: {method} {path}")
             met.update((r.method, r.path) for r in fits[:1])
         self.assertEqual({(r.method, r.path) for r in api.ROUTES} - met,
-                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest"),        # fragt nur die Mac-App selbst (vermittler.py, leitung.py)
-                          ("POST", "/api/claude/check"), ("POST", "/api/claude/try")})      # fragt nur ein Fenster mit den Seiten von 1.3.0
+                         {("POST", "/api/v/{vid}/where"), ("PUT", "/api/care/rest")})       # fragt nur die Mac-App selbst (vermittler.py, leitung.py)
 
 
 class SafetyTests(unittest.TestCase):

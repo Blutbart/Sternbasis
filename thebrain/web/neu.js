@@ -178,5 +178,8 @@ function openBrainForm(room, { alive }) {
   app.stage.look('new');
   split();
   name.focus({ preventScroll: true });
-  return { leave: folder.leave };
+  return { leave: folder.leave, changed() { // neu eingelesen oder in die andere Welt gewechselt
+    app.stage.look('new');
+    app.stage.preview(sketch.areas, sketch.region);
+  } };
 }

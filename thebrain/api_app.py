@@ -30,7 +30,6 @@ def _asked(c: Call):
     return ki.ALL[wanted] if wanted else ki.chosen(c.home)
 
 
-@route("POST", "/api/claude/check")     # so fragt ein Fenster, das noch die Seiten von 1.3.0 zeigt. Fällt mit 1.5.0 weg
 @route("POST", "/api/ki/check")
 def ki_check(c: Call) -> dict:
     """Body: {"ki"?}. Liegt das Programm bereit, welche Version ist es, ist es angemeldet (None = nicht zu ermitteln)?
@@ -50,7 +49,6 @@ def ki_check(c: Call) -> dict:
     return {**out, "angemeldet": ai.signed_in(c.home, path)}
 
 
-@route("POST", "/api/claude/try")
 @route("POST", "/api/ki/try")
 def ki_try(c: Call) -> dict:
     """Body: {"ki"?}. Stellt der KI eine winzige Frage und meldet, ob eine Antwort kam."""

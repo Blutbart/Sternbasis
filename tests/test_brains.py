@@ -124,6 +124,12 @@ class ViewTests(unittest.TestCase):
         self.assertEqual((rows["a/x"][4], rows["a/y"][4]), (DAY(2029, 8, 8), DAY(2029, 9, 9)))
         self.assertEqual(rows["a/z"][4], brains.day_of(MTIME))      # unsinniges Datum zählt nicht
 
+    def test_words(self):
+        rows = self.v["pages"] + self.v["core"] + self.v["sources"]
+        self.assertEqual({len(r) for r in rows}, {8})
+        files = {"a/x.md": "Das sind genau fünf Wörter.\n", "a/leer.md": ""}
+        self.assertEqual({r[0]: r[7] for r in build(files)[0]["views"]["*"]["pages"]}, {"a/x": 5, "a/leer": 0})
+
     def test_links(self):
         rows = self.v["pages"] + self.v["core"] + self.v["sources"]
         got = {frozenset((rows[a][1], rows[b][1])) for a, b in zip(self.v["links"][::2], self.v["links"][1::2])}

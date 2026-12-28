@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import load_registry, write_json
 
-VIEWS = ("station", "liste")
+VIEWS = ("station", "gehirn", "liste")
 # der erste Wert ist der Standard
 CHOICES = {"theme": ("system", "light", "dark"), "reading": ("medium", "small", "large")}
 SWITCHES = {"motion": True, "names": True, "sound": False, "voice": False, "scenes": True}

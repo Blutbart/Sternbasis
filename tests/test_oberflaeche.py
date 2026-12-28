@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests import test_codex
+from tests import gehirnform, test_codex
 from tests.helpers import make_vault
 from tests.test_arbeit import answer
 from tests.test_claude_code import FakeEnv
@@ -39,11 +39,11 @@ class WindowBase(ServerBase):
             (cls.web / file.name).write_bytes(file.read_bytes())
 
     def window(self, code: str, hash: str = "", mac: bool = False, before: str = "", stage: bool = False,
-               device: bool = False):
+               device: bool = False, touch: bool = False):
         """Startet die App bei hash und führt code darin aus. Liefert, was code zurückgibt. mac: im Fenster der Mac-App,
         before: läuft, sobald die Bausteine geladen sind, noch vor der ersten Antwort des Kerns. stage: mit Station statt Liste,
-        device: als wäre es ein gekoppeltes iPhone."""
-        start = {"port": self.c.port, "cookie": f"tb_{self.c.port}={TOKEN}", "hash": hash, "stage": stage, "device": device}
+        device: als wäre es ein gekoppeltes iPhone, touch: mit dem Finger bedient."""
+        start = {"port": self.c.port, "cookie": f"tb_{self.c.port}={TOKEN}", "hash": hash, "stage": stage, "device": device, "touch": touch}
         script = self.web / "ablauf.mjs"
         script.write_text(f"""import {{ $, $$, beat, goTo, hold, key, press, quiet, start, text, type, until }} from './fenster.mjs';
 const told = [];
@@ -622,6 +622,300 @@ await quiet();
           film(2);
           return [seen, list(), card.pictures - before];""", stage=True)
         self.assertEqual(out, [[False, True], True, 0])
+
+
+class TwoWorldTests(WindowBase):
+    """Station und Gehirn: hin und her, mit einer Grafikkarte je Welt, die nur mitzählt."""
+    HERE = """const clock = performance.now.bind(performance);
+performance.now = () => 8 * clock(); // die Zeit läuft hier achtmal so schnell
+const world = () => ['alsliste', 'imgehirn'].filter((name) => document.body.classList.contains(name)).join(), cards = [$('#buehne').card, $('#gehirn').card];
+const landed = () => until(() => !$('#wechsel'), 'Der Wechsel ist zu Ende');
+const turn = async () => { $('#weltknopf').click(); await quiet(); await landed(); await quiet(); };
+const drawn = async () => { const before = cards.map((card) => card.pictures); await new Promise((done) => { setTimeout(done, 60); }); return cards.map((card, i) => card.pictures > before[i]); };
+"""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        gehirnform.write(cls.web / "gehirn", packed=False)
+
+    def world(self, code, hash="", **more):
+        return self.window(self.HERE + code, hash, stage=True, **more)
+
+    def view(self):
+        return state.load(self.home).get("view")
+
+    def test_there_and_back_again(self):
+        out = self.world("""const names = () => [$('#weltknopf').title, $('#orte a').textContent, $('#reglerlinks').textContent, $('#glas').getAttribute('aria-label')], seen = [world(), names(), asked.some((a) => a.includes('/gehirn/'))];
+          await turn();
+          seen.push(world(), names(), await drawn());
+          await turn();
+          return [...seen, world(), names(), await drawn(), asked.filter((a) => a.includes('/gehirn/')).length, text('#meldung')];""")
+        station = ["Zum Gehirn wechseln", "Station", "Hülle", "Von der Hülle zu den Leitungen überblenden"]
+        self.assertEqual(out[:3], ["", station, False], "geladen wird das Gehirn erst, wenn es jemand sehen will")
+        self.assertEqual(out[3:6], ["imgehirn", ["Zur Station wechseln", "Gehirn", "Gehirn", "Vom ganzen Gehirn bis auf die Straße heranfahren"], [False, True]], "gezeichnet wird nur, was zu sehen ist")
+        self.assertEqual(out[6:], ["", station, [True, False], 2, ""])
+        self.assertEqual(self.view(), "station")
+
+    def test_the_choice_is_kept(self):
+        self.world("await turn();")
+        self.assertEqual(self.view(), "gehirn")
+        self.assertEqual(self.world("return [world(), asked.some((a) => a.includes('station-'))];")[0], "imgehirn")
+        self.assertEqual(self.world("return world();", device=True), "", "iPhone und iPad beginnen mit der Station")
+
+    def test_every_place_works_in_the_brain(self):
+        out = self.world("""const seen = {};
+          await turn();
+          for (const place of ['alle', 'bereich/haus', 'quellen', 'originale', 'archiv', 'seite/Haus/wiki/dach', 'suche/dach', 'fragen', 'regeln', 'pflege', 'eingang', 'neu', 'einstellungen', 'hilfe', '']) {
+            await goTo(`#/${place}`);
+            seen[place] = [world(), text('#meldung')];
+          }
+          return seen;""")
+        self.assertEqual({place: said for place, said in out.items() if said != ["imgehirn", ""]}, {})
+
+    def test_quick_changes_end_with_the_last_one(self):
+        out = self.world("""for (const view of ['gehirn', 'station', 'gehirn', 'liste', 'station', 'gehirn']) TheBrain.setView(view);
+          await quiet();
+          await landed();
+          await quiet();
+          const seen = [world(), await drawn()];
+          for (const view of ['liste', 'gehirn', 'station']) { TheBrain.setView(view); await new Promise((done) => { setTimeout(done, 40); }); }
+          await quiet();
+          await landed();
+          return [...seen, world(), await drawn(), text('#meldung'), $$('#wechsel').length];""")
+        self.assertEqual(out, ["imgehirn", [False, True], "", [True, False], "", 0])
+        self.assertEqual(self.view(), "station")
+
+    def test_an_overtaken_world_does_not_come_back(self):
+        """Das Gehirn lädt noch, da ist schon wieder die Station gewählt. Ist es endlich da, bleibt es verborgen und schläft."""
+        out = self.world("""const gate = hold(/gehirn\\/form\\.bin/);
+          TheBrain.setView('gehirn');
+          await until(() => gate.seen);
+          TheBrain.setView('station');
+          await until(() => !cards[0].gone);
+          gate.release();
+          await quiet();
+          await landed();
+          await until(() => cards[1].gone, 'Das Gehirn schläft');
+          return [world(), cards.map((card) => card.gone), $$('#wechsel').length, text('#meldung')];""", touch=True)
+        self.assertEqual(out, ["", [False, True], 0, ""])
+        self.assertEqual(self.view(), "station")
+
+    def test_the_menu_may_answer_before_the_app_is_ready(self):
+        """Das Menü der Mac-App geht schon, während die Oberfläche noch lädt."""
+        out = self.world("""await until(() => world() === 'imgehirn');
+          await landed();
+          return [document.body.className.includes('offen'), text('#meldung')];""", before="setTimeout(() => TheBrain.setView('gehirn'));")
+        self.assertEqual(out, [False, ""])
+        self.assertEqual(self.view(), "gehirn")
+
+    def test_a_station_never_drawn_can_be_left(self):
+        """Das Fenster war beim Start verdeckt: Dann hat die Station noch nie ein Bild gezeichnet."""
+        out = self.world("""document.hidden = false;
+          await turn();
+          return [world(), text('#meldung')];""", before="document.hidden = true;")
+        self.assertEqual(out, ["imgehirn", ""])
+
+    def test_the_lights_never_stay_on_top(self):
+        """Der Flug der Lichter wartet auf die Bilder der Station. Wer in dieser Zeit weiterwechselt, wird sie trotzdem los."""
+        state.save(self.home, {"view": "gehirn"})
+        out = self.world("""const gate = hold(/sternenbasis/), seen = [];
+          TheBrain.setView('station');
+          await until(() => world() === '' && $('#wechsel'));
+          for (const view of ['liste', 'gehirn']) {
+            TheBrain.setView(view);
+            await until(() => world() === { liste: 'alsliste', gehirn: 'imgehirn' }[view]);
+            await landed();
+            seen.push($$('#wechsel').length);
+          }
+          return [gate.seen > 0, seen];""")
+        self.assertEqual(out, [True, [0, 0]])
+
+    def test_switching_ends_the_time_travel(self):
+        out = self.world("""const numbers = () => $$('#viertel .viertel span').map((node) => node.textContent), told = () => $$('#viertel .viertel').map((node) => node.getAttribute('aria-label')), seen = [];
+          await turn();
+          seen.push(numbers().some((text) => text.includes(' von ')));
+          $('#zeitknopf').click();
+          await until(() => numbers().some((text) => text.includes(' von ')));
+          seen.push(told()[0].includes(' von '));
+          await turn();
+          seen.push(document.body.classList.contains('zeitreise'), $('#zeit').hidden);
+          await turn();
+          return [...seen, numbers().some((text) => text.includes(' von ')), told()[0].includes(' von ')];""")
+        self.assertEqual(out, [False, True, False, True, False, False], "beide Welten zeigen danach heute")
+
+    def test_the_other_world_shows_the_open_place(self):
+        out = self.world("""const level = () => Number($('#glas').value), deep = () => until(() => level() > 40, 'vor dem Haus'), high = () => until(() => level() < 3, 'das ganze Gehirn');
+          await turn();
+          await goTo('#/seite/Haus/wiki/dach');
+          await deep();
+          await turn();
+          await goTo('#/fragen');
+          await turn();
+          await high();
+          await turn();
+          await goTo('#/seite/Haus/wiki/dach');
+          await turn();
+          await deep();
+          return [world(), text('#meldung')];""")
+        self.assertEqual(out, ["imgehirn", ""])
+
+    def test_the_draft_of_a_new_brain_stays_in_sight(self):
+        """Im Formular für ein neues Brain steht kein Schild. Das bleibt so, wenn der Ordner neu eingelesen wird."""
+        out = self.world("""const signs = () => $$('#viertel .viertel').length, views = () => asked.filter((a) => a.includes('/brain?')).length, seen = [];
+          await turn();
+          seen.push(signs() > 0);
+          await goTo('#/neu');
+          seen.push(signs());
+          const before = views();
+          await (await import('./app.js')).reload();
+          await quiet();
+          seen.push(views() > before, signs());
+          await goTo('#/');
+          return [...seen, signs() > 0];""")
+        self.assertEqual(out, [True, 0, True, 0, True])
+
+    def test_reading_the_folder_again_leaves_the_camera_alone(self):
+        """Wer von einer Seite wegfährt, bleibt dort, auch wenn sich im Ordner etwas ändert."""
+        out = self.world("""const level = () => Number($('#glas').value), rest = async () => { let old = -1; await until(async () => { const now = level(); await new Promise((done) => { setTimeout(done, 80); }); const same = now === old && now === level(); old = now; return same; }); };
+          await turn();
+          await goTo('#/seite/Haus/wiki/dach');
+          await until(() => level() > 40);
+          await rest();
+          const near = level();
+          for (let i = 0; i < 8; i++) $('#gehirn').dispatchEvent(new Event('wheel', { deltaY: 60, deltaMode: 0, clientX: 300, clientY: 400, preventDefault() {} }));
+          await until(() => level() < near - 8);
+          await rest();
+          const away = level();
+          await (await import('./app.js')).reload();
+          await quiet();
+          await new Promise((done) => { setTimeout(done, 300); });
+          await rest();
+          return [near - away > 8, Math.abs(level() - away) < 2];""")
+        self.assertEqual(out, [True, True])
+
+    def test_choosing_the_brain_ends_an_event(self):
+        out = self.world("""TheBrain.go('#/ereignis/wuerfel');
+          await until(() => $('#ereignis'));
+          TheBrain.setView('gehirn');
+          await until(() => !$('#ereignis') && world() === 'imgehirn');
+          await landed();
+          await quiet();
+          return [world(), location.hash, document.body.classList.contains('ereignis')];""")
+        self.assertEqual(out, ["imgehirn", "#/", False])
+
+    def test_leaving_an_event_while_the_station_still_loads(self):
+        state.save(self.home, {"view": "gehirn"})
+        out = self.world("""const gate = hold(/sternenbasis/);
+          TheBrain.go('#/ereignis/wuerfel');
+          await until(() => gate.seen);
+          TheBrain.go('#/fragen');
+          await until(() => location.hash === '#/fragen');
+          gate.release();
+          await quiet();
+          await until(() => world() === 'imgehirn');
+          await landed();
+          await quiet();
+          return [world(), $$('#ereignis').length];""")
+        self.assertEqual(out, ["imgehirn", 0])
+
+    def test_a_slow_card_still_wakes_up(self):
+        """Meldet sich die Grafikkarte erst nach der Wartezeit zurück, gilt die Welt danach nicht mehr als schlafend."""
+        out = self.world("""const { createNap } = await import('./wechsel.js'), real = setTimeout, seen = [], canvas = $('#gehirn'), nap = createNap(canvas), tool = canvas.card.gl.getExtension('WEBGL_lose_context'), wake = tool.restoreContext;
+          nap.sleep(0);
+          await until(() => canvas.card.gone);
+          tool.restoreContext = () => null;
+          globalThis.setTimeout = (run, wait) => real(run, wait === 4000 ? 30 : wait);
+          seen.push(await nap.rouse());
+          tool.restoreContext = wake;
+          wake();
+          await until(() => !canvas.card.gone);
+          return [...seen, nap.asleep, await nap.rouse()];""")
+        self.assertEqual(out, [False, False, True])
+
+    def test_an_event_plays_at_the_station_and_returns(self):
+        out = self.world("""await turn();
+          TheBrain.go('#/ereignis/wuerfel');
+          await until(() => $('#ereignis'));
+          const seen = [world()];
+          key('Escape');
+          await until(() => !$('#ereignis') && world() === 'imgehirn');
+          await landed();
+          return [...seen, world(), location.hash, text('#meldung')];""")
+        self.assertEqual(out, ["", "imgehirn", "#/", ""])
+        self.assertEqual(self.view(), "gehirn", "gewählt bleibt das Gehirn")
+
+    def test_choosing_the_station_during_an_event_counts(self):
+        out = self.world("""await turn();
+          TheBrain.go('#/ereignis/wuerfel');
+          await until(() => $('#ereignis'));
+          await TheBrain.setView('station');
+          key('Escape');
+          await until(() => !$('#ereignis'));
+          await quiet();
+          return world();""")
+        self.assertEqual((out, self.view()), ("", "station"))
+
+    def test_without_its_shape_the_station_stays(self):
+        """Fehlen die Formdateien, sagt die App es, und nichts geht verloren. Beim Start steht dann die Station da."""
+        folder, away = self.web / "gehirn", self.web / "weg"
+        folder.rename(away)
+        self.addCleanup(lambda: away.exists() and away.rename(folder))
+        out = self.world("await turn(); return [world(), text('#meldung'), await drawn()];")
+        self.assertEqual((out[0], out[2]), ("", [True, False]))
+        self.assertIn("Das Gehirn lässt sich nicht zeigen. Die Form des Gehirns fehlt in dieser Fassung der App.", out[1])
+        state.save(self.home, {"view": "gehirn"})
+        out = self.world("await landed(); return [world(), text('#meldung')];")
+        self.assertEqual(out[0], "")
+        self.assertIn("Du siehst dein Brain als Station.", out[1])
+
+    def test_on_a_phone_only_one_world_is_awake(self):
+        out = self.world("""const gone = () => cards.map((card) => card.gone), seen = [];
+          for (let i = 0; i < 3; i++) {
+            await turn();
+            await until(() => gone().filter(Boolean).length === 1, 'Eine Welt schläft');
+            seen.push([world(), gone(), await drawn()]);
+          }
+          return [seen, cards.map((card) => card.naps), text('#meldung')];""", touch=True)
+        brain, station = ["imgehirn", [True, False], [False, True]], ["", [False, True], [True, False]]
+        self.assertEqual(out, [[brain, station, brain], [2, 1], ""])
+
+    def test_a_lost_card_in_the_brain_leaves_the_list(self):
+        out = self.world("""await turn();
+          const event = (name) => $('#gehirn').dispatchEvent(new Event(name)), seen = [];
+          for (let i = 0; i < 2; i++) {
+            event('webglcontextlost');
+            await beat();
+            seen.push(world());
+            event('webglcontextrestored');
+          }
+          await quiet();
+          return [seen, text('#meldung')];""")
+        self.assertEqual(out[0], ["imgehirn", "alsliste"])
+        self.assertIn("steht jetzt als Liste da", out[1])
+
+    def test_the_brain_rests_too(self):
+        out = self.world(StageTests.REST.replace("const card = $('#buehne').card;", "const card = $('#gehirn').card;") + """TheBrain.setView('gehirn');
+          await quiet();
+          for (let i = 0; i < 40 && $('#wechsel'); i++) { film(0.2); await quiet(); }
+          const rests = film(60), before = card.pictures;
+          await beat();
+          film(60);
+          const still = card.pictures - before, look = async (type, more) => { $('#gehirn').dispatchEvent(new Event(type, { pointerId: 1, pointerType: 'mouse', button: 0, ...more })); await quiet(); };
+          await look('wheel', { deltaY: -400, deltaMode: 0, clientX: 640, clientY: 400, preventDefault() {} });
+          film(3);
+          return [rests, still, card.pictures > before, Number($('#glas').value) > 3, location.hash];""")
+        self.assertEqual(out, [True, 0, True, True, ""])
+
+    def test_a_slow_card_gets_its_sharpness_back(self):
+        """Nach langem Ruckeln wird das Bild wieder scharf, sobald es wieder läuft, nicht erst nach Stunden."""
+        out = self.world(StageTests.REST.replace("const card = $('#buehne').card;", "const card = $('#gehirn').card;") + """TheBrain.setView('gehirn');
+          await quiet();
+          for (let i = 0; i < 40 && $('#wechsel'); i++) { film(0.2); await quiet(); }
+          const canvas = $('#gehirn'), run = (seconds, each) => { for (let i = 0; i * each < seconds * 1000; i++) { if (!next) canvas.dispatchEvent(new Event('wheel', { deltaY: i % 2 ? 1 : -1, deltaMode: 0, clientX: 640, clientY: 400, preventDefault() {} })); const go = next; next = null; time += each; go?.(time); } return canvas.width; };
+          const full = run(1, 16);
+          return [run(14, 50) < full, run(400, 16) === full];""")
+        self.assertEqual(out, [True, True])
 
 
 class DeviceTests(WindowBase):

@@ -1,6 +1,8 @@
 // Die Bühne: Kamera, Namen am Rand, Schilder an den Punkten, Maus, Finger und Tasten. Gezeichnet wird in raum.js.
 import { $, clamp, h, plural, show, svgNode, today } from './basis.js';
+import { PALETTES } from './farben.js';
 import { createSpace, lerp, loadModel, mix } from './raum.js';
+import { createNap } from './wechsel.js';
 
 const PHONE = 820; // bis zu dieser Breite liegt die Tafel unten
 const REST = 25; // Sekunden nach der letzten Bewegung wird nicht mehr gezeichnet, das schont den Akku
@@ -24,7 +26,7 @@ export async function createStage({ open, lost }) {
   const canvas = $('#buehne'), panel = $('#tafel'), names = $('#namen'), lines = $('#linien'), tagBox = $('#schilder');
   const space = createSpace(canvas, await loadModel());
   if (!space) return null;
-  const { cam, goal } = space;
+  const { cam, goal } = space, nap = createNap(canvas);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const tags = Array.from({ length: TAGS }, () => h('div.seitenname', { hidden: true }));
   show(tagBox, tags);
@@ -40,7 +42,7 @@ export async function createStage({ open, lost }) {
   let visitor = null, leads = false, ledFor = 0, touched = -Infinity, homeAt = 0; // kurze Szene im Alltag (alltag.js), sie führt gerade die Kamera, zuletzt etwas angefasst, dann ist die Kamera wieder daheim
   let frame = 0, still = 0, last = 0, quality = finest(), slowUntil = 0, sum = 0, frames = 0, jams = [];
 
-  const hidden = () => document.hidden || document.body.classList.contains('alsliste'); // hinter der Liste ruht das Bild
+  const hidden = () => document.hidden || nap.asleep || ['alsliste', 'imgehirn'].some((name) => document.body.classList.contains(name)); // hinter Liste und Gehirn ruht das Bild
   const moves = () => motion && !reduced.matches;
   const phone = () => innerWidth <= PHONE;
   const panelOpen = () => document.body.classList.contains('offen');
@@ -588,6 +590,7 @@ export async function createStage({ open, lost }) {
   let lostTimer = 0, lostAt = -Infinity;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    if (nap.asleep) return;
     const now = performance.now(), again = now - lostAt < 60000; // kommt sie zurück und fällt gleich wieder aus, hilft kein Warten
     lostAt = now;
     clearTimeout(lostTimer);
@@ -597,7 +600,10 @@ export async function createStage({ open, lost }) {
     clearTimeout(lostTimer);
     actor?.lost();
     visit(null);
-    space.restore().then(wake, () => lost());
+    space.restore().then(() => {
+      begin(); // nach dem Schlaf
+      wake();
+    }, () => lost());
     setDay(day);
     look(kind, data);
   });
@@ -706,6 +712,17 @@ export async function createStage({ open, lost }) {
     },
     get ready() {
       return Boolean(space.dressed);
+    },
+    sleep: nap.sleep,
+    rouse: nap.rouse,
+    /** Für den Wechsel der Welten (wechsel.js): Wo leuchten gerade welche Seiten? */
+    lights() {
+      if (!space.drawn) return []; // noch kein Bild, etwa solange das Fenster verdeckt ist
+      const { areas, neutral } = PALETTES[document.documentElement.dataset.theme];
+      return scene.points.filter((point) => point.kind === 'page').map((point) => {
+        const { x, y } = space.project(point.p), color = scene.areas[point.area].color;
+        return { gid: point.gid, x: x * innerWidth, y: y * innerHeight, front: !point.n || space.facing(point.p, point.n) > 0.05, color: color < 0 ? neutral : areas[color % areas.length] };
+      });
     },
     /** Hell und dunkel haben eigene Bilder. Bis sie da sind, bleibt die Station, wie sie war. */
     async setTheme(theme) {

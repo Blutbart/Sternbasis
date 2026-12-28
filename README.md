@@ -18,13 +18,14 @@ Dein Wissen als Raumstation. Sternbasis ist eine App für den Mac, die einen Ord
 
 ## Was die App kann
 
-- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise auf der Station oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
+- **Ansehen und lesen:** Bereiche, Seiten und ihre Verweise auf der Station, im Gehirn oder als Liste. Die Suche findet auch Text in PDFs, Fotos und Scans, dazu andere Wortformen, Wortteile und Vertipptes.
+- **Zwei Welten:** Ein Knopf wechselt zwischen der Raumstation und einem künstlichen Gehirn, auf dem eine Stadt leuchtet. Dort ist jede Seite ein Haus, und aus der Nähe hängt ihr Titel als Reklame daran.
 - **Claude oder ChatGPT:** Du wählst, wer in deinem Brain arbeitet, und stellst jederzeit um. Mit zwei Abos beantwortet eine KI deine Fragen, die andere pflegt dein Brain. Ist das Kontingent der einen leer, springt auf Nachfrage die andere ein. Originale und Regeln schützt die App bei beiden auf dieselbe Weise.
 - **Frag dein Brain:** Die KI liest nur in deinem Brain und nennt die Seiten, auf denen die Antwort steht. Gute Antworten übernimmst du mit einem Klick.
 - **Regeln:** Zwölf Sätze, nach denen die KI in jeder Sitzung arbeitet. Die App prüft, ob sie gefunden werden und ob sie sich widersprechen.
 - **Wochenlauf:** Die KI prüft alte Seiten, arbeitet Neues ein, klärt Widersprüche und fragt, wo sie nicht weiterweiß. Die App sichert vorher, prüft danach und nimmt auf Wunsch alles zurück.
 - **Ereignisse:** Sechs Rundflüge erklären, was Regeln, Wochenlauf, Sicherungen, Skills und MCP-Server sind, einzeln oder als große Reise. Auf Wunsch liest eine ruhige Stimme vor. Im Alltag zeigen kurze Szenen, wenn wirklich etwas geschieht. Beides lässt sich überspringen oder abschalten.
-- **Zeitreise:** Die Station wächst von der ersten Seite bis heute.
+- **Zeitreise:** Station und Gehirn wachsen von der ersten Seite bis heute.
 - **iPhone und iPad:** Im Heimnetz liest und fragst du auch von dort. Du wählst, welche Brains ein Gerät sieht.
 - **Auf der NAS:** Auf Wunsch läuft der Kern in Docker auf deiner NAS. Dann gehen iPhone, iPad und Wochenlauf ohne laufenden Mac. So geht es: [nas/README.md](nas/README.md).
 
@@ -116,6 +117,7 @@ Zum Ausprobieren legt `python3 werkzeuge/beispiel.py <Ziel>` ein erfundenes Brai
 | Kern (`thebrain/`) | Python, nur Standardbibliothek |
 | Oberfläche (`thebrain/web/`) | JavaScript und WebGL 2 ohne fremde Bibliotheken, ohne Build-Schritt |
 | Station, Schiffe, Ereignisse (`thebrain/web/sternenbasis/`) | eigene Entwürfe, mit Blender gebaut. Die Bauprogramme liegen in `werkzeuge/sternenbasis/` |
+| Form des Gehirns (`thebrain/web/gehirn/`) | aus freien Aufnahmen gemischt und vereinfacht, die Stadt darauf baut die App selbst. Die Bauprogramme liegen in `werkzeuge/gehirn/` |
 | Hülle (`mac/Sources/main.swift`) | eine Swift-Datei |
 | NAS (`nas/`) | ein Dockerfile und eine Compose-Datei, derselbe Kern |
 
@@ -127,7 +129,7 @@ Fehler und Wünsche bitte über die Vorlagen unter **Issues** melden, Fragen und
 
 ## Lizenz
 
-Sternbasis ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit, das Abbild für die NAS außerdem Programme aus Debian, alle mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
+Sternbasis ist freie Software unter der [MIT-Lizenz](LICENSE). Die Faltung des Gehirns geht auf frei verfügbare Aufnahmen der Amsterdam Open MRI Collection zurück (CC0). Das App-Paket enthält zusätzlich eine Python-Laufzeit, das Abbild für die NAS außerdem Programme aus Debian, alle mit eigenen, ebenfalls freien Lizenzen. Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
 
 ## Unterstützen
 

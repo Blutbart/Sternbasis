@@ -7,8 +7,8 @@ Gerechnet wird beim Einlesen aus den gelesenen Seiten. So bleibt die Ansicht da,
 Eine Ansicht (view) enthält:
   areas      Bereiche: key (Ordnername), name, count, color
   region     je Platz ein Buchstabe: „A“ = erster Bereich, „-“ = keiner
-  pages      [Kennung, Titel, Bereich, Platz, angelegt, aktualisiert, Zahl der Verweise], Tage seit 1970
-  core       Startseite, Index, Log, Arbeitsregeln: [Kennung, Titel, "", 0, angelegt, aktualisiert, Verweise]
+  pages      [Kennung, Titel, Bereich, Platz, angelegt, aktualisiert, Zahl der Verweise, Wörter], Tage seit 1970
+  core       Startseite, Index, Log, Arbeitsregeln: [Kennung, Titel, "", 0, angelegt, aktualisiert, Verweise, Wörter]
   sources    Quellenseiten, Platz im Kleinhirn; archive: nur Kennung und Titel
   originals  Dateien in raw/, loose: Nummern derer, die keine Seite nennt, roots: [Seite, Original]
   links      Paare von Nummern in pages + core + sources, hintereinander
@@ -226,7 +226,7 @@ def _view(info: dict, areas: list, pages: dict, core: list, sources: list, archi
     colors = _colors(areas, old.get("colors"))
     region = _letters(seats["region"], keys)
 
-    row = lambda n, area, seat: [n.id, n.title, area, seat, *_dates(n, mentions, first_seen), degree[n.id]]
+    row = lambda n, area, seat: [n.id, n.title, area, seat, *_dates(n, mentions, first_seen), degree[n.id], n.words]
     view = {
         "id": info["id"], "kind": info["kind"], "name": info["name"], "purpose": info["purpose"],
         "areas": [{"key": k, "name": name, "count": len(pages.get(k, ())), "color": colors[k]} for k, name in areas],

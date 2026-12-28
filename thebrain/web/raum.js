@@ -9,7 +9,7 @@ import { PAGES, regionOf, stationRegions, stationShape, unpackStation } from './
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const length = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -18,14 +18,14 @@ export const unit = (a) => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 export const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 const REGIONS = 20, STORE = 18, NEUTRAL = 19; // Bereiche, Lager der Quellen, ohne Bereich
 const COLORS = 24, CORE = 20, SOURCE = 21, RAW = 22; // Farben der Punkte: Bereiche, dann die drei anderen Arten
 const TEXTURE_WIDTH = 64;
 
 /** „#d9973f“ → lineares Licht */
-function linear(hex) {
+export function linear(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
     const x = v / 255;
@@ -34,7 +34,7 @@ function linear(hex) {
 }
 
 /** Zahlenfolge, die immer gleich ausfällt: Jede Faser liegt bei jedem Start am selben Ort. */
-function sequence(seed) {
+export function sequence(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -44,7 +44,7 @@ function sequence(seed) {
   };
 }
 
-function hash(text) {
+export function hash(text) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return h >>> 0;
@@ -68,8 +68,8 @@ const shapeOf = (model) => (model.shape ??= stationShape(model, (text) => sequen
 export function arrange(model, view) {
   const areas = view.areas.map((a, index) => ({ ...a, index, pages: [], anchors: [] })), points = [];
   const put = (row, kind, more) => {
-    const [id, title, , seat, born, updated, degree] = row;
-    const point = { gid: points.length, kind, id, title, born, updated, degree, seat, area: -1, ...more };
+    const [id, title, , seat, born, updated, degree, words] = row; // words fehlt, solange ein älterer Kern das Brain eingelesen hat
+    const point = { gid: points.length, kind, id, title, born, updated, degree, words, seat, area: -1, ...more };
     points.push(point);
     return point;
   };
@@ -168,7 +168,7 @@ function buildFibres({ links, inner }, { route, steps }) {
 }
 
 // --- Rechnen mit Matrizen ------------------------------------------------------------------------------------------------
-function multiply(a, b) {
+export function multiply(a, b) {
   const out = new Float32Array(16);
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
@@ -777,6 +777,7 @@ export function createSpace(canvas, model, { still = false } = {}) {
   return {
     gl, cam, goal, field: FIELD, show, showPreview, palette, resize, step, settle: arrive, render, look, project, ray, facing: seen, visible, pick, pickArea, mark, rings, setDay, dress, shape, eyeOf,
     get dressed() { return dressed; },
+    get drawn() { return Boolean(view); },
     set warp(value) { warp = value; },
     /** Etwas, das für eine Weile mit im Bild ist, zum Beispiel das Würfelschiff. make bekommt die Helfer der Grafikkarte. null: wieder fort.
      *  among: Es kommt nur dazu, Namen und Tafel bleiben stehen */

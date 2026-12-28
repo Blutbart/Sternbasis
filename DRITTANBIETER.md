@@ -4,6 +4,16 @@ Sternbasis selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Der Quellcode nu
 
 Die Stimme des Lotsen (`thebrain/web/stimme/`) ist künstlich. Die Aufnahmen hat das Sprachmodell Qwen3-TTS (Apache License 2.0) erzeugt. Auch die Stimme selbst hat es nach einer Beschreibung entworfen, sie ahmt keinen bestimmten Menschen nach. Das Modell liegt nicht bei und wird von der App nicht gebraucht.
 
+Die Faltung des Gehirns (`thebrain/web/gehirn/`) geht auf echte Aufnahmen zurück:
+
+| Vorlage | Lizenz | Quelle |
+|---|---|---|
+| AOMIC-PIOP2, Teil der Amsterdam Open MRI Collection, daraus Hirnoberflächen von zwei Personen | CC0 1.0 (gemeinfrei) | OpenNeuro ds002790, Version 2.0.0, doi:[10.18112/openneuro.ds002790.v2.0.0](https://doi.org/10.18112/openneuro.ds002790.v2.0.0) |
+
+Der Aufsatz dazu: L. Snoek, M. M. van der Miesen, T. Beemsterboer, A. van der Leij, A. Eigenhuis, H. S. Scholte: The Amsterdam Open MRI Collection, a set of multimodal MRI datasets for individual difference analyses. Scientific Data 8, 85 (2021), doi:[10.1038/s41597-021-00870-6](https://doi.org/10.1038/s41597-021-00870-6).
+
+Verändert wurde fast alles: Beide Oberflächen sind zu einer gemischt, geglättet, geöffnet, vereinfacht und gespiegelt. Aufnahmen, Nummern oder Angaben zu den Personen liegen nicht bei. Wie die Form entsteht, steht in `werkzeuge/gehirn/LIESMICH.md`.
+
 In das fertige App-Paket kommt zusätzlich eine Python-Laufzeit. Sie behält ihre eigenen Lizenzen:
 
 | Baustein | Lizenz | Hinweis |

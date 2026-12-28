@@ -34,6 +34,10 @@ class StateTests(unittest.TestCase):
         self.assertEqual((s["favorites"], s["view"]), ({self.vid: ["a.md"]}, "liste"))
         self.assertEqual(state.load(self.home), s)
 
+    def test_every_view_can_be_kept(self):
+        for view in ("gehirn", "liste", "station"):
+            self.assertEqual((state.save(self.home, {"view": view})["view"], state.load(self.home)["view"]), (view, view))
+
     def test_bad_values_become_the_default(self):
         s = state.save(self.home, {"appearance": {"theme": "bunt", "reading": 3, "motion": "nein", "names": 0,
                                                   "glass": 400}, "view": "ring", "favorites": "kaputt",

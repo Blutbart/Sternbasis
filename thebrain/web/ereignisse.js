@@ -111,7 +111,7 @@ function createPlayer(event, legs, first, stage) {
   const noise = knob('mute', '', () => hear(!sound)), reader = knob('quiet', '', () => readOut(!voice));
   const row = h('div.kapitelreihe', { role: 'group', 'aria-label': 'Kapitel' }), where = h('p.flug', { hidden: legs.length < 2 }), skip = knob('skip', 'Zum nächsten Flug', () => nextFlight());
   const chapters = () => show(row, dots = story.chapters.map((c) => h('button.kapitel', { type: 'button', 'aria-label': c.name, title: c.name, onclick: () => jump(c.at) }, h('span'))));
-  const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => (leg ? turn(0) : jump(0)) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zur Station'));
+  const last = h('div.reihe', { hidden: true }, h('a.knopf', { href: event.next[1] }, event.next[0]), h('button.knopf.still', { type: 'button', onclick: () => (leg ? turn(0) : jump(0)) }, 'Noch einmal'), h('a.knopf.still', { href: '#/' }, 'Zurück'));
   const marks = h('div.ringe');
   const box = h('section', { id: 'ereignis', 'aria-label': event.name }, marks, tag, h('div.unten', text, last, where,
     h('div.steuer', play, row, on, skip, reader, noise, h('a.rund', { href: '#/', 'aria-label': 'Ereignis beenden', title: 'Beenden (Esc)' }, icon('close')))));

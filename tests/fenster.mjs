@@ -75,6 +75,11 @@ class Node extends Target {
     fresh.forEach((n) => { n.parentNode = this; });
   }
 
+  appendChild(node) {
+    this.append(node);
+    return node;
+  }
+
   append(...nodes) { this.put(this.childNodes.length, nodes); }
   prepend(...nodes) { this.put(0, nodes); }
   replaceChildren(...nodes) {
@@ -201,7 +206,7 @@ class Element extends Node {
   getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
   scrollIntoView() {}
   setPointerCapture() {}
-  getContext() { return this.card ?? null; }
+  getContext(kind) { return kind === '2d' ? pen() : this.card ?? null; }
   showModal() { this.open = true; }
   close() {
     this.open = false;
@@ -309,7 +314,9 @@ window.DOMParser = class {
   }
 };
 window.CSS = { escape: (name) => name, supports: () => false };
-window.matchMedia = () => Object.assign(new Target(), { matches: false });
+let coarse = false; // mit dem Finger bedient
+window.matchMedia = (words) => Object.assign(new Target(), { matches: coarse && words.includes('coarse') });
+window.getComputedStyle = () => ({ getPropertyValue: () => '#000' });
 window.requestAnimationFrame = (run) => setTimeout(() => run(performance.now()));
 window.cancelAnimationFrame = clearTimeout;
 window.getSelection = () => ({ isCollapsed: true, toString: () => '', removeAllRanges() {} });
@@ -323,6 +330,15 @@ export function hold(pattern) {
   gate.done = new Promise((resolve) => { gate.release = resolve; });
   gates.push(gate);
   return gate;
+}
+
+/** Die Form des Gehirns liegt nicht im Kern, sondern hier: eine ausgedachte (gehirnform.py), oder sie fehlt. */
+function shape(name) {
+  try {
+    return new Response(readFileSync(new URL(`./gehirn/${name}`, import.meta.url)));
+  } catch {
+    return new Response(null, { status: 404 });
+  }
 }
 
 function connect(port, cookie, device) {
@@ -339,6 +355,7 @@ function connect(port, cookie, device) {
         await gate.done;
         if (!waits) open++;
       }
+      if (path.startsWith('/static/gehirn/')) return shape(path.slice(15));
       const response = await real(`http://127.0.0.1:${port}${path}`, { method, body, signal, headers: { ...headers, Cookie: cookie } });
       const { status, headers: fields } = response;
       if (device && path === '/api/app') return Response.json({ ...await response.json(), device: 'iPhone' }, { status });
@@ -408,10 +425,22 @@ export async function beat() {
   await quiet();
 }
 
-/** Eine Grafikkarte, die nichts zeichnet und nur die Bilder zählt. */
-function countingCard() {
-  const card = { pictures: 0, gone: false };
-  const known = { isContextLost: () => card.gone, getShaderParameter: () => !card.gone, getProgramParameter: (_, name) => (name === 'ACTIVE_UNIFORMS' ? 0 : !card.gone), getExtension: () => null,
+/** Ein Stift, der nichts malt. Buchstaben sind halb so breit wie hoch. */
+function pen() {
+  const known = { font: '10px', measureText(words) { return { width: words.length * 0.5 * Number(/(\d+)px/.exec(this.font)[1]) }; }, createLinearGradient: () => ({ addColorStop() {} }) };
+  return new Proxy(known, { get: (_, name) => known[name] ?? (() => null) });
+}
+
+/** Eine Grafikkarte, die nichts zeichnet und nur die Bilder zählt. Sie lässt sich schlafen legen und wecken wie eine echte. */
+function countingCard(canvas) {
+  const card = { pictures: 0, gone: false, naps: 0 };
+  const turn = (gone, type) => () => setTimeout(() => {
+    card.gone = gone;
+    card.naps += gone ? 1 : 0;
+    canvas.dispatchEvent(new Event(type));
+  });
+  const nap = { loseContext: turn(true, 'webglcontextlost'), restoreContext: turn(false, 'webglcontextrestored') };
+  const known = { isContextLost: () => card.gone, getShaderParameter: () => !card.gone, getProgramParameter: (_, name) => (name === 'ACTIVE_UNIFORMS' ? 0 : !card.gone), getExtension: (name) => (name === 'WEBGL_lose_context' ? nap : null),
     checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE', getUniformLocation: (_, name) => name, getAttribLocation: () => 0, clear: () => { card.pictures++; },
     renderbufferStorageMultisample: (_, samples, format, width) => { card.scene = width; } };
   card.gl = new Proxy(card, { get: (_, name) => known[name] ?? card[name] ?? (/^[A-Z0-9_]+$/.test(name) ? name : /^create/.test(name) ? () => ({}) : () => null) });
@@ -419,7 +448,8 @@ function countingCard() {
 }
 
 /** Startet die App. shell: Nachrichten an die Mac-App landen dort, sonst läuft sie wie im Browser. */
-export async function start({ port, cookie, hash = '', shell = null, before = () => {}, stage = false, device = false }) {
+export async function start({ port, cookie, hash = '', shell = null, before = () => {}, stage = false, device = false, touch = false }) {
+  coarse = touch;
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   document.replaceChildren(new Element('html'));
   document.documentElement = document.firstChild;
@@ -427,7 +457,7 @@ export async function start({ port, cookie, hash = '', shell = null, before = ()
   parse(html.replace(/^.*?<html[^>]*>|<\/html>.*$/gs, ''), document.documentElement);
   document.body = $('body');
   document.activeElement = document.body;
-  if (stage) $('#buehne').card = countingCard();
+  if (stage) for (const canvas of [$('#buehne'), $('#gehirn')]) canvas.card = countingCard(canvas);
   window.createImageBitmap = async () => ({}); // die Bilder der Station, ohne sie zu entpacken
   if (shell) window.webkit = { messageHandlers: { thebrain: { postMessage: (message) => shell.push(message) } } };
   entries[0].hash = hash;

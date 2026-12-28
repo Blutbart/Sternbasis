@@ -32,13 +32,6 @@ class SettingsTests(ApiBase):
         self.assertEqual((got["path"], got["version"], got["angemeldet"]), ("", "", None))
         self.assertIn("nicht gefunden", got["error"])
 
-    def test_a_window_with_the_pages_of_1_3_0(self):
-        """Nach dem Update der NAS läuft am Mac noch das alte Fenster. Es fragt nach Claude, wie es das kennt."""
-        self.assertEqual(self.post("/api/claude/check"), self.post("/api/ki/check"))
-        self.assertEqual(self.get("/api/app")["claude"], self.post("/api/claude/check")["path"])
-        self.assertEqual(self.post("/api/claude/try"), {"ok": True})
-        self.assertNotIn("claude", self.get("/api/app", device="g1"))
-
     def test_going_back_to_claude_ends_the_sign_in(self):
         FakeEnv(self, THEBRAIN_CODEX=test_codex.make_fake(self.home.parent), FAKE_CODEX_CONFIRM=str(self.home / "nie"))
         self.addCleanup(ki.sign_in.stop)

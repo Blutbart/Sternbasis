@@ -143,6 +143,7 @@ export async function loadScene() {
   if (turn !== loads) return false;
   const scene = arrange(model, view);
   scene.gen = view.gen;
+  scene.place = ready ? `${app.vault.id}/${app.brain.id}` : '';
   scene.archive = view.archive.map(([id, title]) => ({ id, title }));
   scene.originalCount = view.original_count;
   scene.loose = new Set(view.loose.map((number) => view.originals[number])); // noch auf keiner Seite genannt

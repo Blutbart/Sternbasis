@@ -19,6 +19,7 @@ import { openOriginal, openPage } from './seite.js';
 import { openSearch } from './suche.js';
 import { peek } from './vorblick.js';
 import { greet } from './willkommen.js';
+import { liftOff } from './wechsel.js';
 import { timeTravel } from './zeit.js';
 import { app, areaHref, choose, go, inBrain, isBrain, isDevice, loadInfo, loadScene, look, nameOf, originalHref, pageHref, pages, remember, route, runHref } from './zustand.js';
 
@@ -95,6 +96,15 @@ async function enter() {
   }
   body.classList.toggle('offen', Boolean(place.open));
   greetNew();
+  if (place.play && heading === 'gehirn') { // Ereignisse spielen an der Station, danach geht es zurück
+    lent = true; // schon jetzt: Wer den Ort verlässt, während die Station noch lädt, will auch ins Gehirn zurück
+    await setView('station', false);
+    if (turn !== turns) return;
+    lent &&= app.stage === stages.station;
+  } else if (!place.play && lent) {
+    lent = false;
+    setView('gehirn', false);
+  }
   if (!place.open) {
     app.stage.look('home');
     showStatus();
@@ -133,7 +143,7 @@ async function enter() {
 
 /** Noch kein Ordner eingebunden, und die Station ist zu sehen */
 const greetNew = () => greet(route().name === 'station' && firstDay());
-const firstDay = () => !app.info.vaults.length && !isDevice() && !small && app.stage === spaceStage;
+const firstDay = () => !app.info.vaults.length && !isDevice() && !small && app.stage === stages.station;
 
 function placeOf(name) {
   const place = PLACES[name] ?? PLACES.station;
@@ -194,7 +204,7 @@ function showContent() {
 // --- Klick auf die Station -----------------------------------------------------------------------------------------------------------
 function openFromStage(hit) {
   if (hit?.point) go(hit.point.kind === 'raw' ? originalHref(hit.point.id) : pageHref(hit.point.id));
-  else if (hit) go(areaHref(app.scene.areas[hit.area].key));
+  else if (hit) go(hit.href ?? areaHref(app.scene.areas[hit.area].key));
   else if (body.classList.contains('offen') && innerWidth > 820) go('#/');
 }
 
@@ -381,12 +391,13 @@ function brainItems() {
 }
 
 function moreItems() {
-  const gone = (button) => !$(button).offsetParent, list = app.stage === listStage; // was oben keinen Platz hat, steht hier
+  const gone = (button) => !$(button).offsetParent, list = app.stage === stages.liste, brain = app.stage === stages.gehirn; // was oben keinen Platz hat, steht hier
   return [
     ...(gone('#wahl') ? [...brainItems(), null] : []),
     ...(gone('#licht') ? [['Namen anzeigen', turnNames, { on: look().names }],
       [document.documentElement.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht', turnLight], null] : []),
-    ['Station', () => setView('station'), { on: !list }],
+    ['Station', () => setView('station'), { on: !list && !brain }],
+    ['Gehirn', () => setView('gehirn'), { on: brain }],
     ['Liste', () => setView('liste'), { on: list }],
     null,
     !list && ['Die große Reise', '#/ereignis/reise', { below: 'Ein kleiner Würfel zeigt dir alles' }],
@@ -413,33 +424,109 @@ async function readAgain() {
   pulse();
 }
 
-// --- Station oder Liste -------------------------------------------------------------------------------------------------------------------------------
-let spaceStage = null, listStage = null;
+// --- Station, Gehirn oder Liste ----------------------------------------------------------------------------------------------------------------------------
+const stages = { station: null, gehirn: null, liste: null }, builds = {};
+let switches = 0, heading = '', lent = false; // heading: wohin der letzte Wechsel führt. lent: Für ein Ereignis steht gerade die Station da, gewählt ist das Gehirn
+let started = false, wish = ''; // Das Menü der Mac-App antwortet früher als die Oberfläche: Eine Wahl von dort wartet, bis alles steht
+let flying = null, shown = ['home']; // Lichter, die gerade unterwegs sind. Was zuletzt zu sehen sein sollte, siehe look() der Bühnen
 
-export async function setView(view, save = true) {
-  if (view === 'station') spaceStage ??= await createStage({ open: openFromStage, lost: (slow) => {
-    if (app.stage !== spaceStage) return;
+/** Merkt sich, was die Bühne zeigt, damit die andere Welt nach dem Wechsel dasselbe zeigt. */
+async function build(view) {
+  const stage = await create(view);
+  if (!stage) return stage;
+  const { look: own } = stage;
+  stage.look = (...what) => {
+    shown = what;
+    own(...what);
+  };
+  return stage;
+}
+
+async function create(view) {
+  if (view === 'liste') return createList();
+  const options = { open: openFromStage, lost: (slow) => {
+    if (app.stage !== stages[view]) return;
     notify(slow ? 'Die Grafikkarte kommt nicht nach. Dein Brain steht jetzt als Liste da. Zurück geht es oben rechts im Menü.'
       : 'Die Grafikkarte antwortet nicht. Dein Brain steht jetzt als Liste da.');
     setView('liste', false);
-  } }).catch((error) => {
+  } };
+  if (view === 'station') return createStage(options);
+  const { createBrainStage } = await import('./gehirnbuehne.js');
+  return createBrainStage(options);
+}
+
+/** Holt eine Bühne. Beim ersten Mal wird sie gebaut, danach geweckt. Liefert { stage } oder { why } */
+async function raise(view) {
+  try {
+    stages[view] ??= await (builds[view] ??= build(view));
+  } catch (error) {
     tellShell('jsError', { message: `3D: ${error.message}` });
-    return null;
-  });
-  if (view === 'station' && !spaceStage && save) notify('Dieses Gerät kann das 3D-Bild nicht zeigen. Du siehst dein Brain als Liste.');
-  if (view === 'station' && spaceStage?.lost && save) notify('Die Grafikkarte antwortet noch nicht. Dein Brain bleibt solange eine Liste.');
-  const flat = view === 'liste' || !spaceStage || spaceStage.lost;
-  if (flat) listStage ??= createList();
-  app.stage = flat ? listStage : spaceStage;
-  body.classList.toggle('alsliste', flat);
+    if (view === 'gehirn') return { why: `Das Gehirn lässt sich nicht zeigen. ${error.message}` };
+  } finally {
+    delete builds[view];
+  }
+  const stage = stages[view];
+  if (!stage) return { why: 'Dieses Gerät kann das 3D-Bild nicht zeigen.' };
+  const awake = !stage.rouse || (await stage.rouse());
+  return awake && !stage.lost ? { stage } : { why: 'Die Grafikkarte antwortet noch nicht.' };
+}
+
+/** save: Das ist die neue Wahl. Sonst gilt es nur für jetzt, etwa beim Start oder für ein Ereignis. */
+export async function setView(view, save = true) {
+  if (save && !started) return void (wish = view);
+  heading = view;
+  if (save && view !== 'station' && PLACES[route().name]?.play) go('#/'); // Ereignisse gibt es nur an der Station
+  const turn = ++switches, before = app.stage, calm = !look().motion || matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches;
+  if (save) lent = false;
+  endScene();
+  const flight = before?.lights && !before.lost && app.scene && stages[view] !== before && view !== 'liste' ? liftOff(before, { calm }) : null;
+  if (flight && coarse) before.sleep(400); // auf iPhone und iPad ist nur für eine Welt Speicher da
+  const { stage, why } = await raise(view);
+  if (turn !== switches) {
+    if (stage && stage !== app.stage && view !== heading) stage.sleep?.(coarse ? 0 : 60000); // überholt: Diese Welt sieht niemand
+    return flight?.end();
+  }
+  if (!stage) {
+    heading = Object.keys(stages).find((name) => stages[name] && stages[name] === before) ?? '';
+    flight?.end();
+    if (save || view === 'gehirn') notify(before ? why : `${why} Du siehst dein Brain als ${view === 'gehirn' ? 'Station' : 'Liste'}.`);
+    if (!before) return setView(view === 'gehirn' ? 'station' : 'liste', false);
+    if (before.rouse && !(await before.rouse())) return setView('liste', false);
+    return void before.wake?.();
+  }
+  if (before && before !== stage) {
+    timeTravel.end(); // die andere Welt fängt mit heute an
+    flying?.end();
+  }
+  flying = flight ?? flying;
+  app.stage = stage;
+  body.classList.toggle('alsliste', view === 'liste');
+  body.classList.toggle('imgehirn', view === 'gehirn');
+  nameView(view);
+  if (before !== stage) before?.sleep?.(coarse ? 0 : 60000);
   if (save) remember({ view }).catch((error) => notify(error.message));
   if (!app.scene) return;
   applyLook();
   greetNew();
-  app.stage.setContent(app.scene);
-  if (current?.changed) await current.changed();
-  else app.stage.look('home');
+  stage.setContent(app.scene);
+  const [name, what] = shown;
+  stage.look(name, app.scene.byId.get(what?.id) ?? what);
+  await current?.changed?.();
+  await flight?.land(stage);
 }
+
+/** Knopf, Regler und erster Ort heißen nach der Welt, die gerade zu sehen ist. */
+function nameView(view) {
+  const brain = view === 'gehirn', other = brain ? 'Zur Station wechseln' : 'Zum Gehirn wechseln', button = $('#weltknopf');
+  show(button, icon(brain ? 'station' : 'brain'));
+  button.title = other;
+  button.setAttribute('aria-label', other);
+  $('#orte a').textContent = brain ? 'Gehirn' : 'Station';
+  [$('#reglerlinks').textContent, $('#reglerrechts').textContent] = brain ? ['Gehirn', 'Straße'] : ['Hülle', 'Leitungen'];
+  $('#glas').setAttribute('aria-label', brain ? 'Vom ganzen Gehirn bis auf die Straße heranfahren' : 'Von der Hülle zu den Leitungen überblenden');
+}
+
+const turnWorld = () => setView(app.stage === stages.gehirn ? 'station' : 'gehirn');
 
 // --- Tasten und Kopfzeile -----------------------------------------------------------------------------------------------------------------------------------
 document.addEventListener('keydown', (e) => {
@@ -469,8 +556,10 @@ function wireHeader() {
   $('#namenknopf').addEventListener('click', turnNames);
   $('#licht').addEventListener('click', turnLight);
   $('#zeitknopf').addEventListener('click', timeTravel.start); // nur ohne offene Tafel zu sehen
-  $('#glas').addEventListener('input', (e) => app.stage.setGlass(e.target.value / 100));
-  $('#glas').addEventListener('change', (e) => remember({ appearance: { glass: Number(e.target.value) } }).catch((error) => notify(error.message)));
+  $('#weltknopf').addEventListener('click', turnWorld);
+  $('#orte a').addEventListener('click', () => route().name === 'station' && app.stage.overview?.()); // schon da: zurück zum ganzen Gehirn
+  $('#glas').addEventListener('input', (e) => (app.stage.slide ?? app.stage.setGlass)(e.target.value / 100)); // im Gehirn fährt der Regler die Kamera heran
+  $('#glas').addEventListener('change', (e) => app.stage.slide || remember({ appearance: { glass: Number(e.target.value) } }).catch((error) => notify(error.message)));
   darkness.addEventListener('change', applyLook);
 }
 
@@ -527,7 +616,8 @@ async function start() {
     app.stage = createList();
     await loadScene();
   } else {
-    await setView(app.info.state.view, false);
+    const { view } = app.info.state;
+    await setView(isDevice() && view === 'gehirn' ? 'station' : view, false); // iPhone und iPad beginnen mit der Station
     await loadScene();
     showContent();
     applyLook();
@@ -539,6 +629,8 @@ async function start() {
   if (app.info.error) notify(app.info.error);
   else keyReminder(app.info.schluessel);
   tellShell('uiReady');
+  started = true;
+  if (wish) setView(wish);
   timer = setTimeout(pulse, 1000);
   if (!small) setTimeout(followTools, 5000); // erst soll die Station dastehen
 }

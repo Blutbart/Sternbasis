@@ -11,6 +11,20 @@ export const PALETTES = {
   },
 };
 
+/** Leuchtfarben im Gehirn, in derselben Reihenfolge */
+export const NEON = {
+  dark: {
+    core: '#8fdcff', source: '#b06bff', raw: '#ffcf86', neutral: '#8fdcff',
+    areas: ['#ff9a1f', '#2dff7a', '#ff4fb0', '#ff4a33', '#22b4ff', '#9a6bff', '#18f0d8', '#d8ff2e', '#5a7dff', '#e557ff', '#ffc14a', '#3fe0ff'],
+  },
+  light: {
+    core: '#0b7fb8', source: '#7a35d6', raw: '#a86a10', neutral: '#7a93a6',
+    areas: ['#e07a00', '#009a4e', '#dd1f85', '#dc3018', '#0a82d8', '#6a3be6', '#009f90', '#7f9600', '#3252e6', '#ab28d2', '#b87400', '#0093ba'],
+  },
+};
+/** Je Leuchtfarbe drei andere, die sich gut von ihr absetzen */
+export const PARTNERS = [[4, 9, 6], [9, 4, 10], [6, 7, 4], [6, 11, 10], [2, 0, 7], [6, 10, 1], [2, 0, 9], [9, 4, 2], [0, 2, 6], [6, 7, 4], [4, 9, 5], [2, 0, 7]];
+
 /** CSS-Farbe eines Bereichs. Wechselt von selbst mit hell und dunkel. */
 export const areaColor = (number) => (number >= 0 ? `var(--b${number})` : 'var(--b-rest)');
 
