@@ -2,7 +2,7 @@
 
 Der Lotse spricht mit fertigen Aufnahmen aus `thebrain/web/stimme/`. Die App braucht diese Programme nicht. Sie laufen nur, wenn sich ein Satz ändert. Fehlt eine Aufnahme, wird der Test `test_every_sentence_has_its_recording` rot, und die App bleibt an dieser Stelle stumm.
 
-Ausgenommen sind die Sätze, in denen „ChatGPT“ vorkommt. Sie stehen in `saetze.json` ganz am Ende und dürfen fehlen. Dann steht der Satz nur da, gesprochen wird er nicht.
+Bei Sätzen, in denen „ChatGPT“ vorkommt, bleibt der Test auch ohne Aufnahme grün. Sie stehen in `saetze.json` ganz am Ende. Seit dem 28.12.2026 sind alle elf gesprochen. Ändert sich einer, muss er ebenso neu gesprochen werden, der Test erinnert nur nicht daran.
 
 | Schritt | Programm | Was geschieht |
 |---|---|---|
@@ -17,6 +17,7 @@ Was sich dabei bewährt hat:
 - Nur den Stimmabdruck der Vorlage verwenden, nicht auch ihren Wortlaut. Sonst spricht das Modell zu schnell und ohne Pausen.
 - Je Satz mehrere Fassungen sprechen lassen und die behalten, deren Tonhöhe der Vorlage am nächsten liegt.
 - Die Anfänge prüfen: Manche Fassung beginnt mit einem überzähligen Laut.
-- Mit einer Spracherkennung gegenlesen und zum Schluss selbst anhören.
+- „ChatGPT“ unverändert schreiben. Das Modell spricht es englisch aus („Dschi-Pi-Ti“), so soll es auch klingen.
+- Mit einer Spracherkennung gegenlesen und zum Schluss selbst anhören. Ein abgeschnittenes erstes Wort oder ein fehlendes Schluss-t merkt sie nicht, das zeigt das Klangbild.
 
 Sätze mit Namen oder Zahlen, für die es keine Aufnahme geben kann, bekommen in ihrer Zeile einen vierten Eintrag: den Wortlaut, den die Stimme stattdessen spricht.
